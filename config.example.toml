@@ -1,0 +1,87 @@
+# autoapply: настройки. Скопируйте в config.toml и поправьте под себя. Читается каждым запуском.
+
+[mode]
+# live = false: всё работает, но без реальных откликов и ответов HR (сухой прогон). Начните с false.
+live = false
+
+[schedule]
+# Часы по Москве. Отклики и сообщения рекрутерам только в work_hours_msk, ответы HR в chat_hours_msk.
+work_hours_msk = "10-19"
+chat_hours_msk = "9-21"
+
+[limits]
+max_auto_applies_per_run = 60     # hh: откликов за один прогон
+max_queue_per_run = 25            # карточек «на подтверждение» в бот за прогон
+min_score_apply = 60              # порог оценки ИИ для отклика
+min_score_no_salary = 62          # порог, если вилка не указана
+brain_batch_size = 15             # вакансий в одном вызове claude -p
+max_brain_batches = 80            # потолок вызовов claude за прогон
+lookback_days = 3                 # насколько свежие вакансии берём
+
+[salary]
+# Грубый фильтр до ИИ: вакансии с вилкой ниже порога отсекаются сразу. Рубли в месяц.
+min_rub = 200000
+min_rub_strong_role = 200000
+min_usd = 2500
+[salary.rates_to_rub]
+RUR = 1
+RUB = 1
+USD = 80
+EUR = 90
+KZT = 0.16
+BYR = 25
+UZS = 0.0063
+GBP = 105
+
+[filters]
+# Регулярки по названию вакансии (регистр не важен). Подстройте под свою профессию.
+title_include = "lead|senior|старш|ведущ|руковод|head|\\bcto\\b|architect|архитект|full.?stack|front.?end|фронтенд|react|\\bai\\b|\\bllm\\b|\\bии\\b"
+title_exclude = "junior|джун|стаж|intern|trainee|1с|1c|qa|тестиров|аналитик|analyst|дизайн|design|sales|продаж|маркет|marketing|recruit|рекрут|support|поддержк"
+# Компании, куда НЕ откликаться (например, текущий работодатель). Регулярка.
+exclude_employers = "my-current-employer|another-company"
+
+[hh]
+# Поисковые запросы на hh.ru
+queries = [
+  "Senior Frontend", "Frontend Lead", "Team Lead", "Тимлид", "Tech Lead",
+  "Fullstack", "React разработчик", "Next.js", "Руководитель разработки", "AI-разработчик",
+]
+work_format = []   # пусто: любой формат, офис и гибрид оценивает ИИ по criteria.md
+per_page = 50
+pages = 2
+# Необязательный второй проход по другому региону hh (id региона: 40 = Казахстан, 16 = Беларусь и т.д.)
+# kz_area = 40
+kz_queries = []
+# Какие резюме на hh использовать. Пусто: выберутся автоматически по названиям
+# (head/cto: A, lead: B, остальное: C). Если резюме одно, всё пойдёт с него.
+resume_a = ""
+resume_b = ""
+resume_c = ""
+
+[boards]
+# Дополнительные площадки (англоязычные). По умолчанию выключены.
+remotive = false
+remoteok = false
+weworkremotely = false
+himalayas = false
+habr = false
+linkedin = false
+linkedin_queries = []
+habr_queries = []
+
+[telegram]
+# Публичные каналы с вакансиями (читаются через t.me/s/<канал>, без логина).
+channels_file = "channels.txt"
+max_posts_per_channel = 150
+lookback_days = 7
+auto_dm = false                 # писать рекрутерам с вашего аккаунта (нужны TG_API_ID/TG_API_HASH и scripts/tg_login.py)
+auto_dm_min_score = 60
+dm_per_hour = 5
+dm_per_day = 25
+dm_hours = "11-19"              # по Москве
+ping_after_days = 1             # напоминание рекрутеру раз в день до 14 дней, пока молчит
+min_score = 55
+
+[followups]
+# Напоминания работодателю в переписке hh раз в день до 14 дней, если молчит или ответил шаблоном
+enabled = true

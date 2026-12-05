@@ -1,0 +1,11 @@
+[Unit]
+Description=autoapply: чаты, приглашения, Telegram-отправка
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP__
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=__APP__/.venv/bin/python run.py watch
+TimeoutStartSec=50min

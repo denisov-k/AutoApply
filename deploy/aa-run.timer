@@ -1,0 +1,10 @@
+[Unit]
+Description=autoapply: 11:00 и 16:00 МСК
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 UTC
+OnCalendar=*-*-* 13:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

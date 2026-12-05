@@ -1,0 +1,11 @@
+[Unit]
+Description=autoapply: поиск и отклики
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP__
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=__APP__/.venv/bin/python run.py run
+TimeoutStartSec=3h

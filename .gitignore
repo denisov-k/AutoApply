@@ -1,0 +1,22 @@
+# Секреты и личные данные: НИКОГДА не коммитить
+.env
+secrets/
+*.session
+*.session-journal
+config.toml
+profile/*.md
+!profile/*.example.md
+profile/*.pdf
+
+# Данные и логи
+db/
+logs/
+work/
+
+# Окружение
+.venv/
+__pycache__/
+*.pyc
+.playwright-mcp/
+_ref/
+channels.txt

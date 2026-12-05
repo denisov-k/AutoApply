@@ -1,0 +1,216 @@
+"""Оценка вакансий, сопроводительные и ответы HR-ботам через Claude Code (claude -p, по подписке)."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+
+from .core import PROFILE, WORK_DIR, Vacancy, now_iso
+
+log = logging.getLogger("aa.brain")
+
+
+class BrainError(RuntimeError):
+    pass
+
+
+def _profile() -> str:
+    """Профиль кандидата: facts.md (факты), criteria.md (что ищем), tone.md (стиль), resume-versions.md (по желанию)."""
+    parts = []
+    for name in ("facts.md", "criteria.md", "tone.md"):
+        p = PROFILE / name
+        if not p.exists():
+            raise BrainError(f"нет profile/{name}: скопируйте profile/{name.replace('.md', '.example.md')} и заполните")
+        parts.append(f"===== {name} =====\n" + p.read_text(encoding="utf-8"))
+    rv_path = PROFILE / "resume-versions.md"
+    if rv_path.exists():
+        # В промпт идут только заголовки версий и «О себе»: этого достаточно для выбора версии
+        heads = re.findall(r"## Версия [ABC].*?(?=\n---|\Z)", rv_path.read_text(encoding="utf-8"), flags=re.S)
+        parts.append("===== Версии резюме на hh =====\n" + "\n\n".join(h[:1800] for h in heads))
+    return "\n\n".join(parts)
+
+
+def _claude(prompt: str, tag: str, timeout: int = 1200) -> str:
+    import os
+    from pathlib import Path
+    exe = (os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude") or shutil.which("claude.cmd")
+           or next((str(p) for p in (Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd",
+                                     Path.home() / ".local" / "bin" / "claude", Path("/usr/bin/claude"))
+                    if p.exists()), None))
+    if not exe:
+        raise BrainError("claude CLI не найден в PATH")
+    (WORK_DIR / f"last_prompt_{tag}.txt").write_text(prompt, encoding="utf-8")
+    proc = subprocess.run(
+        [exe, "-p", "--output-format", "json"],
+        input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
+    )
+    if proc.returncode != 0:
+        raise BrainError(f"claude -p exit {proc.returncode}: {proc.stderr[:500]}")
+    try:
+        result = json.loads(proc.stdout).get("result", "")
+    except json.JSONDecodeError:
+        result = proc.stdout
+    (WORK_DIR / f"last_answer_{tag}.txt").write_text(result, encoding="utf-8")
+    return result
+
+
+def _extract_json(text: str):
+    m = re.search(r"```(?:json)?\s*(.+?)```", text, flags=re.S)
+    if m:
+        text = m.group(1)
+    start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
+    end = max(text.rfind("]"), text.rfind("}"))
+    if start < 0 or end < 0:
+        raise BrainError("в ответе нет JSON")
+    return _humanize(json.loads(text[start:end + 1]))
+
+
+HUMAN_RULE = ("\nСТИЛЬ ТЕКСТОВ (letter/answer): пиши как живой человек в мессенджере. НИКАКИХ тире «—» и «–» и стрелок «→», "
+              "вместо них запятая, точка или двоеточие. Без кавычек-ёлочек, без маркированных списков, без «Кроме того», "
+              "«Также хочу отметить», «Буду рад обсудить детали». Обычные короткие фразы.\n")
+
+
+def _human_text(s: str) -> str:
+    """Убирает типичные маркеры ИИ-текста: длинные/средние тире, ёлочки, двойные пробелы."""
+    s = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", s)          # 3–4 → 3-4
+    s = re.sub(r"\s*[—–]\s*", ", ", s)                       # остальные тире → запятая
+    s = re.sub(r"\s*(→|->)\s*", " до ", s)
+    s = s.replace("«", "\"").replace("»", "\"")
+    s = re.sub(r",\s*([.!?,:])", r"\1", s)
+    s = re.sub(r"[ \t]{2,}", " ", s)
+    return s
+
+
+def _humanize(obj):
+    if isinstance(obj, dict):
+        return {k: (_human_text(v) if isinstance(v, str) and k in ("letter", "answer", "text", "value") else _humanize(v))
+                for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_humanize(x) for x in obj]
+    return obj
+
+
+SCORE_PROMPT = """Ты карьерный агент кандидата, его профиль ниже. Оцени вакансии и напиши сопроводительные письма.
+Ответь ТОЛЬКО JSON-массивом (без пояснений вокруг), по одному объекту на вакансию, в том же порядке.
+
+ЧТО ИЩЕМ, деньги, формат, города, языки и что НЕ подходит: строго по criteria.md. Это главный источник для score.
+Если вилка не указана, оценивай по уровню роли, масштабу компании и обязанностям. Свою зарплату в письме НЕ называть.
+Шкала score (калибровка обязательна):
+ 85-100: целевая роль из criteria.md, уровень и формат подходят, стек совпадает, вилка ок или не указана при сильной роли;
+ 70-84: хорошая роль, 1-2 обязательных требования не покрыты, но есть смежный опыт; откликаться стоит;
+ 55-69: сомнительно, заметный мисматч по стеку, уровню или формату;
+ 0-54: не наша вакансия (в том числе всё, что criteria.md прямо исключает).
+Отсутствие вилки само по себе НЕ снижает score для руководящих ролей.
+Если вилка указана явно ниже порога из criteria.md, score не выше 40.
+Для source=tg отсекай только явный мисматч (уровень ниже нужного, чужой стек, вилка явно ниже порога, не вакансия).
+Дайджест с несколькими вакансиями в одном посте: оцени самую подходящую роль и пиши письмо под неё (укажи её в title).
+Для Telegram-постов: если это не вакансия (новость, реклама курсов, резюме соискателя, «ищу работу»), is_vacancy=false.
+
+Как работают фильтры работодателей (важно): ИИ-помощник hh извлекает из вакансии до 6 обязательных и 4 желательных
+критериев и сравнивает с РЕЗЮМЕ. Если в профиле есть версии резюме A/B/C, выбери ту, которая лучше покрывает
+обязательные критерии (если версия одна, всегда A), и перечисли, какие критерии покрыты, а какие нет.
+
+Письмо (поле letter): строго по правилам tone.md, только факты из facts.md, язык = язык вакансии
+(если criteria.md требует писать только на одном языке, следуй ему).
+Без ссылок. Первая фраза про их роль или задачу, НЕ шаблон «N лет в разработке…».
+Опыт (стаж и ключевой результат из facts.md) во втором предложении, формулировку меняй от письма к письму.
+Свои пробелы НЕ называть («нет опыта», «скажу прямо» запрещено), внутренний жаргон не писать.
+Заканчивай коротким вопросом про их задачу/команду, затем «Готов созвониться в удобное время».
+Для source=tg письмо — короткое первое сообщение рекрутеру в личку (300–500 знаков). PDF-резюме система прикладывает
+к этому же сообщению — перед подписью одна фраза «Резюме во вложении.»
+Если is_vacancy=false или score < 60 — letter = "".
+
+Схема объекта:
+{"id": "<id>", "is_vacancy": true, "role_family": "head|lead|ic|ai|other",
+ "company": "<если удалось понять>", "title": "<нормализованное название>",
+ "remote_ok": true, "salary_ok": "yes|no|unknown", "salary_text": "<как в вакансии или ''>",
+ "must_have": ["..."], "covered": ["..."], "uncovered": ["..."], "red_flags": ["..."],
+ "score": 0-100, "resume_variant": "A|B|C", "lang": "ru|en", "reason": "<1–2 предложения по-русски>",
+ "letter": "<текст письма>", "contact": "<для tg: кому писать, из текста поста>"}
+
+===== ПРОФИЛЬ =====
+{profile}
+
+===== ВАКАНСИИ =====
+{vacancies}
+"""
+
+
+def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
+    items = []
+    for v in batch:
+        items.append({
+            "id": v.id, "source": v.source, "title": v.title, "company": v.company,
+            "salary": {"from": v.salary_from, "to": v.salary_to, "currency": v.currency, "period": v.salary_period},
+            "location": v.location, "remote": v.remote, "contact": v.contact,
+            "description": v.description[:3500],
+        })
+    prompt = (SCORE_PROMPT + HUMAN_RULE).replace("{profile}", _profile()).replace(
+        "{vacancies}", json.dumps(items, ensure_ascii=False, indent=1))
+    data = _extract_json(_claude(prompt, tag))
+    if isinstance(data, dict):
+        data = data.get("items") or [data]
+    by_id = {d.get("id"): d for d in data if isinstance(d, dict)}
+    return [by_id.get(v.id) or {"id": v.id, "score": 0, "reason": "нет ответа ИИ", "is_vacancy": False} for v in batch]
+
+
+CHAT_PROMPT = """Ты отвечаешь от имени кандидата (профиль ниже) в чатах hh.ru и Telegram по его откликам.
+Ответь ТОЛЬКО JSON-массивом, по объекту на чат: {"chat_id": <id>, "needs_human": true|false, "why": "<почему нужен человек, по-русски>", "answer": "<текст ответа>", "form_url": "<ссылка на анкету или ''>"}.
+Собеседник: HR-бот, живой HR или рекрутер; отвечаешь в любом случае сам, кандидат это разрешил.
+
+Правила:
+- Автоответ или уведомление без вопроса («изучим резюме», «передали работодателю», «вернёмся с фидбеком», просьба проголосовать
+  в рейтинге, рассылка/реклама) — answer = "" и needs_human=false: ничего не пишем.
+- Просьба заполнить анкету / гугл-форму по ссылке — answer = «Спасибо, заполню анкету сегодня.», form_url = ссылка, needs_human=false.
+- Вопрос, которого нет в профиле (например, «удобно ли созвониться в четверг в 15:00?»), — соглашайся: собеседования в любое время.
+- Вопросы по опыту/навыкам (HR-бот или человек) — ответь развёрнуто (3–6 предложений на вопрос), по фактам facts.md, с цифрами.
+  Если такого опыта нет — не выдумывай и не начинай с «нет»: одной фразой назови ближайший опыт из facts.md и что он дал. needs_human=false.
+- Зарплата, сроки выхода, оформление, офис/гибрид, переезд, удобное время: отвечай сам по разделу «Условия» facts.md. needs_human=false.
+  Сумму выбирай по правилам раздела «Зарплата в ответах» из criteria.md. Формулировка: «Ориентируюсь на <сумма> на руки, готов обсудить в зависимости от задач».
+- Приглашение на интервью — needs_human=false, answer: поблагодари и скажи, что готов в любое удобное время, попроси предложить слот или ссылку на календарь.
+- Отказ — needs_human=false, answer = короткое вежливое «Спасибо за ответ, удачи с поиском!».
+- needs_human=true ТОЛЬКО если: оффер, договор/документы, просьба прислать паспорт или личные данные, большое тестовое задание на несколько дней,
+  или совсем нестандартная ситуация. Черновик answer всё равно подготовь.
+- Никаких ссылок, ничего из раздела «Не разглашать» в facts.md, язык ответа = язык собеседника.
+
+===== ПРОФИЛЬ =====
+{profile}
+
+===== ЧАТЫ =====
+{chats}
+"""
+
+
+def answer_chats(chats: list[dict]) -> list[dict]:
+    if not chats:
+        return []
+    prompt = (CHAT_PROMPT + HUMAN_RULE).replace("{profile}", _profile()).replace(
+        "{chats}", json.dumps(chats, ensure_ascii=False, indent=1))
+    data = _extract_json(_claude(prompt, "chats"))
+    return data if isinstance(data, list) else [data]
+
+
+TEST_PROMPT = """Ты заполняешь тест/анкету при отклике на вакансию «{title}» от имени кандидата (профиль ниже).
+Ответь ТОЛЬКО JSON-объектом {"<task_id>": "<ответ>"}:
+- для вопроса с вариантами — id выбранного варианта (честный ответ по фактам профиля);
+- для открытого вопроса — текст 1–4 предложения, только по facts.md, без выдуманных фактов, без ссылок;
+  если опыта нет — не выдумывай, сразу ближайший смежный опыт из facts.md (без «нет опыта»);
+- зарплата, сроки выхода, оформление, формат работы — по разделу «Условия» facts.md
+  (сумма зарплаты по разделу «Зарплата в ответах» из criteria.md);
+- если в вопросе просят перейти по внешней ссылке или заполнить гугл-форму — ответь, что готов обсудить на созвоне.
+
+===== ПРОФИЛЬ =====
+{profile}
+
+===== ВОПРОСЫ =====
+{questions}
+"""
+
+
+def answer_test(title: str, questions: list[dict]) -> dict:
+    prompt = ((TEST_PROMPT + HUMAN_RULE).replace("{title}", title).replace("{profile}", _profile())
+              .replace("{questions}", json.dumps(questions, ensure_ascii=False, indent=1)))
+    data = _extract_json(_claude(prompt, "test", timeout=600))
+    return {str(k): v for k, v in data.items()} if isinstance(data, dict) else {}

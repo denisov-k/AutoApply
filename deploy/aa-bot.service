@@ -1,0 +1,14 @@
+[Unit]
+Description=autoapply: Telegram-бот (+ /claude)
+After=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__APP__
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=__APP__/.venv/bin/python run.py bot
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

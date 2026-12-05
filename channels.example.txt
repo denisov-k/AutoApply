@@ -1,0 +1,49 @@
+# Публичные Telegram-каналы с вакансиями. Читаются через t.me/s/<канал>, без логина.
+# Скопируйте в channels.txt и оставьте каналы под свою профессию. Один канал на строку, после # комментарий.
+# Проверяйте, что канал живой: посты за последнюю неделю.
+
+# Общие IT-вакансии
+vacanciesbest
+careerspace
+workayte
+progjob
+Getitrussia
+geekjobs
+proglib_jobs
+habr_career
+it_vacancy_relocation
+itvakansii_hub
+
+# Руководящие роли
+jobfortm
+teamlead_job_it
+senior_job_it
+
+# Frontend / JavaScript / Node.js
+job_react
+rabotafrontend
+jsdevjob
+javascript_jobs_feed
+nodejsjobsfeed
+js_node_typescript_vue_job
+
+# Fullstack и backend
+backendfullstack
+fullstack_job_geeklink
+
+# Мобильная разработка
+flutter_react_native_job
+mobile_vacancy_swift
+
+# AI / ML / LLM
+llm_jobs
+ai_dev_job
+ai_engineer_jobs
+
+# Удалёнка и релокация
+Remoteit
+remoters
+it_jobs_remote
+young_relocate
+Relocats
+relocate_job_geeklink

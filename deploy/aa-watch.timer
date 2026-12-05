@@ -1,0 +1,9 @@
+[Unit]
+Description=autoapply watch каждые 15 минут
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
