@@ -27,7 +27,7 @@
 
 1. Подключитесь к серверу по SSH и склонируйте репозиторий:
    ```bash
-   git clone https://github.com/<you>/autoapply.git && cd autoapply
+   git clone https://github.com/NikitaMalofeev/autoapply.git && cd autoapply
    sudo bash deploy/setup.sh
    ```
 2. Войдите в Claude под пользователем сервиса и запустите его в папке проекта:
