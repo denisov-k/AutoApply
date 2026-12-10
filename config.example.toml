@@ -39,6 +39,11 @@ title_include = "lead|senior|старш|ведущ|руковод|head|\\bcto\\b
 title_exclude = "junior|джун|стаж|intern|trainee|1с|1c|qa|тестиров|аналитик|analyst|дизайн|design|sales|продаж|маркет|marketing|recruit|рекрут|support|поддержк"
 # Компании, куда НЕ откликаться (например, текущий работодатель). Регулярка.
 exclude_employers = "my-current-employer|another-company"
+# Дополнительный фильтр ролей для сайтов компаний ([boards] ats). Если не задан, берутся только
+# инженерные и руководящие роли в разработке (ATS_ENG / ATS_EXCLUDE в aa/boards.py).
+# Для другой профессии задайте свои регулярки; "" = не фильтровать.
+# ats_role_include = ""
+# ats_role_exclude = ""
 
 [hh]
 # Поисковые запросы на hh.ru
@@ -72,6 +77,9 @@ ats = false                     # карьерные страницы компа
 cryptojobslist = false          # CryptoJobsList (Web3), RSS
 linkedin_queries = []
 habr_queries = []
+# Разделы досок. Не заданы: разработка.
+# remotive_category = "design"   # бесплатный API Remotive отдаёт небольшую общую ленту и раздел учитывает не всегда
+# weworkremotely_feeds = ["remote-design-jobs", "remote-customer-support-jobs"]   # категории weworkremotely.com/categories/...
 
 [telegram]
 # Публичные каналы с вакансиями (читаются через t.me/s/<канал>, без логина).

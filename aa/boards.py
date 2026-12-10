@@ -64,9 +64,15 @@ def _parse_money(s: str | None) -> tuple[float | None, float | None, str | None,
 
 # --------------------------------------------------------------- Remotive (официальный API)
 
-def remotive(days: int) -> Iterator[Vacancy]:
+REMOTIVE_CATEGORY = "software-dev"
+
+
+def remotive(days: int, category: str | None = None) -> Iterator[Vacancy]:
+    """category: раздел Remotive (software-dev, design, marketing, ...); пустая строка = все разделы."""
+    category = REMOTIVE_CATEGORY if category is None else category
+    params = {"limit": 200, **({"category": category} if category else {})}
     with _client() as c:
-        r = c.get("https://remotive.com/api/remote-jobs", params={"category": "software-dev", "limit": 200})
+        r = c.get("https://remotive.com/api/remote-jobs", params=params)
         r.raise_for_status()
         for j in r.json().get("jobs", []):
             if not _recent(j.get("publication_date"), days):
@@ -110,9 +116,11 @@ WWR_FEEDS = [
 ]
 
 
-def weworkremotely(days: int) -> Iterator[Vacancy]:
+def weworkremotely(days: int, feeds: list[str] | None = None) -> Iterator[Vacancy]:
+    """feeds: категории WWR (remote-design-jobs) или полные URL RSS; по умолчанию WWR_FEEDS."""
+    feeds = [f if f.startswith("http") else f"https://weworkremotely.com/categories/{f}.rss" for f in (feeds or WWR_FEEDS)]
     with _client() as c:
-        for feed in WWR_FEEDS:
+        for feed in feeds:
             try:
                 r = c.get(feed)
                 r.raise_for_status()
@@ -652,29 +660,39 @@ def _ms_iso(ms) -> str:
         return ""
 
 
-# У крупных компаний сотни вакансий, и \bai\b ловит «Account Executive, AI Native». Здесь нужны только
-# инженерные роли и роли руководителей разработки, без инфраструктуры, железа и research (их нет в профиле).
-ATS_ENG = re.compile(r"engineer|developer|\bdev\b|architect|\bcto\b|head of (engineering|development|ai|platform|product engineering)|"
-                     r"tech(nical)? lead|team lead|engineering (manager|lead)|founding", re.I)
-ATS_EXCLUDE = re.compile(r"infrastructure|reliability|kernel|compiler|hardware|silicon|datacenter|data center|network|"
+# У крупных компаний сотни вакансий, и \bai\b ловит «Account Executive, AI Native». По умолчанию берём только
+# инженерные роли и роли руководителей разработки, без инфраструктуры, железа и research.
+# Для другой профессии переопределите в [filters]: ats_role_include / ats_role_exclude ("" = не фильтровать).
+ATS_ENG = (r"engineer|developer|\bdev\b|architect|\bcto\b|head of (engineering|development|ai|platform|product engineering)|"
+                     r"tech(nical)? lead|team lead|engineering (manager|lead)|founding")
+ATS_EXCLUDE = (r"infrastructure|reliability|kernel|compiler|hardware|silicon|datacenter|data center|network|"
                          r"firmware|embedded|research|scientist|security|solutions? (engineer|architect)|delivery|specialist|applied ai architect|consult|sales engineer|support engineer|"
                          r"forward.?deployed|deployment strategist|customer|\bios\b|android|mobile|data engineer|analytics engineer|"
                          r"\bml (engineer|infra|research|platform)|mlops|machine learning (engineer|research|infra)|\binfra\b|"
                          r"performance|gpu|inference|training|\bsre\b|devops|site reliability|operations engineer|"
                          r"developer relations|devrel|developer advocate|"
                          r"\bjava\b|golang|\bgo\b|rust|scala|c\+\+|\.net|intern|new grad|junior|recruit|"
-                         r"account manager|cloud operator", re.I)
+                         r"account manager|cloud operator")
 
 
 class AtsTitle:
-    """Фильтр названий для карьерных страниц: title_include/exclude из конфига + ATS_ENG/ATS_EXCLUDE."""
+    """Фильтр названий для карьерных страниц: title_include/exclude из конфига
+    + ats_role_include/ats_role_exclude (по умолчанию ATS_ENG/ATS_EXCLUDE)."""
 
     def __init__(self, cfg: dict, title_re: str | None = None):
-        self.inc = re.compile(title_re or cfg["filters"]["title_include"], re.I)
-        self.exc = re.compile(cfg["filters"]["title_exclude"], re.I)
+        f = cfg["filters"]
+        self.inc = re.compile(title_re or f["title_include"], re.I)
+        self.exc = re.compile(f["title_exclude"], re.I)
+        eng, ex = f.get("ats_role_include"), f.get("ats_role_exclude")
+        eng = ATS_ENG if eng is None else eng
+        ex = ATS_EXCLUDE if ex is None else ex
+        self.eng = re.compile(eng, re.I) if eng else None
+        self.ex2 = re.compile(ex, re.I) if ex else None
 
     def search(self, t: str) -> bool:
-        return bool(self.inc.search(t) and ATS_ENG.search(t) and not self.exc.search(t) and not ATS_EXCLUDE.search(t))
+        return bool(self.inc.search(t) and not self.exc.search(t)
+                    and (self.eng is None or self.eng.search(t))
+                    and (self.ex2 is None or not self.ex2.search(t)))
 
 
 def ats_title_key(company: str, title: str) -> str:

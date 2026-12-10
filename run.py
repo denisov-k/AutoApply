@@ -66,9 +66,9 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
     days = cfg["limits"]["lookback_days"]
     b = cfg["boards"]
     gens = {
-        "remotive": lambda: boards.remotive(days) if b.get("remotive") else iter(()),
+        "remotive": lambda: boards.remotive(days, b.get("remotive_category")) if b.get("remotive") else iter(()),
         "remoteok": lambda: boards.remoteok(days) if b.get("remoteok") else iter(()),
-        "wwr": lambda: boards.weworkremotely(days) if b.get("weworkremotely") else iter(()),
+        "wwr": lambda: boards.weworkremotely(days, b.get("weworkremotely_feeds")) if b.get("weworkremotely") else iter(()),
         "himalayas": lambda: boards.himalayas(days) if b.get("himalayas") else iter(()),
         "habr": lambda: boards.habr(b.get("habr_queries", []), days) if b.get("habr") else iter(()),
         "linkedin": lambda: boards.linkedin(b.get("linkedin_queries", []), min(days, 2)) if b.get("linkedin") else iter(()),
