@@ -1,13 +1,15 @@
 """Коллекторы вне hh: зарубежные remote-борды, Хабр Карьера, LinkedIn (гостевой поиск), публичные Telegram-каналы."""
 from __future__ import annotations
 
+import hashlib
 import html
+import json
 import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Iterator
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 import feedparser
 import httpx
@@ -305,15 +307,491 @@ def telegram(channels: list[str], days: int, max_posts: int) -> Iterator[Vacancy
                 ts = t.get("datetime", "") if t else ""
                 if not body or not post_id or not _recent(ts, days):
                     continue
-                text = body.get_text("\n", strip=True)
-                if len(text) < 150:
-                    continue
-                hrefs = " ".join(a.get("href", "") for a in body.select("a"))
-                contacts = [m.group(0) for m in CONTACT_RE.finditer(text + " " + hrefs)]
-                first_line = html.unescape(text.split("\n", 1)[0])[:140]
-                yield Vacancy(
-                    id=f"tg:{post_id}", source="tg", url=f"https://t.me/{post_id}", title=first_line,
-                    company="", description=text[:6000], posted_at=ts,
-                    contact=", ".join(dict.fromkeys(contacts))[:300], extra={"channel": ch},
-                )
+                yield from tg_parse_post(p, ch, ts)
             time.sleep(1.5)
+
+
+# Текст ссылки, по которой откликаются: «Откликнуться тут», «Job Description & Apply», «Подробнее по ссылке».
+TG_APPLY_RE = re.compile(r"отклик|apply|подробн|описание ваканси|ссылк|узнать больше|читать|смотреть|job description|details|read more|view|"
+                         r"анкет|форм[аеу]\b|заполн|резюме", re.I)
+TG_SKIP_HOSTS = re.compile(r"^(www\.)?(t\.me|telegram\.me|telegram\.org)$", re.I)
+# ссылки в дайджесте, которые не вакансии
+TG_NOT_TITLE = re.compile(r"больше ваканси|все ваканси|другие ваканси|more jobs|all jobs|подпис|канал|реклам", re.I)
+
+
+TG_SHORT_POST = 700   # короче этого пост считается шапкой: описание дочитываем со страницы по ссылке
+
+
+def _clean_url(u: str) -> str:
+    """Убирает utm-метки: по ним удобнее сравнивать и не тащим трекинг в формы."""
+    u = html.unescape(u or "").strip()
+    if "?" not in u:
+        return u
+    base, _, q = u.partition("?")
+    keep = [kv for kv in q.split("&") if kv and not kv.lower().startswith(("utm_", "ref=", "fbclid", "gclid"))]
+    return base + ("?" + "&".join(keep) if keep else "")
+
+
+def _tg_links(p, body) -> tuple[list[tuple[str, str]], str]:
+    """Внешние ссылки поста (текст, url) без хэштегов и ссылок на Telegram, плюс ссылка из превью."""
+    links, seen = [], set()
+    for a in body.select("a[href]"):
+        href = _clean_url(a.get("href", ""))
+        if not href.startswith("http") or TG_SKIP_HOSTS.match(urlparse(href).netloc):
+            continue
+        if href in seen:
+            continue
+        seen.add(href)
+        links.append((a.get_text(" ", strip=True), href))
+    for m in re.finditer(r"https?://[^\s<>\"')]+", body.get_text(" ", strip=True)):  # адреса, написанные текстом
+        href = _clean_url(m.group(0).rstrip(".,;"))
+        if href not in seen and not TG_SKIP_HOSTS.match(urlparse(href).netloc):
+            seen.add(href)
+            links.append(("", href))
+    pv = p.select_one("a.tgme_widget_message_link_preview[href]")
+    preview = _clean_url(pv.get("href", "")) if pv else ""
+    return links, preview
+
+
+TG_POST_RE = re.compile(r"https?://t\.me/([A-Za-z][A-Za-z0-9_]{3,})/(\d+)/?(?:\?.*)?$")
+TG_OPEN_RE = re.compile(r"открыть|ваканси|подробн|читать|смотреть|оригинал|источник|отклик|apply|details|read more|view", re.I)
+TG_DIGEST_HEAD = re.compile(r"дайджест|подборк|━|^#", re.I)
+
+
+def _tg_reposts(body, ch: str, post_id: str, ts: str) -> list[Vacancy]:
+    """Ссылки «Открыть вакансию» на посты других каналов. Каждая даёт вакансию с id исходного поста
+    (так она не задвоится, если тот канал тоже читаем); описание и контакт дочитывает tg_details."""
+    rest = body.get_text("\n", strip=True)
+    out, seen = [], set()
+    for a in body.select("a[href]"):
+        m = TG_POST_RE.match(a.get("href", ""))
+        label = a.get_text(" ", strip=True)
+        if not m or m.group(1).lower() == ch.lower() or not label or not TG_OPEN_RE.search(label):
+            continue
+        block, found, tail = rest.partition(label)
+        if not found:
+            continue
+        rest = tail
+        key = f"{m.group(1)}/{m.group(2)}"
+        lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        title = ""
+        for i, ln in enumerate(lines):   # название идёт после значка 📌, на той же или следующей строке
+            if "📌" in ln:
+                title = ln.replace("📌", "").strip() or (lines[i + 1] if i + 1 < len(lines) else "")
+                lines = lines[i:]
+                break
+        title = title or next((ln for ln in lines if len(ln) >= 12 and not TG_DIGEST_HEAD.search(ln)), "")
+        if not title or key in seen:
+            continue
+        seen.add(key)
+        out.append(Vacancy(
+            id=f"tg:{key}", source="tg", url=f"https://t.me/{key}", title=html.unescape(title)[:140], company="",
+            description="\n".join(lines)[:1500], posted_at=ts, contact="",
+            extra={"channel": m.group(1), "via": f"https://t.me/{post_id}", "tg_post": True, "needs_details": True},
+        ))
+    return out
+
+
+def tg_post(key: str) -> Vacancy | None:
+    """Один пост канала по адресу «канал/номер» (страница-виджет Telegram), разобранный как обычная вакансия."""
+    ch = key.split("/", 1)[0]
+    with _client() as c:
+        r = c.get(f"https://t.me/{key}?embed=1", follow_redirects=True)
+    p = BeautifulSoup(r.text, "html.parser").select_one(".tgme_widget_message[data-post]")
+    if r.status_code != 200 or not p:
+        return None
+    got = [v for v in tg_parse_post(p, ch) if v.id == f"tg:{key}"]
+    return got[0] if got else None
+
+
+def tg_parse_post(p, ch: str, ts: str = "") -> list[Vacancy]:
+    """Пост канала -> вакансии. Обычный пост даёт одну (со ссылкой на отклик в extra.apply_url),
+    пост-дайджест (список вакансий ссылками) даёт по одной на каждую ссылку."""
+    post_id = p.get("data-post", "")
+    body = p.select_one(".tgme_widget_message_text")
+    if not body or not post_id:
+        return []
+    text = body.get_text("\n", strip=True)
+    links, preview = _tg_links(p, body)
+    apply = [u for t, u in links if TG_APPLY_RE.search(t)]
+    titled = [(t, u) for t, u in links if len(t) >= 12 and not TG_APPLY_RE.search(t) and not TG_NOT_TITLE.search(t)]
+    if not apply:  # пост пересказывает вакансии из других каналов и ссылается на исходные посты
+        reposts = _tg_reposts(body, ch, post_id, ts)
+        if reposts:
+            return reposts
+    if not apply and len(titled) >= 3:  # дайджест
+        out = []
+        lines = text.split("\n")
+        for t, u in titled:
+            ctx = ""
+            for i, ln in enumerate(lines):  # текст рядом со ссылкой: компания, формат, город
+                if t[:25] in ln:
+                    ctx = " ".join(lines[i:i + 3])[:300]
+                    break
+            key = hashlib.md5(u.encode()).hexdigest()[:8]
+            out.append(Vacancy(
+                id=f"tg:{post_id}#{key}", source="tg", url=u, title=html.unescape(t)[:140], company="",
+                description=(ctx or t), posted_at=ts, contact="",
+                extra={"channel": ch, "post": f"https://t.me/{post_id}", "apply_url": u, "digest": True, "needs_details": True},
+            ))
+        return out
+    if len(text) < 150:
+        return []
+    hrefs = " ".join(a.get("href", "") for a in body.select("a"))
+    contacts = [m.group(0) for m in CONTACT_RE.finditer(text + " " + hrefs)]
+    extra = {"channel": ch}
+    apply_url = apply[0] if apply else (links[0][1] if len(links) == 1 else preview)
+    if apply_url:
+        extra["apply_url"] = apply_url
+        if len(text) < TG_SHORT_POST:  # в посте только шапка, само описание по ссылке («Смотреть вакансию»)
+            extra["needs_details"] = True
+    first_line = html.unescape(text.split("\n", 1)[0])[:140]
+    return [Vacancy(
+        id=f"tg:{post_id}", source="tg", url=f"https://t.me/{post_id}", title=first_line,
+        company="", description=text[:6000], posted_at=ts,
+        contact=", ".join(dict.fromkeys(contacts))[:300], extra=extra,
+    )]
+
+
+def page_text(url: str, limit: int = 6000) -> tuple[str, str]:
+    """Текст страницы вакансии по ссылке (после редиректов) и её конечный адрес."""
+    with _client() as c:
+        r = c.get(url, follow_redirects=True)
+    if r.status_code != 200:
+        return "", url
+    soup = BeautifulSoup(r.text, "html.parser")
+    for s in soup.find_all("script", type="application/ld+json"):  # JobPosting: самое чистое описание
+        try:
+            data = json.loads(s.string or "")
+        except ValueError:
+            continue
+        for d in (data if isinstance(data, list) else [data]):
+            if isinstance(d, dict) and d.get("@type") == "JobPosting" and d.get("description"):
+                org = (d.get("hiringOrganization") or {}).get("name", "") if isinstance(d.get("hiringOrganization"), dict) else ""
+                desc = BeautifulSoup(html.unescape(d["description"]), "html.parser").get_text("\n", strip=True)
+                return f"{d.get('title', '')}\n{org}\n{desc}"[:limit], _clean_url(str(r.url))
+    for tag in soup(["script", "style", "nav", "header", "footer", "noscript", "svg", "form"]):
+        tag.decompose()
+    main = soup.find("main") or soup.find("article") or soup.body or soup
+    return main.get_text("\n", strip=True)[:limit], _clean_url(str(r.url))
+
+
+def tg_details(v: Vacancy) -> Vacancy:
+    """Вакансия из дайджеста или короткий пост: описание берём со страницы по ссылке."""
+    if v.extra.get("tg_post"):   # вакансия из пересказа: дочитываем исходный пост в его канале
+        v.extra.pop("needs_details", None)
+        src = tg_post(v.id.split(":", 1)[1])
+        if src is None:
+            v.extra["thin"] = True
+            return v
+        v.description = f"{v.title}\n\n{src.description}"[:6000]
+        v.contact = src.contact
+        if src.extra.get("apply_url"):
+            v.extra["apply_url"] = src.extra["apply_url"]
+        if src.extra.get("needs_details"):   # в исходном посте тоже только шапка и ссылка на описание
+            v.extra["needs_details"] = True
+            v.extra.pop("tg_post")
+            return tg_details(v)
+        return v
+    text, final = page_text(v.extra.get("apply_url") or v.url)
+    v.extra.pop("needs_details", None)
+    if final:
+        v.extra["apply_url"] = final
+        if v.extra.get("digest"):   # у обычного поста адресом остаётся сам пост
+            v.url = final
+    if len(text) >= 200:
+        v.description = f"{v.title}\n{v.description}\n\n{text}"[:6000]
+    else:
+        v.extra["thin"] = True  # страница не отдала описание (JS или защита): оценка только по названию
+    return v
+
+
+# --------------------------------------------------------------- Hacker News «Ask HN: Who is hiring?» (API Algolia)
+
+def hn_hiring(days: int) -> Iterator[Vacancy]:
+    """Ежемесячная ветка на HN: каждый корневой комментарий = вакансия, первая строка «Компания | Роль | Место | Деньги»."""
+    with _client() as c:
+        r = c.get("https://hn.algolia.com/api/v1/search_by_date",
+                  params={"tags": "story,author_whoishiring", "query": "who is hiring", "hitsPerPage": 5})
+        r.raise_for_status()
+        threads = [h for h in r.json().get("hits", []) if "who is hiring" in (h.get("title") or "").lower()]
+        for th in threads[:2]:   # текущий месяц и прошлый (в начале месяца ветка ещё пустая)
+            if not _recent(th.get("created_at"), days + 31):
+                continue
+            item = c.get(f"https://hn.algolia.com/api/v1/items/{th['objectID']}").json()
+            for ch in item.get("children") or []:
+                text_html = ch.get("text") or ""
+                if not text_html or not _recent(ch.get("created_at"), days):
+                    continue
+                first = html.unescape(re.split(r"<p>|\n", text_html, 1)[0])
+                first = re.sub(r"<[^>]+>", "", first).strip()
+                parts = [p.strip() for p in first.split("|")]
+                company = parts[0][:80] if len(parts) > 1 else ""
+                body = strip_html(html.unescape(text_html))
+                remote = bool(re.search(r"\bremote\b", first, re.I))
+                money = next((p for p in parts if re.search(r"[$€£]\s?\d", p)), None)
+                if money and (";" in money or len(re.findall(r"[$€£]|usd|eur", money, re.I)) > 2):
+                    money = None   # несколько вилок для разных стран: пусть разбирается ИИ по тексту
+                lo, hi, cur, period = _parse_money(money)
+                yield Vacancy(
+                    id=f"hn:{ch['id']}", source="hn", url=f"https://news.ycombinator.com/item?id={ch['id']}",
+                    title=first[:200], company=company, salary_from=lo, salary_to=hi, currency=cur, salary_period=period,
+                    location=" | ".join(parts[2:4])[:120] if len(parts) > 2 else "", remote=remote,
+                    description=body[:6000], posted_at=ch.get("created_at") or "",
+                )
+
+
+# --------------------------------------------------------------- getmatch (открытый API, только IT, с вилками)
+
+def getmatch(days: int) -> Iterator[Vacancy]:
+    with _client() as c:
+        for page in range(12):
+            r = None
+            for attempt in range(3):
+                r = c.get("https://getmatch.ru/api/offers", params={"p": 1, "pa": "all", "limit": 100, "offset": page * 100})
+                if r.status_code == 200 and r.headers.get("content-type", "").startswith("application/json"):
+                    break
+                time.sleep(10 * (attempt + 1))
+            else:
+                log.warning("getmatch offset %s: HTTP %s", page * 100, r.status_code if r else "?")
+                return
+            offers = r.json().get("offers") or []
+            if not offers:
+                return
+            for o in offers:
+                if not o.get("is_active", True) or not _recent(o.get("published_at"), days):
+                    continue
+                loc = ", ".join(str(x.get("name") or x) if isinstance(x, dict) else str(x)
+                                for x in (o.get("location_items") or []))
+                req = str(o.get("location_requirements") or "")
+                remote = bool(re.search(r"remote|удал", f"{loc} {req}", re.I))
+                skills = ", ".join((s.get("name") or "") for s in (o.get("skills_objects") or []) if isinstance(s, dict))
+                taxes = o.get("salary_taxes")
+                desc = strip_html(o.get("description_html") or o.get("offer_description") or "")
+                if skills:
+                    desc += f"\nНавыки: {skills}"
+                if o.get("salary_description"):
+                    desc += f"\nЗарплата: {o['salary_description']}"
+                if taxes:
+                    desc += f"\nВилка указана {'на руки' if taxes == 'net' else 'до вычета налогов'}"
+                yield Vacancy(
+                    id=f"getmatch:{o['id']}", source="getmatch", url="https://getmatch.ru" + (o.get("url") or f"/vacancies/{o['id']}"),
+                    title=html.unescape(o.get("position") or ""), company=(o.get("company") or {}).get("name", ""),
+                    salary_from=o.get("salary_display_from"), salary_to=o.get("salary_display_to"),
+                    currency=o.get("salary_currency") or ("RUB" if o.get("salary_display_from") else None), salary_period="month",
+                    location=(loc + (f" ({req})" if req else ""))[:200], remote=remote,
+                    description=desc[:6000], posted_at=o.get("published_at") or "",
+                )
+            time.sleep(3)
+
+
+# --------------------------------------------------------------- CryptoJobsList (RSS; crypto.jobs отдаёт тот же фид)
+
+def cryptojobslist(days: int) -> Iterator[Vacancy]:
+    with _client() as c:
+        r = c.get("https://cryptojobslist.com/rss")
+        r.raise_for_status()
+    feed = feedparser.parse(r.text)
+    for e in feed.entries:
+        ts = None
+        if e.get("published_parsed"):
+            ts = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat()
+        if not _recent(ts, days):
+            continue
+        title = e.get("title", "")
+        company = e.get("author", "")
+        m = re.search(r"-at-([a-z0-9-]+)$", e.get("link", ""))
+        if not company and m:
+            company = m.group(1).replace("-", " ").title()
+        loc = e.get("media_location") or ""
+        yield Vacancy(
+            id=f"cjl:{e.get('id') or e.get('link')}", source="cryptojobslist", url=e.get("link", ""), title=title,
+            company=company, location=str(loc)[:120], remote=bool(re.search(r"remote", f"{loc} {e.get('link', '')}", re.I)),
+            description=strip_html(e.get("summary"))[:3000], posted_at=ts or "", extra={"needs_details": True},
+        )
+
+
+def cryptojobslist_details(v: Vacancy) -> Vacancy:
+    with _client() as c:
+        r = c.get(v.url)
+        if r.status_code == 200:
+            soup = BeautifulSoup(r.text, "html.parser")
+            body = soup.select_one("[class*=jobDescription]") or soup.select_one("article") or soup.select_one("main")
+            if body:
+                v.description = body.get_text("\n", strip=True)[:6000] + "\n" + v.description[:500]
+    v.extra.pop("needs_details", None)
+    return v
+
+
+# --------------------------------------------------------------- Карьерные страницы компаний (Greenhouse, Lever, Ashby)
+
+ATS_LINE = re.compile(r"^(greenhouse|lever|ashby):([A-Za-z0-9_.-]+)\s*(?:#\s*(.*))?$")
+
+
+def ats_companies(cfg: dict) -> list[tuple[str, str, str]]:
+    """companies.txt: строки «ashby:openai  # OpenAI». Возвращает [(ats, slug, имя)]."""
+    p = ROOT / cfg.get("boards", {}).get("companies_file", "companies.txt")
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = ATS_LINE.match(line)
+        if m:
+            name = (m.group(3) or "").split("(")[0].strip() or m.group(2).replace("-", " ").title()
+            out.append((m.group(1), m.group(2), name))
+    return out
+
+
+def _ms_iso(ms) -> str:
+    try:
+        return datetime.fromtimestamp(int(ms) / 1000, tz=timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+# У крупных компаний сотни вакансий, и \bai\b ловит «Account Executive, AI Native». Здесь нужны только
+# инженерные роли и роли руководителей разработки, без инфраструктуры, железа и research (их нет в профиле).
+ATS_ENG = re.compile(r"engineer|developer|\bdev\b|architect|\bcto\b|head of (engineering|development|ai|platform|product engineering)|"
+                     r"tech(nical)? lead|team lead|engineering (manager|lead)|founding", re.I)
+ATS_EXCLUDE = re.compile(r"infrastructure|reliability|kernel|compiler|hardware|silicon|datacenter|data center|network|"
+                         r"firmware|embedded|research|scientist|security|solutions? (engineer|architect)|delivery|specialist|applied ai architect|consult|sales engineer|support engineer|"
+                         r"forward.?deployed|deployment strategist|customer|\bios\b|android|mobile|data engineer|analytics engineer|"
+                         r"\bml (engineer|infra|research|platform)|mlops|machine learning (engineer|research|infra)|\binfra\b|"
+                         r"performance|gpu|inference|training|\bsre\b|devops|site reliability|operations engineer|"
+                         r"developer relations|devrel|developer advocate|"
+                         r"\bjava\b|golang|\bgo\b|rust|scala|c\+\+|\.net|intern|new grad|junior|recruit|"
+                         r"account manager|cloud operator", re.I)
+
+
+class AtsTitle:
+    """Фильтр названий для карьерных страниц: title_include/exclude из конфига + ATS_ENG/ATS_EXCLUDE."""
+
+    def __init__(self, cfg: dict, title_re: str | None = None):
+        self.inc = re.compile(title_re or cfg["filters"]["title_include"], re.I)
+        self.exc = re.compile(cfg["filters"]["title_exclude"], re.I)
+
+    def search(self, t: str) -> bool:
+        return bool(self.inc.search(t) and ATS_ENG.search(t) and not self.exc.search(t) and not ATS_EXCLUDE.search(t))
+
+
+def ats_title_key(company: str, title: str) -> str:
+    """Ключ для склейки одной вакансии, опубликованной по разным странам:
+    «Senior Cloud Engineer - Product Metrics (EMEA Remote)» = «Senior Cloud Engineer - Product Metrics»."""
+    # убираем только скобки с регионом: «(EMEA Remote)», «(US-East)»; «(Backend)» и «(Typescript)» оставляем
+    t = re.sub(r"\([^)]*\b(remote|emea|amer|namer|apac|latam|us|usa|uk|eu|europe|hybrid|onsite|on-site|east|west|"
+               r"anywhere|global|americas|canada|india|germany|london|singapore)\b[^)]*\)", " ", title.lower())
+    t = re.sub(r"[^0-9a-z]+", " ", t).strip()
+    return f"{company.lower()}|{t}"
+
+
+def _locations_note(v: Vacancy) -> str:
+    locs = v.extra.get("locations") or []
+    return f"Locations (same role posted per country): {'; '.join(locs)}\n" if len(locs) > 1 else ""
+
+
+def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
+    """Вакансии с карьерных страниц; одинаковые вакансии одной компании по разным странам склеиваются в одну.
+    Представитель группы: вакансия с наименьшим id, чтобы от прогона к прогону он не менялся."""
+    groups: dict[str, list[Vacancy]] = {}
+    for v in _ats_raw(cfg, days, title_re):
+        groups.setdefault(ats_title_key(v.company, v.title), []).append(v)
+    for vs in groups.values():
+        vs.sort(key=lambda x: x.id)
+        v = vs[0]
+        locs = []
+        for x in vs:
+            if x.location and x.location not in locs:
+                locs.append(x.location)
+        v.extra["locations"] = locs
+        if len(vs) > 1:
+            v.extra["also_ids"] = [x.id for x in vs[1:]]
+            v.remote = any(x.remote for x in vs)
+            v.location = "; ".join(locs)[:300]
+            v.description = (_locations_note(v) + v.description)[:6000]
+        yield v
+
+
+def _ats_raw(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
+    rx = AtsTitle(cfg, title_re)
+    with _client() as c:
+        for kind, slug, name in ats_companies(cfg):
+            try:
+                if kind == "greenhouse":
+                    r = c.get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs")
+                    r.raise_for_status()
+                    for j in r.json().get("jobs", []):
+                        if not rx.search(j.get("title") or "") or not _recent(j.get("updated_at"), days):
+                            continue
+                        loc = (j.get("location") or {}).get("name") or ""
+                        yield Vacancy(
+                            id=f"ats:gh:{slug}:{j['id']}", source="ats", url=j.get("absolute_url") or "",
+                            title=j.get("title", ""), company=name, location=loc,
+                            remote=bool(re.search(r"remote|anywhere", loc, re.I)), posted_at=j.get("updated_at") or "",
+                            extra={"ats": kind, "slug": slug, "job_id": j["id"], "apply_url": j.get("absolute_url"), "needs_details": True},
+                        )
+                elif kind == "lever":
+                    r = c.get(f"https://api.lever.co/v0/postings/{slug}", params={"mode": "json"})
+                    r.raise_for_status()
+                    for j in r.json():
+                        ts = _ms_iso(j.get("createdAt"))
+                        if not rx.search(j.get("text") or "") or not _recent(ts, days):
+                            continue
+                        cat = j.get("categories") or {}
+                        loc = cat.get("location") or ", ".join(cat.get("allLocations") or [])
+                        desc = (j.get("descriptionPlain") or "") + "\n" + "\n".join(
+                            f"{x.get('text')}:\n{strip_html(x.get('content'))}" for x in (j.get("lists") or []))
+                        sal = j.get("salaryRange") or {}
+                        yield Vacancy(
+                            id=f"ats:lever:{slug}:{j['id']}", source="ats", url=j.get("hostedUrl") or "",
+                            title=j.get("text", ""), company=name, location=loc,
+                            salary_from=sal.get("min"), salary_to=sal.get("max"), currency=sal.get("currency"),
+                            salary_period={"per-year-salary": "year", "per-month-salary": "month", "per-hour-wage": "hour"}.get(sal.get("interval"), "year"),
+                            remote=(j.get("workplaceType") == "remote") or bool(re.search(r"remote", loc, re.I)),
+                            description=desc[:6000], posted_at=ts,
+                            extra={"ats": kind, "slug": slug, "apply_url": j.get("applyUrl") or j.get("hostedUrl")},
+                        )
+                elif kind == "ashby":
+                    r = c.get(f"https://api.ashbyhq.com/posting-api/job-board/{slug}", params={"includeCompensation": "true"})
+                    r.raise_for_status()
+                    for j in r.json().get("jobs", []):
+                        if not j.get("isListed", True) or not rx.search(j.get("title") or "") or not _recent(j.get("publishedAt"), days):
+                            continue
+                        locs = [j.get("location") or ""] + [x.get("location", "") for x in (j.get("secondaryLocations") or [])]
+                        loc = ", ".join(x for x in locs if x)
+                        comp = (j.get("compensation") or {}).get("compensationTierSummary") or ""
+                        lo, hi, cur, period = _parse_money(comp)
+                        desc = (j.get("descriptionPlain") or strip_html(j.get("descriptionHtml")))
+                        if comp:
+                            desc += f"\nCompensation: {comp}"
+                        yield Vacancy(
+                            id=f"ats:ashby:{slug}:{j.get('id')}", source="ats", url=j.get("jobUrl") or "",
+                            title=j.get("title", ""), company=name, location=loc,
+                            salary_from=lo, salary_to=hi, currency=cur, salary_period=period,
+                            remote=bool(j.get("isRemote")) or j.get("workplaceType") == "Remote",
+                            description=desc[:6000], posted_at=j.get("publishedAt") or "",
+                            extra={"ats": kind, "slug": slug, "apply_url": j.get("applyUrl") or j.get("jobUrl")},
+                        )
+            except Exception as e:  # noqa: BLE001
+                log.warning("ats %s:%s: %s", kind, slug, e)
+            time.sleep(0.5)
+
+
+def ats_details(v: Vacancy) -> Vacancy:
+    """Greenhouse отдаёт описание только по одной вакансии."""
+    e = v.extra
+    if e.get("ats") == "greenhouse":
+        with _client() as c:
+            r = c.get(f"https://boards-api.greenhouse.io/v1/boards/{e['slug']}/jobs/{e['job_id']}", params={"pay_transparency": "true"})
+            if r.status_code == 200:
+                j = r.json()
+                v.description = (_locations_note(v) + strip_html(html.unescape(j.get("content") or "")))[:6000]
+                for pr in j.get("pay_input_ranges") or []:
+                    if pr.get("min_cents"):
+                        v.salary_from, v.salary_to = pr["min_cents"] / 100, (pr.get("max_cents") or 0) / 100 or None
+                        v.currency, v.salary_period = pr.get("currency_type") or "USD", "year"
+                        break
+    e.pop("needs_details", None)
+    return v

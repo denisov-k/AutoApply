@@ -280,7 +280,9 @@ def pending_chats(t: HHApplicantTool, max_pages: int = 3) -> list[dict]:
 
 
 _STD_REPLY = re.compile(r"к сожалению|не готовы пригласить|рассмотрим ваше резюме|изучим|изучаем ваше|свяжемся|получили ваш|"
-                        r"ознакомиться с вашим|работа ии-помощника завершена|передали (их |ваши )?(ответы )?работодател", re.I)
+                        r"ознакомиться с вашим|работа ии-помощника завершена|передали (их |ваши )?(ответы )?работодател|"
+                        r"закрыли (эту |данную )?(позицию|вакансию)|(позиция|вакансия) (уже )?закрыт|"
+                        r"выбрали (другого|другую) кандидат|не можем предложить вам", re.I)
 
 
 def pending_chats_api(t: HHApplicantTool, days: int = 30) -> list[dict]:
@@ -316,7 +318,7 @@ def pending_chats_api(t: HHApplicantTool, days: int = 30) -> list[dict]:
         lines, prev = [], None
         for m in ms[-14:]:
             tx = (m.get("text") or "").strip()
-            if tx == prev:
+            if not tx or tx == prev:   # пустое: отклик без письма
                 continue   # hh-помощник повторяет вопрос каждый день
             prev = tx
             who = "Я" if (m.get("author") or {}).get("participant_type") == "applicant" else "Работодатель"

@@ -19,7 +19,20 @@ from .core import ROOT, SECRETS, db, kv_get, kv_set, now_iso, set_status
 log = logging.getLogger("aa.tg_dm")
 MSK = timezone(timedelta(hours=3))
 SESSION = SECRETS / "tg_user"
-RESUME_PDF = ROOT / "profile" / "resume.pdf"   # PDF-резюме для первых сообщений рекрутерам
+RESUME_PDF = ROOT / "profile" / "resume.pdf"   # PDF-резюме для первых сообщений рекрутерам (русское)
+RESUME_PDF_EN = ROOT / "profile" / "resume_en.pdf"   # для писем на английском
+
+
+def resume_for(lang: str):
+    """Файл резюме под язык письма и имя, под которым его отправить. (None, None), если файла нет."""
+    en = (lang or "").lower().startswith("en")
+    path = RESUME_PDF_EN if en and RESUME_PDF_EN.exists() else RESUME_PDF
+    if not path.exists():
+        return None, None
+    # имя файла, которое видит рекрутёр: из SMTP_NAME_RU / SMTP_NAME_EN в .env
+    if path == RESUME_PDF_EN:
+        return path, f"{os.environ.get('SMTP_NAME_EN') or 'Resume'} CV.pdf"
+    return path, f"{os.environ.get('SMTP_NAME_RU') or 'Резюме'}.pdf"
 # @username не внутри email (перед @ нет буквы/точки), либо ссылка t.me/username
 USER_RE = re.compile(r"(?:(?<![\w.])@|t\.me/)([A-Za-z][A-Za-z0-9_]{4,31})\b")
 CHANNEL_LIKE = re.compile(r"(jobs?|vacanc\w*|vakans\w*|_it|it_|feed|career|channel|chat|news|hr_?bot|rabota|work|remote\w*|proglib\w*|relocat\w*)$", re.I)
@@ -51,8 +64,90 @@ def recruiter_username(contact: str, channel: str) -> str | None:
         if (low in known or low.endswith("bot") or low in ("joinchat", "share", "addlist", "s")
                 or CHANNEL_LIKE.search(low)):
             continue
+        if not _is_person(u):
+            continue
         return u
     return None
+
+
+def _is_person(username: str) -> bool:
+    """Личный аккаунт или канал/группа? Смотрим публичную страницу t.me/<username>, ответ запоминаем в kv."""
+    from .core import db, kv_get, kv_set
+    con = db()
+    key = f"tg_kind:{username.lower()}"
+    kind = kv_get(con, key, "")
+    if not kind:
+        try:
+            import httpx
+            page = httpx.get(f"https://t.me/{username}", timeout=15, follow_redirects=True,
+                             headers={"User-Agent": "Mozilla/5.0"}).text
+        except Exception:  # noqa: BLE001
+            return True  # сеть недоступна: не запоминаем, считаем человеком
+        extra = re.search(r'tgme_page_extra">([^<]*)<', page)
+        counts = (extra.group(1) if extra else "").lower()
+        if re.search(r"subscriber|member|подписчик|участник", counts) or "tgme_page_context_link" in page:
+            kind = "channel"
+        elif "tgme_page_title" not in page:
+            kind = "missing"
+        else:
+            kind = "user"
+        kv_set(con, key, kind)
+    return kind == "user"
+
+
+def queue_dm(con, row) -> str:
+    """Кнопка «Написать» в меню: ставит вакансию в очередь на сообщение рекрутёру.
+    Само сообщение отправляет send_pending (каждые 15 минут, в dm_hours, с лимитами)."""
+    if not configured() or not SESSION.with_suffix(".session").exists():
+        return "❌ бот не вошёл в Telegram-аккаунт"
+    extra = json.loads(row["extra"] or "{}")
+    brain = json.loads(row["brain"] or "{}")
+    user = recruiter_username(f"{row['contact'] or ''} {brain.get('contact') or ''}", extra.get("channel", ""))
+    if not user:
+        return "❌ в посте нет личного контакта рекрутёра"
+    last = kv_get(con, f"dm_user:{user.lower()}", "")
+    more = bool(last and time.time() - float(last) < 14 * 86400)
+    if more and int(kv_get(con, f"dm_more:{user.lower()}", "0") or 0) >= MAX_FOLLOWUPS:
+        return f"❌ @{user} уже писали по {MAX_FOLLOWUPS + 1} вакансиям, дальше лучше вручную"
+    extra["dm_user"] = user
+    extra["dm_followup"] = more
+    con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(extra, ensure_ascii=False), row["id"]))
+    set_status(con, row["id"], "tg_auto", f"в очереди на {'дополнение' if more else 'сообщение'} @{user}")
+    con.commit()
+    return f"✈️ в очереди: короткое дополнение в чат с @{user}, ему уже писали" if more else f"✈️ в очереди: @{user}"
+
+
+# Вторая вакансия у того же рекрутёра: короткое дополнение в тот же чат, без резюме и без рассказа о себе
+MAX_FOLLOWUPS = 2
+FOLLOWUP = {
+    "en": "I also saw your {title} role. It fits me as well: {why} My CV is the same as above. "
+          "If it's easier to consider me for just one of the two, let me know which.",
+    "ru": "Увидел у вас ещё вакансию {title}. Она мне тоже подходит: {why} Резюме то же, что отправил выше. "
+          "Если удобнее рассматривать меня на одну из двух, скажите, на какую.",
+}
+
+
+def followup_text(row, days_since: float) -> str:
+    """Текст дополнения. Причину «почему подхожу» пишет Claude одной фразой и только из facts.md."""
+    from . import brain
+    en = (row["lang"] or "").lower().startswith("en")
+    title = (json.loads(row["brain"] or "{}").get("title") or row["title"] or "").strip()
+    prompt = (
+        f"{brain._profile()}\n\n===== Вакансия =====\n{title}\n{(row['description'] or '')[:4000]}\n\n"
+        "Кандидат уже написал этому рекрутёру по другой вакансии и теперь коротко добавляет, что ему подходит и эта. "
+        f"Напиши ОДНУ фразу на {'английском' if en else 'русском'} языке, почему он подходит на эту вакансию. "
+        "Она продолжает предложение после двоеточия, поэтому начинается со строчной буквы (кроме английского I) "
+        "и заканчивается точкой. До 25 слов. Только факты из facts.md, ничего из раздела «Не разглашать», "
+        "без тире, стрелок и кавычек-ёлочек, без общих слов про мотивацию. Ответь только этой фразой.")
+    why = brain._human_text(brain._claude(prompt, "dm_followup", timeout=300)).strip().strip('"').strip()
+    if "\n" in why or not 15 <= len(why) <= 300:
+        raise RuntimeError("фраза для дополнения не получилась")
+    if why[-1] not in ".!?":
+        why += "."
+    text = FOLLOWUP["en" if en else "ru"].format(title=title, why=why)
+    if days_since >= 1:   # в тот же день второе приветствие не нужно
+        text = ("Hello! " if en else "Добрый день! ") + text
+    return text
 
 
 def _sent_times(con) -> list[float]:
@@ -123,7 +218,9 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
         extra = json.loads(r["extra"] or "{}")
         user = extra.get("dm_user")
         last = kv_get(con, f"dm_user:{user.lower()}", "") if user else ""
-        if not user or (last and time.time() - float(last) < 14 * 86400):
+        recent = bool(last and time.time() - float(last) < 14 * 86400)
+        more = recent and bool(extra.get("dm_followup"))
+        if not user or (recent and not more):
             set_status(con, r["id"], "queued", "уже писали этому рекрутеру — проверьте вручную" if user else "нет контакта")
             continue
         # Писать только человеку: в постах бывают каналы (@updatemycv) и боты
@@ -141,8 +238,12 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
             continue
         try:
             # Письмо — подписью к PDF-резюме, одним сообщением: без резюме рекрутер переспрашивает или пропускает
-            if RESUME_PDF.exists():
-                c.send_file(user, str(RESUME_PDF), caption=r["letter"])
+            pdf, pdf_name = resume_for(r["lang"])
+            if more:
+                c.send_message(user, followup_text(r, (time.time() - float(last)) / 86400))
+            elif pdf:
+                from telethon.tl.types import DocumentAttributeFilename
+                c.send_file(user, str(pdf), caption=r["letter"], attributes=[DocumentAttributeFilename(pdf_name)])
             else:
                 c.send_message(user, r["letter"])
         except (tge.PeerFloodError, tge.FloodWaitError) as e:
@@ -161,16 +262,28 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
             continue
         now = time.time()
         kv_set(con, "dm_times", ",".join(str(t) for t in (_sent_times(con) + [now])[-200:]))
-        kv_set(con, f"dm_user:{user.lower()}", str(now))
-        set_status(con, r["id"], "applied", f"написал @{user} в Telegram", applied_at=now_iso())
+        if more:   # отдельная причина: напоминания и разбор ответов идут по первой вакансии, чат один
+            kv_set(con, f"dm_more:{user.lower()}", str(int(kv_get(con, f"dm_more:{user.lower()}", "0") or 0) + 1))
+            set_status(con, r["id"], "applied", f"дополнил @{user} в Telegram", applied_at=now_iso())
+        else:
+            kv_set(con, f"dm_user:{user.lower()}", str(now))
+            kv_set(con, f"dm_more:{user.lower()}", "0")
+            set_status(con, r["id"], "applied", f"написал @{user} в Telegram", applied_at=now_iso())
         sent += 1
+        try:
+            from . import bot
+            title = (json.loads(r["brain"] or "{}").get("title") or r["title"] or "")[:100]
+            bot.send(f"✈️ {'Дополнил в чате с' if more else 'Написал'} @{bot._e(user)} в Telegram: {bot._e(title)}")
+        except Exception:  # noqa: BLE001
+            pass
         time.sleep(random.uniform(20, 60))
     stats["dm_sent"] = stats.get("dm_sent", 0) + sent
 
 
 # ---------------------------------------------------------------- пинг без ответа
 
-PINGS = [   # 11.11: напоминаем каждый день 14 дней, пока рекрутер молчит
+PING_DAYS = (3, 7)   # напоминания рекрутёру на 3-й и 7-й день после сообщения, не больше двух (как на hh)
+PINGS = [
     "Здравствуйте! Подскажите, удалось посмотреть моё резюме по вакансии {title}? Буду рад созвониться в удобное время.",
     "Здравствуйте! Напомню о себе по вакансии {title}, актуален ли ещё поиск? Готов созвониться, когда вам удобно.",
     "Добрый день! Возвращаюсь к вакансии {title}. Если позиция открыта, буду рад коротко пообщаться.",
@@ -205,7 +318,11 @@ def _ping_candidates(con, cfg: dict) -> list:
     out = []
     for r in rows:
         st = _ping_state(con, r["id"])
-        if not st.get("stop") and st.get("last") != today:
+        n = st.get("n", 0)
+        if st.get("stop") or n >= len(PING_DAYS) or st.get("last") == today:
+            continue
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(r["applied_at"])).days
+        if age >= PING_DAYS[n]:
             out.append(r)
     return out
 
@@ -303,6 +420,12 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
             continue
         if not answer:
             kv_set(con, ch["_key"], "noreply")
+            continue
+        if not cfg.get("chats", {}).get("auto_reply", True):
+            kv_set(con, ch["_key"], "drafted")
+            bot.send(f"✋ <b>Рекрутёр @{bot._e(ch['chat_id'])} ответил в Telegram</b>: {bot._e(ch['vacancy'])}\n\n"
+                     f"<i>{bot._e(last_in)}</i>\n\nЧерновик ответа (отправьте сами в чате с рекрутёром):\n"
+                     f"<pre>{bot._e(answer[:1500])}</pre>")
             continue
         try:
             c.send_message(ch["chat_id"], answer)

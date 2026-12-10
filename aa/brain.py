@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from .core import PROFILE, WORK_DIR, Vacancy, now_iso
+from .core import PROFILE, ROOT, WORK_DIR, Vacancy, now_iso
 
 log = logging.getLogger("aa.brain")
 
@@ -32,6 +32,27 @@ def _profile() -> str:
     return "\n\n".join(parts)
 
 
+_AUTH_RE = re.compile(r"/login|log ?in|logged out|not authenticated|authenticat|unauthori[sz]ed|\b401\b|invalid api key|oauth|token.{0,20}expired", re.I)
+_LIMIT_RE = re.compile(r"usage limit|rate limit|limit reached|quota|\b429\b|out of (credits|usage)", re.I)
+
+
+def _claude_health(failed: bool, text: str) -> None:
+    """Слетел вход в Claude или кончились лимиты → предупреждение владельцу в бот."""
+    try:
+        from . import bot
+        if not failed:
+            bot.alert_clear("claude_login")
+            bot.alert_clear("claude_limit")
+        elif _AUTH_RE.search(text):
+            bot.alert_once("claude_login", "🔑 <b>Слетел вход в Claude на сервере</b>. Оценка вакансий, письма и ответы HR "
+                                           "остановлены. Нужно войти заново через SSO: напишите Claude в терминале.")
+        elif _LIMIT_RE.search(text):
+            bot.alert_once("claude_limit", "⏳ <b>Кончились лимиты Claude</b>. Прогоны продолжатся, когда лимиты обновятся. "
+                                           "Если повторяется, можно перевести оценку вакансий на Sonnet.", hours=12)
+    except Exception:  # noqa: BLE001
+        log.exception("claude health alert")
+
+
 def _claude(prompt: str, tag: str, timeout: int = 1200) -> str:
     import os
     from pathlib import Path
@@ -46,12 +67,15 @@ def _claude(prompt: str, tag: str, timeout: int = 1200) -> str:
         [exe, "-p", "--output-format", "json"],
         input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
     )
-    if proc.returncode != 0:
-        raise BrainError(f"claude -p exit {proc.returncode}: {proc.stderr[:500]}")
     try:
-        result = json.loads(proc.stdout).get("result", "")
+        data = json.loads(proc.stdout)
     except json.JSONDecodeError:
-        result = proc.stdout
+        data = None
+    result = data.get("result", "") if isinstance(data, dict) else proc.stdout
+    failed = proc.returncode != 0 or (isinstance(data, dict) and data.get("is_error"))
+    _claude_health(failed, f"{proc.stderr} {result if failed else ''}")
+    if failed:
+        raise BrainError(f"claude -p exit {proc.returncode}: {(proc.stderr or str(result))[:500]}")
     (WORK_DIR / f"last_answer_{tag}.txt").write_text(result, encoding="utf-8")
     return result
 
@@ -69,14 +93,20 @@ def _extract_json(text: str):
 
 HUMAN_RULE = ("\nСТИЛЬ ТЕКСТОВ (letter/answer): пиши как живой человек в мессенджере. НИКАКИХ тире «—» и «–» и стрелок «→», "
               "вместо них запятая, точка или двоеточие. Без кавычек-ёлочек, без маркированных списков, без «Кроме того», "
-              "«Также хочу отметить», «Буду рад обсудить детали». Обычные короткие фразы.\n")
+              "«Также хочу отметить», «Буду рад обсудить детали». Обычные короткие фразы.\n"
+              "Признаки ИИ-текста, которых быть НЕ должно: перечисление трёх и больше технологий или задач через запятую; "
+              "проценты и метрики ради впечатления; связки «это как раз», «именно этим я и занимаюсь», «это пересечение моего опыта»; "
+              "пересказ требований вакансии их же словами; одинаковое начало и одинаковая концовка у разных писем; "
+              "вопросы про их продукт, платформу, команду или процессы в конце письма (в письмах их не задавать совсем). "
+              "Лучше проще и короче, чем гладко и полно.\n")
 
 
 def _human_text(s: str) -> str:
     """Убирает типичные маркеры ИИ-текста: длинные/средние тире, ёлочки, двойные пробелы."""
     s = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", s)          # 3–4 → 3-4
     s = re.sub(r"\s*[—–]\s*", ", ", s)                       # остальные тире → запятая
-    s = re.sub(r"\s*(→|->)\s*", " до ", s)
+    latin = len(re.findall(r"[A-Za-z]", s)) > len(re.findall(r"[А-Яа-яЁё]", s))
+    s = re.sub(r"\s*(→|->)\s*", " to " if latin else " до ", s)
     s = s.replace("«", "\"").replace("»", "\"")
     s = re.sub(r",\s*([.!?,:])", r"\1", s)
     s = re.sub(r"[ \t]{2,}", " ", s)
@@ -114,12 +144,16 @@ SCORE_PROMPT = """Ты карьерный агент кандидата, его 
 
 Письмо (поле letter): строго по правилам tone.md, только факты из facts.md, язык = язык вакансии
 (если criteria.md требует писать только на одном языке, следуй ему).
-Без ссылок. Первая фраза про их роль или задачу, НЕ шаблон «N лет в разработке…».
-Опыт (стаж и ключевой результат из facts.md) во втором предложении, формулировку меняй от письма к письму.
+Без ссылок. Письмо должно читаться как сообщение, которое человек набрал сам за пару минут, а не как текст ИИ.
+Первая фраза всегда называет вакансию (роль и компанию, если известна). Где увидел вакансию, не писать.
+Дальше жёсткой схемы нет: порядок фраз и концовку меняй от письма к письму, как требует tone.md.
 Свои пробелы НЕ называть («нет опыта», «скажу прямо» запрещено), внутренний жаргон не писать.
-Заканчивай коротким вопросом про их задачу/команду, затем «Готов созвониться в удобное время».
-Для source=tg письмо — короткое первое сообщение рекрутеру в личку (300–500 знаков). PDF-резюме система прикладывает
-к этому же сообщению — перед подписью одна фраза «Резюме во вложении.»
+Для source=tg письмо — короткое первое сообщение рекрутеру в личку (300–500 знаков). {resume_rule}
+Английское письмо (вакансия на английском): по разделу tone.md «Письма на английском», подпись: имя кандидата латиницей (SMTP_NAME_EN или из facts.md).
+Для остальных источников (ats, hn, cryptojobslist, getmatch, habr и т.п.) письмо — сопроводительное для формы на сайте.
+ДЛИНА ЖЁСТКО: hh не больше 800 знаков, tg не больше 500, сайты не больше 1000, считая подпись. Длиннее — сократи, убрав подкрепляющий кейс.
+Кейсов не больше двух, и оба должны отвечать на требования ЭТОЙ вакансии: опыт из другой области (например, блокчейн
+в вакансии без блокчейна, мобильная разработка в вакансии без мобилок) не упоминать.
 Если is_vacancy=false или score < 60 — letter = "".
 
 Схема объекта:
@@ -147,7 +181,11 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
             "location": v.location, "remote": v.remote, "contact": v.contact,
             "description": v.description[:3500],
         })
-    prompt = (SCORE_PROMPT + HUMAN_RULE).replace("{profile}", _profile()).replace(
+    # «Резюме во вложении» только если PDF реально есть (его прикладывает tg_dm при auto_dm)
+    resume_rule = ("PDF-резюме система прикладывает к этому же сообщению: перед подписью одна фраза «Резюме во вложении.»"
+                   if (ROOT / "profile" / "resume.pdf").exists()
+                   else "Про резюме, вложения и файлы в письме ничего не писать.")
+    prompt = (SCORE_PROMPT + HUMAN_RULE).replace("{resume_rule}", resume_rule).replace("{profile}", _profile()).replace(
         "{vacancies}", json.dumps(items, ensure_ascii=False, indent=1))
     data = _extract_json(_claude(prompt, tag))
     if isinstance(data, dict):
@@ -157,7 +195,7 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
 
 
 CHAT_PROMPT = """Ты отвечаешь от имени кандидата (профиль ниже) в чатах hh.ru и Telegram по его откликам.
-Ответь ТОЛЬКО JSON-массивом, по объекту на чат: {"chat_id": <id>, "needs_human": true|false, "why": "<почему нужен человек, по-русски>", "answer": "<текст ответа>", "form_url": "<ссылка на анкету или ''>"}.
+Ответь ТОЛЬКО JSON-массивом, по объекту на чат: {"chat_id": <id>, "needs_human": true|false, "reject": true|false, "why": "<почему нужен человек, по-русски>", "answer": "<текст ответа>", "form_url": "<ссылка на анкету или ''>"}.
 Собеседник: HR-бот, живой HR или рекрутер; отвечаешь в любом случае сам, кандидат это разрешил.
 
 Правила:
@@ -170,7 +208,8 @@ CHAT_PROMPT = """Ты отвечаешь от имени кандидата (п�
 - Зарплата, сроки выхода, оформление, офис/гибрид, переезд, удобное время: отвечай сам по разделу «Условия» facts.md. needs_human=false.
   Сумму выбирай по правилам раздела «Зарплата в ответах» из criteria.md. Формулировка: «Ориентируюсь на <сумма> на руки, готов обсудить в зависимости от задач».
 - Приглашение на интервью — needs_human=false, answer: поблагодари и скажи, что готов в любое удобное время, попроси предложить слот или ссылку на календарь.
-- Отказ — needs_human=false, answer = короткое вежливое «Спасибо за ответ, удачи с поиском!».
+- Отказ, вакансия закрыта, выбрали другого кандидата — reject=true, needs_human=false, answer = "": ничего не пишем.
+  Во всех остальных случаях reject=false.
 - needs_human=true ТОЛЬКО если: оффер, договор/документы, просьба прислать паспорт или личные данные, большое тестовое задание на несколько дней,
   или совсем нестандартная ситуация. Черновик answer всё равно подготовь.
 - Никаких ссылок, ничего из раздела «Не разглашать» в facts.md, язык ответа = язык собеседника.

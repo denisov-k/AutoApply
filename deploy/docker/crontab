@@ -1,0 +1,7 @@
+# Время в UTC. 08:00 и 13:00 UTC = 11:00 и 16:00 МСК.
+0 8,13 * * * cd /app && python run.py run
+*/15 * * * * cd /app && python run.py watch
+# Поиск новых и чистка мёртвых Telegram-каналов: по понедельникам в 05:00 UTC (08:00 МСК)
+0 5 * * 1 cd /app && python scripts/discover_channels.py
+# Новые компании для companies.txt: по понедельникам в 05:30 UTC
+30 5 * * 1 cd /app && python scripts/discover_companies.py

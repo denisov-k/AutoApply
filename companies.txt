@@ -1,0 +1,76 @@
+# Карьерные страницы компаний: <ats>:<slug>  # Название
+# ats: greenhouse | lever | ashby. Slug берётся из адреса страницы вакансий:
+#   job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>
+# Строку можно закомментировать (#), чтобы временно не читать компанию.
+# Вакансии отсекаются по title_include из config.toml, дальше оценка ИИ как обычно.
+
+# AI / LLM: модели и платформы
+greenhouse:anthropic      # Anthropic
+ashby:openai              # OpenAI
+ashby:cohere              # Cohere
+ashby:perplexity          # Perplexity
+ashby:poolside            # Poolside
+greenhouse:togetherai     # Together AI
+ashby:baseten             # Baseten
+ashby:modal               # Modal
+ashby:anyscale            # Anyscale
+ashby:cerebras            # Cerebras
+greenhouse:nebius         # Nebius
+greenhouse:scaleai        # Scale AI
+greenhouse:databricks     # Databricks
+greenhouse:lightningai    # Lightning AI
+greenhouse:stabilityai    # Stability AI
+ashby:midjourney          # Midjourney
+
+# AI-продукты и агенты
+ashby:langchain           # LangChain
+ashby:elevenlabs          # ElevenLabs
+ashby:synthesia           # Synthesia
+ashby:deepl               # DeepL
+ashby:deepgram            # Deepgram
+greenhouse:assemblyai     # AssemblyAI
+ashby:speechmatics        # Speechmatics
+ashby:harvey              # Harvey
+ashby:sierra              # Sierra
+ashby:decagon             # Decagon
+ashby:cognition           # Cognition
+ashby:factory             # Factory
+ashby:replit              # Replit
+ashby:lovable             # Lovable
+ashby:writer              # Writer
+ashby:dust                # Dust
+ashby:photoroom           # Photoroom
+ashby:hex                 # Hex
+ashby:pinecone            # Pinecone
+greenhouse:toloka         # Toloka
+
+# Продукты с удалёнкой и AI-функциями
+ashby:n8n                 # n8n
+ashby:supabase            # Supabase
+greenhouse:vercel         # Vercel
+greenhouse:gitlab         # GitLab
+ashby:posthog             # PostHog
+ashby:linear              # Linear
+ashby:notion              # Notion
+ashby:zapier              # Zapier
+ashby:attio               # Attio
+greenhouse:intercom       # Intercom
+ashby:miro                # Miro
+ashby:oyster              # Oyster
+
+# Web3
+greenhouse:coinbase       # Coinbase
+greenhouse:consensys      # Consensys
+ashby:alchemy             # Alchemy
+ashby:uniswap             # Uniswap Labs
+ashby:ledger              # Ledger
+ashby:phantom             # Phantom
+lever:offchainlabs        # Offchain Labs (Arbitrum)
+greenhouse:aptoslabs      # Aptos Labs
+ashby:mystenlabs          # Mysten Labs (Sui)
+ashby:paradigm            # Paradigm
+greenhouse:fireblocks     # Fireblocks
+ashby:safe                # Safe
+lever:immutable           # Immutable
+
+# Найдено автоматически

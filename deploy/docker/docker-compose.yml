@@ -1,0 +1,28 @@
+# autoapply на общем сервере: без опубликованных портов, с лимитами ресурсов.
+# Раскладка: /opt/autoapply/{Dockerfile,docker-compose.yml,crontab,entrypoint.sh}, код в /opt/autoapply/app.
+# Запуск: скопировать файлы из deploy/docker в /opt/autoapply, затем docker compose up -d --build.
+services:
+  autoapply:
+    build: .
+    image: autoapply:local
+    container_name: autoapply
+    restart: unless-stopped
+    init: true
+    environment:
+      CONFIG_DIR: /app/secrets/hh   # hh-applicant-tool: сессия там же, где её ищет autoapply
+    volumes:
+      - ./app:/app          # код, config.toml, .env, profile/, secrets/, db/, logs/
+      - aa-home:/home/aa    # вход в Claude (~/.claude)
+      - ./crontab:/etc/aa-crontab:ro   # расписание: правится без пересборки образа
+    # Лимиты: основные сервисы сервера в приоритете
+    mem_limit: 1200m
+    memswap_limit: 1600m
+    cpu_shares: 256         # по умолчанию 1024: при конкуренции за CPU autoapply получает в 4 раза меньше
+    blkio_config:
+      weight: 100
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  aa-home:

@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from aa import boards, bot, brain, filters  # noqa: E402
-from aa.core import (ROOT, Vacancy, db, in_work_hours, load_config, load_env, log_incident, now_iso,  # noqa: E402
+from aa.core import (ROOT, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, load_env, log_incident, now_iso,  # noqa: E402
                      set_status, setup_logging, upsert_vacancy)
 from aa.report import incidents_text, stats_text  # noqa: E402
 
@@ -48,7 +48,7 @@ def _pid_alive(pid: str) -> bool:
         return True
     except OSError:
         return False
-ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "tg"]
+ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "hn", "getmatch", "cryptojobslist", "ats", "tg"]
 
 
 def row_to_vac(r) -> Vacancy:
@@ -72,6 +72,10 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
         "himalayas": lambda: boards.himalayas(days) if b.get("himalayas") else iter(()),
         "habr": lambda: boards.habr(b.get("habr_queries", []), days) if b.get("habr") else iter(()),
         "linkedin": lambda: boards.linkedin(b.get("linkedin_queries", []), min(days, 2)) if b.get("linkedin") else iter(()),
+        "hn": lambda: boards.hn_hiring(days) if b.get("hn") else iter(()),
+        "getmatch": lambda: boards.getmatch(max(days, 7)) if b.get("getmatch") else iter(()),
+        "cryptojobslist": lambda: boards.cryptojobslist(days) if b.get("cryptojobslist") else iter(()),
+        "ats": lambda: boards.ats(cfg, max(days, 14), cfg["filters"]["title_include"]) if b.get("ats") else iter(()),
         "tg": lambda: boards.telegram(boards.tg_channels(cfg), cfg["telegram"].get("lookback_days", days), cfg["telegram"]["max_posts_per_channel"]),
     }
     if "hh" in sources:
@@ -95,7 +99,8 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
             log.exception("collect %s", src)
         stats.setdefault("fetched", {})[src] = fetched
         stats.setdefault("new", {})[src] = new
-        if fetched == 0 and not (src == "tg" and not boards.tg_channels(cfg)):
+        enabled = {"hh": True, "tg": bool(boards.tg_channels(cfg)), "wwr": b.get("weworkremotely")}.get(src, b.get(src))
+        if fetched == 0 and enabled:
             errors.append(f"{src}: 0 вакансий — возможно, источник сломался")
 
 
@@ -125,6 +130,12 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
                 v = boards.linkedin_details(v)
             elif v.source == "habr" and v.extra.get("needs_details"):
                 v = boards.habr_details(v)
+            elif v.source == "ats" and v.extra.get("needs_details"):
+                v = boards.ats_details(v)
+            elif v.source == "cryptojobslist" and v.extra.get("needs_details"):
+                v = boards.cryptojobslist_details(v)
+            elif v.source == "tg" and v.extra.get("needs_details"):
+                v = boards.tg_details(v)
         except Exception as e:  # noqa: BLE001
             log.warning("enrich %s: %s", v.id, e)
         ok, reason = filters.prefilter(v, cfg)  # вилка могла появиться в деталях
@@ -140,6 +151,25 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
 
 
 # ---------------------------------------------------------------- 3. ИИ-оценка
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^0-9a-zа-яё]+", "", (s or "").lower().replace("ё", "е"))
+
+
+def _find_duplicate(con, vid: str, company: str, title: str) -> str | None:
+    """Та же компания и то же название среди уже одобренных за 14 дней (вакансию часто репостят несколько каналов)."""
+    c, t = _norm(company), _norm(title)
+    if not c or not t:
+        return None
+    rows = con.execute(
+        "SELECT id, company, title FROM vacancies WHERE id<>? AND company<>'' "
+        "AND status IN ('scored','queued','applied','tg_auto','tg_sent','done') AND found_at > datetime('now','-14 days')",
+        (vid,)).fetchall()
+    for r in rows:
+        if _norm(r["company"]) == c and _norm(r["title"]) == t:
+            return r["id"]
+    return None
+
 
 def score(cfg: dict, stats: dict, errors: list[str]) -> None:
     con = db()
@@ -162,6 +192,18 @@ def score(cfg: dict, stats: dict, errors: list[str]) -> None:
             if v.source == "tg":
                 need = cfg["telegram"].get("min_score", need)
             good = bool(res.get("is_vacancy", True)) and s >= need and res.get("salary_ok") != "no" and (res.get("letter") or "").strip()
+            # Компания и название от ИИ: у постов из Telegram при сборе их нет, поэтому дедуп в upsert их не ловит
+            company = (res.get("company") or "").strip()[:200]
+            title = (res.get("title") or "").strip()[:200]
+            if v.source != "hh" and company and title:
+                con.execute("UPDATE vacancies SET company=?, title=? WHERE id=?", (company, title, v.id))
+            dup = _find_duplicate(con, v.id, company or v.company, title or v.title) if good else None
+            if dup:
+                con.execute("UPDATE vacancies SET score=?, verdict='no', letter=?, brain=?, status='rejected', status_reason=? WHERE id=?",
+                            (s, res.get("letter") or "", json.dumps(res, ensure_ascii=False), f"дубль {dup}", v.id))
+                stats["duplicates"] = stats.get("duplicates", 0) + 1
+                scored += 1
+                continue
             con.execute("UPDATE vacancies SET score=?, verdict=?, resume_variant=?, lang=?, letter=?, brain=?, status=?, status_reason=? WHERE id=?",
                         (s, "go" if good else "no", res.get("resume_variant") or "B", res.get("lang") or "ru",
                          res.get("letter") or "", json.dumps(res, ensure_ascii=False),
@@ -274,10 +316,22 @@ def crossmatch_hh(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool)
         v.extra["hh_checked"] = True
         con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
         con.commit()
-        company = (b.get("company") or "").split("(")[0].strip()
-        if not company or "не раскрыт" in company.lower():
-            continue
-        it = hh.find_copy(hh_tool, company, b.get("title") or v.title)
+        it = None
+        linked = hh_link_id(r)  # пост прямо ссылается на hh.ru/vacancy/<id>: копию искать не нужно
+        if linked:
+            try:
+                it = hh.details(hh_tool, linked)
+            except Exception as e:  # noqa: BLE001
+                log.warning("hh link %s: %s", linked, e)
+            if it and it.get("archived"):
+                if r["status"] == "queued":
+                    set_status(con, v.id, "rejected", f"вакансия на hh в архиве: https://hh.ru/vacancy/{linked}")
+                continue
+        if not it:
+            company = (b.get("company") or "").split("(")[0].strip()
+            if not company or "не раскрыт" in company.lower():
+                continue
+            it = hh.find_copy(hh_tool, company, b.get("title") or v.title)
         if not it:
             continue
         hv = hh.to_vacancy(it)
@@ -304,21 +358,18 @@ def crossmatch_hh(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool)
 
 def push_queue(cfg: dict, stats: dict) -> None:
     con = db()
-    # В бот шлём карточки ТОЛЬКО по вакансиям из Telegram-каналов. Остальное — счётчиком в сводке и по /manual.
-    rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source='tg' AND tg_message_id IS NULL "
-                       "ORDER BY score DESC LIMIT ?", (cfg["limits"]["max_queue_per_run"],)).fetchall()
+    # Вакансии не с hh (Telegram и сайты) не шлём по одной: одно меню на прогон, листается кнопками (/queue).
+    new = con.execute("SELECT id FROM vacancies WHERE status='queued' AND source!='hh' AND tg_message_id IS NULL").fetchall()
     sent = 0
-    for r in rows:
-        text, buttons = bot.vacancy_card(r)
-        mid = bot.send(text, buttons)
+    if new:
+        mid = bot.send_menu(f"🆕 Новых в очереди: {len(new)}\n")
         if mid:
-            con.execute("UPDATE vacancies SET tg_message_id=? WHERE id=?", (mid, r["id"]))
+            con.executemany("UPDATE vacancies SET tg_message_id=? WHERE id=?", [(mid, r["id"]) for r in new])
             con.commit()
-            sent += 1
-        time.sleep(0.5)
+            sent = len(new)
     stats["cards_sent"] = sent
     stats["manual_waiting"] = con.execute(
-        "SELECT count(*) FROM vacancies WHERE status='queued' AND source NOT IN ('tg')").fetchone()[0]
+        "SELECT count(*) FROM vacancies WHERE status='queued' AND source!='hh'").fetchone()[0]
 
 
 # ---------------------------------------------------------------- 5. чаты hh
@@ -362,9 +413,14 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         errors.append(f"ИИ-ответы в чатах: {e}")
         return
     auto = 0
+    auto_reply = bool(load_config().get("chats", {}).get("auto_reply", True))
     for c in todo:
         a = answers.get(c["chat_id"]) or {}
         answer = (a.get("answer") or "").strip()
+        if a.get("reject") and not a.get("needs_human"):
+            save(c, "", "rejected")     # отказ или вакансия закрыта: в очередь не кладём, не отвечаем
+            stats["chats_rejected"] = stats.get("chats_rejected", 0) + 1
+            continue
         if a.get("form_url"):
             queue_form(a["form_url"], f"{c['vacancy']} — {c['company']}")
         if bool(a.get("needs_human")) or dry:
@@ -373,6 +429,15 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             continue
         if not answer:
             save(c, "", "noreply")      # автоответ «изучим резюме» и т.п.
+            continue
+        if not auto_reply:
+            # [chats] auto_reply = false: черновик владельцу на подтверждение, сами не отправляем
+            save(c, answer, "pending")
+            row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
+                              (c["chat_id"], c["message_id"])).fetchone()
+            body, buttons = bot.chat_card(row)
+            bot.send(f"✋ <b>Ответ HR на подтверждение</b> · {bot._e(c['company'])}\n" + body, buttons)
+            stats["chats_pending"] = stats.get("chats_pending", 0) + 1
             continue
         try:
             hh.send_chat(hh_tool, c["chat_id"], answer)
@@ -399,7 +464,7 @@ def queue_form(url: str, title: str) -> None:
     if not any(x["url"] == url for x in q):
         q.append({"url": url, "title": title, "at": now_iso(), "done": False})
         p.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
-        bot.send(f"📝 HR прислал анкету: {bot._e(title)}\nЗаполню через Chrome в ближайшую пачку.")
+        bot.send(f"📝 HR прислал анкету: {bot._e(title)}\nДобавил в очередь на заполнение в Chrome, список по /forms.")
 
 
 def alert_chat(hh_tool, c: dict, head: str) -> None:
@@ -429,15 +494,18 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
             if row is None or row["hh_state"] == state:
                 continue
             con.execute("UPDATE vacancies SET hh_state=?, hh_state_at=? WHERE id=?", (state, n.get("updated_at") or now_iso(), vid))
-            if state in changed:
-                changed[state] += 1
-            if state in ("invitation", "interview"):
+            invited = ("invitation", "interview")   # hh отдаёт то одно, то другое для одного и того же приглашения
+            if state in invited and row["hh_state"] in invited:
+                continue
+            key = "invitation" if state in invited else state
+            if key in changed:
+                changed[key] += 1
+            if state in invited:
                 v = n.get("vacancy") or {}
                 bot.send(f"🎉 <b>Приглашение на собеседование!</b>\n<b>{bot._e(v.get('name'))}</b> — "
                          f"{bot._e((v.get('employer') or {}).get('name'))}\n\n"
                          f"🔗 <a href=\"{bot._e(v.get('alternate_url'))}\">Вакансия</a> · "
-                         f"<a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>\n"
-                         "Ответ «готов в любое время, предложите слот» система отправит в чат сама, если HR спросит.")
+                         f"<a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>")
         con.commit()
     except Exception as e:  # noqa: BLE001
         errors.append(f"статусы hh: {e}")
@@ -447,27 +515,73 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
 
 # ---------------------------------------------------------------- запуск
 
+def hh_login_ok(t) -> bool:
+    """Проверка входа в hh. Два провала подряд (не сетевой сбой) → предупреждение владельцу."""
+    from aa import hh
+    from aa.core import kv_get, kv_set
+    ok = hh.is_logged_in(t)
+    con = db()
+    if ok:
+        kv_set(con, "hh_login_fails", "0")
+        bot.alert_clear("hh_login")
+        return True
+    n = int(kv_get(con, "hh_login_fails", "0") or 0) + 1
+    kv_set(con, "hh_login_fails", str(n))
+    if n >= 2:
+        bot.alert_once("hh_login", "🔑 <b>Слетел вход в hh.ru</b>. Отклики, ответы HR и напоминания на hh остановлены. "
+                                   "Нужно войти заново: напишите Claude в терминале, пароль или код из SMS вводите вы.")
+    return False
+
+
+CHANNELS = (("hh", "hh"), ("Telegram", "tg"), ("Сайты", None))   # None = все остальные источники
+
+
 def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
-    new = stats.get("new", {})
-    lines = [f"🤖 <b>autoapply{' (DRY-RUN)' if dry else ''}</b> — {int(took // 60)} мин",
-             "Новые: " + (", ".join(f"{k} {v}" for k, v in new.items() if v) or "нет"),
-             f"Прошли предфильтр: {stats.get('prefilter_passed', 0)} из {stats.get('prefilter_total', 0)} · оценено ИИ: {stats.get('scored', 0)}",
-             f"✅ Откликов на hh: {stats.get('applied', 0)} (с тестом {stats.get('applied_with_test', 0)}) · 📥 на подтверждение: {stats.get('queued', 0)} · карточек TG: {stats.get('cards_sent', 0)}"]
-    if stats.get("tg_auto_queued") or stats.get("dm_sent"):
-        lines.append(f"✈️ Telegram: в очередь на автосообщение {stats.get('tg_auto_queued', 0)}, отправлено {stats.get('dm_sent', 0)}")
-    if stats.get("tg_via_hh"):
-        lines.append(f"🔁 Вакансии из Telegram, найденные и отправленные через hh: {stats['tg_via_hh']}")
-    if stats.get("manual_waiting"):
-        lines.append(f"🌍 LinkedIn/борды: подходящих {stats['manual_waiting']} — список по /manual")
+    """Отчёт о прогоне в одном и том же виде: таблица по каналам, что ждёт владельца, общий счёт."""
+    from datetime import datetime, timedelta, timezone
+    con = db()
+    start = (datetime.now(timezone.utc) - timedelta(seconds=took + 5)).isoformat(timespec="seconds")
+    msk = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
+    new = stats.get("new") or {}
+    good = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
+
+    def cond(src):
+        return "source=?" if src else "source NOT IN ('hh','tg')"
+
+    rows = []
+    for name, src in CHANNELS:
+        arg = (src,) if src else ()
+        found = new.get(src, 0) if src else sum(v for k, v in new.items() if k not in ("hh", "tg"))
+        fit = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND found_at>=? AND status IN {good}", arg + (start,)).fetchone()[0]
+        sent = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND applied_at>=? AND status IN ('applied','done')", arg + (start,)).fetchone()[0]
+        rows.append((name, found, fit, sent))
+    table = ["Канал     Новых Подошло Ушло   "] + [f"{n:<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
+    table.append(f"{'Итого':<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
+    lines = [f"🤖 <b>autoapply{' (DRY-RUN)' if dry else ''}</b> · {msk} · {max(1, int(took // 60))} мин", "<pre>" + "\n".join(table) + "</pre>"]
+    wait = []
+    q = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh'").fetchall()
+    if q:
+        from collections import Counter
+        by = Counter(apply_route(r) for r in q)
+        parts = [f"{label} {by[k]}" for k, label in (("dm", "личка"), ("form", "формы"), ("email", "почта"), ("hh", "уйдут через hh"), ("none", "без контакта")) if by[k]]
+        fresh = stats.get("cards_sent", 0)
+        wait.append(f"📥 Очередь: {len(q)}" + (f" (новых {fresh})" if fresh else "") + f" · {', '.join(parts)} · /queue")
+    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
+    if drafts:
+        wait.append(f"💬 Ответы HR на подтверждение: {drafts}")
     if stats.get("chats_need_you"):
-        items = "\n".join(f"• {bot._e(x)}" for x in stats["chats_need_you"][:10])
-        lines.append("🙋 <b>Ответьте сами в чатах hh</b> (https://hh.ru/applicant/negotiations):\n" + items)
-    if stats.get("chats_new"):
-        lines.append(f"💬 Чаты hh: новых {stats['chats_new']}, отвечено автоматически {stats.get('chats_auto', 0)}")
+        items = "\n".join(f"   • {bot._e(x)}" for x in stats["chats_need_you"][:10])
+        wait.append("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n" + items)
+    lines.append("\n<b>Ждёт вас</b>\n" + ("\n".join(wait) if wait else "ничего"))
+
+    st = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
+    news = ""
     if stats.get("hh_new_invitations") or stats.get("hh_new_discards"):
-        lines.append(f"📨 hh: новых приглашений {stats.get('hh_new_invitations', 0)}, отказов {stats.get('hh_new_discards', 0)}")
+        news = f" (за прогон: +{stats.get('hh_new_invitations', 0)} приглаш., +{stats.get('hh_new_discards', 0)} отказ.)"
+    lines.append(f"\n<b>Ответы на hh</b>\nБез ответа {st.get('response', 0)} · приглашений "
+                 f"{st.get('invitation', 0) + st.get('interview', 0)} · отказов {st.get('discard', 0)}{news}")
     if errors:
-        lines.append("\n⚠️ <b>Проблемы:</b>\n" + "\n".join(f"• {bot._e(e)}" for e in errors[:12]))
+        lines.append("\n⚠️ <b>Проблемы</b>\n" + "\n".join(f"• {bot._e(e)}" for e in errors[:12]))
     return "\n".join(lines)
 
 
@@ -496,7 +610,7 @@ def cmd_run(args) -> None:
         if "hh" in sources:
             from aa import hh
             t = hh.tool()
-            hh_tool = t if hh.is_logged_in(t) else None
+            hh_tool = t if hh_login_ok(t) else None
         collect(cfg, sources, stats, errors, hh_tool)
         if args.cmd == "run":
             prefilter_and_enrich(cfg, stats, hh_tool)
@@ -506,8 +620,9 @@ def cmd_run(args) -> None:
             push_queue(cfg, stats)
             chats(stats, errors, hh_tool, args.dry_run)
             if not args.dry_run:
-                from aa import tg_dm
+                from aa import mail, tg_dm
                 tg_dm.send_pending(cfg, stats, errors)
+                mail.send_pending(cfg, stats, errors)
             track(stats, errors, hh_tool)
     except Exception as e:  # noqa: BLE001
         errors.append(f"сбой запуска: {e}")
@@ -544,7 +659,7 @@ def cmd_watch(args) -> None:
         dry = not cfg.get("mode", {}).get("live", False)
         from aa import hh
         t = hh.tool()
-        if not hh.is_logged_in(t):
+        if not hh_login_ok(t):
             return
         chats(stats, errors, t, dry)
         track(stats, errors, t)
@@ -560,8 +675,9 @@ def cmd_watch(args) -> None:
                     log.info("watch: подняли резюме в поиске: %s", n)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"hh: поднять резюме: {e}")
-            from aa import tg_dm
+            from aa import mail, tg_dm
             tg_dm.send_pending(cfg, stats, errors)
+            mail.send_pending(cfg, stats, errors)
         if errors:
             log.warning("watch: %s", errors)
     finally:
@@ -575,10 +691,58 @@ def cmd_watch(args) -> None:
         lock.unlink(missing_ok=True)
 
 
+# ---------------------------------------------------------------- очередь форм для Chrome владельца
+
+FORMS_QUEUE = ROOT / "work" / "forms_queue.json"
+
+
+def forms_list() -> list[dict]:
+    """Всё, что заполняется в браузере владельца: отклики через сайты и анкеты от HR."""
+    con = db()
+    items = []
+    for r in con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC").fetchall():
+        if apply_route(r) != "form":  # Telegram-вакансии попадают сюда, только если в посте есть ссылка на отклик
+            continue
+        extra = json.loads(r["extra"] or "{}")
+        items.append({"id": f"v{r['rowid']}", "kind": "vacancy", "source": r["source"], "score": r["score"],
+                      "company": r["company"], "title": r["title"], "url": r["url"],
+                      "apply_url": extra.get("apply_url") or r["url"], "lang": r["lang"], "letter": r["letter"] or "",
+                      "thin": bool(extra.get("thin"))})
+    if FORMS_QUEUE.exists():
+        for i, q in enumerate(json.loads(FORMS_QUEUE.read_text(encoding="utf-8"))):
+            if not q.get("done"):
+                items.append({"id": f"hr{i}", "kind": "hr_form", "title": q.get("title"), "url": q.get("url"),
+                              "apply_url": q.get("url"), "letter": ""})
+    return items
+
+
+def forms_mark(item_id: str, done: bool) -> str:
+    if item_id.startswith("v"):
+        con = db()
+        row = con.execute("SELECT id FROM vacancies WHERE rowid=?", (item_id[1:],)).fetchone()
+        if not row:
+            return "не найдено"
+        if done:
+            set_status(con, row["id"], "done", "форма отправлена из Chrome", applied_at=now_iso())
+        else:
+            set_status(con, row["id"], "skipped", "форма пропущена")
+        return "ok"
+    if item_id.startswith("hr") and FORMS_QUEUE.exists():
+        q = json.loads(FORMS_QUEUE.read_text(encoding="utf-8"))
+        i = int(item_id[2:])
+        if 0 <= i < len(q):
+            q[i]["done"] = True
+            q[i]["result"] = "sent" if done else "skipped"
+            FORMS_QUEUE.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
+            return "ok"
+    return "не найдено"
+
+
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip"])
+    p.add_argument("target", nargs="?", default="")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
     args = p.parse_args()
@@ -592,6 +756,10 @@ def main() -> None:
         print(stats_text(db()))
     elif args.cmd == "incidents":
         print(incidents_text(db()))
+    elif args.cmd == "forms":
+        print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
+    elif args.cmd in ("forms-done", "forms-skip"):
+        print(forms_mark(args.target, args.cmd == "forms-done"))
 
 
 if __name__ == "__main__":

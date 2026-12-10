@@ -5,13 +5,14 @@ import html
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
 
 import httpx
 
-from .core import ROOT, db, kv_get, kv_set, load_config, load_env, now_iso, set_env, set_status
+from .core import ROOT, EMAIL_RE, apply_route, db, kv_get, kv_set, load_config, load_env, now_iso, set_env, set_status
 
 log = logging.getLogger("aa.bot")
 
@@ -44,6 +45,22 @@ def send(text: str, buttons: list[list[tuple[str, str]]] | None = None) -> int |
         return None
 
 
+def alert_once(key: str, text: str, hours: float = 6) -> None:
+    """Громкое предупреждение владельцу, не чаще раза в `hours` часов на один key."""
+    con = db()
+    if time.time() - float(kv_get(con, f"alert:{key}", "0") or 0) < hours * 3600:
+        return
+    if send(text) is not None:
+        kv_set(con, f"alert:{key}", str(time.time()))
+
+
+def alert_clear(key: str) -> None:
+    """Проблема ушла: следующее появление снова предупредит сразу."""
+    con = db()
+    if kv_get(con, f"alert:{key}", ""):
+        kv_set(con, f"alert:{key}", "")
+
+
 def send_photo(data: bytes, caption: str = "") -> None:
     token, cid = os.environ["TG_BOT_TOKEN"], chat_id()
     if not cid:
@@ -60,7 +77,13 @@ def _e(s) -> str:
 
 
 SOURCE_NAMES = {"hh": "hh.ru", "tg": "Telegram", "linkedin": "LinkedIn", "remotive": "Remotive",
-                "remoteok": "RemoteOK", "wwr": "WeWorkRemotely", "himalayas": "Himalayas", "habr": "Хабр Карьера"}
+                "remoteok": "RemoteOK", "wwr": "WeWorkRemotely", "himalayas": "Himalayas", "habr": "Хабр Карьера",
+                "hn": "Hacker News", "getmatch": "getmatch", "cryptojobslist": "CryptoJobsList", "ats": "сайт компании"}
+
+FORMS_HOWTO = ("Чтобы заполнить формы, напишите Claude на компьютере (в приложении Claude, нужен Claude in Chrome):\n"
+               "<code>Заполни формы autoapply. Инструкция: ssh &lt;ваш сервер&gt; "
+               "cat /opt/autoapply/app/docs/chrome_forms.md</code>\n"
+               "Claude заполнит формы во вкладках Chrome. Отправляете вы сами, после проверки.")
 
 
 def vacancy_card(row) -> tuple[str, list]:
@@ -78,9 +101,28 @@ def vacancy_card(row) -> tuple[str, list]:
     if row["status_reason"]:
         lines.append(f"ℹ️ {_e(row['status_reason'])}")
     contact = b.get("contact") or row["contact"]
-    if contact:
-        lines.append(f"✉️ кому: {_e(contact)}")
-    lines.append(f"🔗 {_e(row['url'])}")
+    extra = json.loads(row["extra"] or "{}")
+    route = apply_route(row)
+    lines.append(f"🔗 {_e(extra.get('post') or row['url'])}")
+    if route == "dm":
+        from .tg_dm import recruiter_username
+        user = recruiter_username(f"{row['contact'] or ''} {b.get('contact') or ''}", extra.get("channel", ""))
+        lines.append(f"✈️ Отклик: написать в Telegram @{_e(user)}")
+    elif route == "form":
+        url = extra.get("apply_url") or row["url"]
+        lines.append(f"📝 Отклик: форма на сайте, в очереди для Chrome (/forms)")
+        if url != (extra.get("post") or row["url"]):
+            lines.append(_e(url))
+        if extra.get("thin"):
+            lines.append("⚠️ Сайт не отдал описание боту: оценка только по названию, письмо общее. Проверьте вакансию по ссылке.")
+    elif route == "hh":
+        from .core import hh_link_id
+        lines.append(f"🤖 Отклик: бот сам откликнется на hh в рабочие часы (https://hh.ru/vacancy/{hh_link_id(row)})")
+    elif route == "email":
+        m = EMAIL_RE.search(f"{row['contact'] or ''} {b.get('contact') or ''}")
+        lines.append(f"📧 Отклик: письмо на {_e(m.group(0) if m else contact)}")
+    elif route == "none":
+        lines.append("❓ Способ отклика в посте не найден, откройте пост" + (f" (контакты: {_e(contact)})" if contact else ""))
     lines.append(f"\n<pre>{_e(row['letter'])}</pre>")
     rid = row["rowid"]
     if row["source"] == "hh":
@@ -97,6 +139,249 @@ def chat_card(row) -> tuple[str, list]:
     return text, [[("✅ Отправить", f"c:send:{key}"), ("✏️ Править", f"c:edit:{key}"), ("⏭", f"c:skip:{key}")]]
 
 
+# ------------------------------------------------------------------ меню очереди: одно сообщение, листается кнопками
+
+# фильтр меню -> способы отклика (apply_route)
+# подписи короткие: на телефоне в ряду из четырёх кнопок помещается около 8 знаков
+MENU_FILTERS = {"a": ("Все", None), "h": ("Чаты hh", ()), "d": ("ЛС", ("dm",)), "f": ("Формы", ("form",)),
+                "o": ("Иное", ("email", "none"))}
+MENU_TITLES = {"a": "все", "h": "ответы работодателей на hh", "d": "написать в личку", "f": "формы на сайтах",
+               "o": "почта или способ не найден"}
+FILTER_ROWS = (("a", "h"), ("d", "f", "o"))   # два ряда: пять кнопок в один ряд на телефоне не помещаются
+
+
+def _chat_rows(con) -> list:
+    """Ответы работодателей на hh, где что-то нужно от владельца: сначала «нужен ваш ответ», потом черновики."""
+    return con.execute("SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') "
+                       "ORDER BY status='alerted' DESC, created_at DESC").fetchall()
+
+
+def _menu_items(con, flt: str) -> list:
+    """Единая очередь: чаты hh (они срочнее) и вакансии. Элемент: ('c' | 'v', строка)."""
+    chats = [("c", r) for r in _chat_rows(con)] if flt in ("a", "h") else []
+    return chats + [("v", r) for r in _menu_rows(con, flt)]
+
+
+def menu_chat_card(row) -> str:
+    need = row["status"] == "alerted"
+    q = row["question"] or ""
+    lines = [f"💬 <b>Ответ работодателя на hh</b> · {'нужен ваш ответ' if need else 'черновик на подтверждение'}",
+             f"<b>{_e(row['vacancy'])}</b>", "", f"<i>{_e(q[-900:].strip())}</i>", ""]
+    links = list(dict.fromkeys(u.rstrip(".,)") for u in re.findall(r"https?://[^\s<>\"]+", q[-2500:])))
+    tg = list(dict.fromkeys(re.findall(r"(?<![\w.])@[A-Za-z][A-Za-z0-9_]{4,31}", q[-2500:])))
+    if links:
+        lines.append("📝 Ссылки из сообщения: " + " · ".join(_e(u) for u in links[:4]))
+    if tg:
+        lines.append("✈️ Telegram из сообщения: " + ", ".join(tg[:3]))
+    lines.append("🔗 <a href=\"https://hh.ru/applicant/negotiations\">Открыть отклики на hh</a>")
+    if row["answer"]:
+        head = "Заготовка ответа (бот считает, что отвечать лучше вам):" if need else "Черновик ответа:"
+        lines.append(f"\n{head}\n<pre>{_e(row['answer'])}</pre>")
+    return "\n".join(lines)
+
+
+def _menu_rows(con, flt: str) -> list:
+    routes = MENU_FILTERS.get(flt, MENU_FILTERS["a"])[1]
+    rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC, rowid").fetchall()
+    return [r for r in rows if routes is None or apply_route(r) in routes]
+
+
+def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list]:
+    """Текст и кнопки меню: одна вакансия из очереди + листание, фильтр по источнику, действия."""
+    con = db()
+    flt = flt if flt in MENU_FILTERS else "a"
+    rows = _menu_items(con, flt)
+    filters = [[(f"{MENU_FILTERS[k][0]} {len(_menu_items(con, k))}", f"m:go:{k}:0") for k in line] for line in FILTER_ROWS]
+    if not rows:
+        return (header + f"📥 <b>Очередь</b> · {MENU_TITLES[flt]}: пусто.").strip(), filters
+    n = len(rows)
+    pos = pos % n
+    kind, row = rows[pos]
+    nav = [("◀", f"m:go:{flt}:{pos - 1}"), (f"{pos + 1}/{n}", "noop"), ("▶", f"m:go:{flt}:{pos + 1}")]
+    if kind == "c":   # ответ работодателя в чате hh
+        text = f"{header}📥 <b>Очередь</b> · {MENU_TITLES[flt]} · {pos + 1} из {n}\n\n{menu_chat_card(row)}"
+        tail = f"c{row['rowid']}:{flt}:{pos}"
+        first = ("✅ Отправить", f"m:send:{tail}") if row["answer"] else ("✍️ Черновик", f"m:draft:{tail}")
+        from . import forms
+        form = [[("📝 Ответы на анкету", f"m:form:{tail}")]] if forms.form_url(row["question"]) else []
+        return text[:4090], [nav, *form, [first, ("✏️ Править", f"m:edit:{tail}")],
+                             [("👌 Сделал сам", f"m:done:{tail}"), ("⏭ Убрать", f"m:skip:{tail}")], *filters]
+    body, _ = vacancy_card(row)
+    text = f"{header}📥 <b>Очередь</b> · {MENU_TITLES[flt]} · {pos + 1} из {n}\n\n{body}"
+    if len(text) > 4000:  # письмо длинное: режем его, а не теги
+        text = text[:3900].rsplit("<pre>", 1)[0] + "<i>письмо не поместилось, откройте /letter_%s</i>" % row["rowid"]
+    tail = f"{row['rowid']}:{flt}:{pos}"
+    buttons = [
+        nav,
+        [("✅ Отправил", f"m:done:{tail}"), ("✏️ Править", f"m:edit:{tail}"), ("⏭ Убрать", f"m:skip:{tail}")],
+        *filters,
+    ]
+    route = apply_route(row)
+    if route == "dm":  # есть рекрутёр: бот сам напишет ему с аккаунта владельца
+        buttons.insert(1, [("✈️ Написать рекрутёру", f"m:dm:{tail}")])
+    elif route == "email":  # в посте только почта: бот отправит письмо с резюме с ящика владельца
+        from . import mail
+        if mail.configured():
+            buttons.insert(1, [("📧 Отправить письмо", f"m:mail:{tail}")])
+    return text, buttons
+
+
+def send_menu(header: str = "") -> int | None:
+    text, buttons = menu_view("a", 0, header)
+    return send(text, buttons)
+
+
+def _menu_chat_action(con, action: str, rid: str) -> str:
+    """Кнопки под ответом работодателя в очереди. Возвращает подпись для всплывающего уведомления."""
+    row = con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rid,)).fetchone()
+    if not row or row["status"] not in ("alerted", "pending"):
+        return "уже разобрано"
+    where = (row["chat_id"], row["message_id"])
+
+    def mark(status: str) -> None:
+        con.execute("UPDATE chat_replies SET status=? WHERE chat_id=? AND message_id=?", (status,) + where)
+        con.commit()
+
+    if action == "skip":
+        mark("skipped")
+        return "⏭ убрано"
+    if action == "done":
+        mark("done")
+        return "👌 отмечено: ответили сами"
+    if action == "edit":
+        kv_set(con, "await_edit", f"c:{row['chat_id']}:{row['message_id']}")
+        return "✏️ пришлите новый текст ответа следующим сообщением"
+    if action == "draft":
+        from . import brain
+        vac, _, comp = (row["vacancy"] or "").partition(" — ")
+        try:
+            res = brain.answer_chats([{"chat_id": row["chat_id"], "message_id": row["message_id"], "is_bot": False,
+                                       "vacancy": vac, "company": comp, "history": row["question"]}])
+        except Exception as e:  # noqa: BLE001
+            return f"❌ черновик не получился: {e}"[:190]
+        answer = ((res or [{}])[0].get("answer") or "").strip()
+        if not answer:
+            return "❌ черновик не получился"
+        con.execute("UPDATE chat_replies SET answer=? WHERE chat_id=? AND message_id=?", (answer,) + where)
+        con.commit()
+        return "✍️ черновик готов"
+    if action == "send":
+        if not row["answer"]:
+            return "❌ нет текста ответа"
+        from . import hh
+        try:
+            cid = row["chat_id"]
+            hh.send_chat(hh.tool(), cid if str(cid).startswith("n") else int(cid), row["answer"])
+        except Exception as e:  # noqa: BLE001
+            return f"❌ не отправилось: {e}"[:190]
+        mark("sent")
+        return "✅ ответ отправлен в чат hh"
+    return ""
+
+
+def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) -> tuple[str, list]:
+    """Черновик ответов на анкету от HR: страницы с вопросами и ответами. Отправляет форму владелец сам."""
+    from . import forms
+    con = db()
+    row = con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rid,)).fetchone()
+    back = [("↩️ К сообщению работодателя", f"m:go:{flt}:{pos}")]
+    if not row:
+        return "Чат не найден.", [back]
+    d = forms.draft(con, row, fresh)
+    title = f"📝 <b>Черновик анкеты</b> · {_e(row['vacancy'])}"
+    if d.get("error"):
+        return f"{title}\n\n❌ {_e(d['error'])}" + (f"\n{_e(d['url'])}" if d.get("url") else ""), [back]
+    pgs = forms.pages(d)
+    page %= len(pgs)
+    check = sum(1 for i in d["items"] if i["check"])
+    head = f"{title}\nВопросов: {len(d['items'])}, из них проверить: {check} (помечены ⚠️)"
+    if d.get("note") and page == 0:
+        head += f"\n\n❗ {_e(d['note'])}"
+    foot = f"\n\n🔗 {_e(d['url'])}\nФорму отправляете вы. Правка: кнопка ниже, затем сообщение вида «7: новый ответ»."
+    tail = f"c{rid}:{flt}:{pos}"
+    buttons = []
+    if len(pgs) > 1:
+        buttons.append([("◀", f"m:form:{tail}:{page - 1}"), (f"стр. {page + 1}/{len(pgs)}", "noop"), ("▶", f"m:form:{tail}:{page + 1}")])
+    buttons += [[("✏️ Править ответ", f"m:fedit:{tail}:{page}"), ("🔄 Заново", f"m:fnew:{tail}")], back]
+    return f"{head}\n\n{pgs[page]}{foot}", buttons
+
+
+def _menu_edit(msg: dict, text: str, buttons: list) -> None:
+    try:
+        _api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
+             disable_web_page_preview=True,
+             reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in r] for r in buttons]})
+    except Exception as e:  # noqa: BLE001
+        if "not modified" not in str(e):
+            log.warning("menu edit: %s", e)
+
+
+def _menu_callback(cb: dict, action: str, key: str) -> None:
+    msg = cb.get("message") or {}
+    con = db()
+    note = ""
+    parts = key.split(":")
+    if action in ("form", "fedit", "fnew"):   # черновик анкеты от HR
+        from . import forms
+        rid, flt, pos = parts[0][1:], parts[1], int(parts[2] or 0)
+        page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
+        if action == "fedit":
+            kv_set(con, "await_edit", f"f:{rid}")
+            note = "✏️ Пришлите сообщение вида «7: новый ответ». Для вариантов: текст варианта, несколько через точку с запятой."
+        elif action == "fnew" or forms.get(con, rid) is None:
+            note = "📝 Читаю анкету и пишу ответы, это около минуты."
+        try:
+            _api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=bool(note))
+        except Exception as e:  # noqa: BLE001
+            log.warning("menu answer: %s", e)
+        if msg:
+            _menu_edit(msg, *form_view(rid, flt, pos, page, fresh=action == "fnew"))
+        return
+    if action == "go":
+        flt, pos = parts[0], int(parts[1] or 0)
+    elif parts[0].startswith("c"):   # ответ работодателя в чате hh
+        flt, pos = parts[1], int(parts[2] or 0)
+        note = _menu_chat_action(con, action, parts[0][1:])
+    else:
+        rid, flt, pos = parts[0], parts[1], int(parts[2] or 0)
+        row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rid,)).fetchone()
+        if not row or row["status"] != "queued":
+            note = "уже разобрано"
+        elif action == "skip":
+            set_status(con, row["id"], "skipped", "пропущено вручную")
+            note = "⏭ пропущено"
+        elif action == "done":
+            set_status(con, row["id"], "done", "отправлено вручную", applied_at=now_iso())
+            note = "✅ отмечено как отправленное"
+        elif action == "edit":
+            kv_set(con, "await_edit", f"v:{rid}")
+            note = "✏️ пришлите новый текст письма следующим сообщением"
+        elif action == "dm":
+            from . import tg_dm
+            note = tg_dm.queue_dm(con, row)
+            if note.startswith("✈️"):
+                note += ". Сообщение уйдёт в рабочие часы (11-19 МСК), о доставке напишу."
+        elif action == "mail":
+            from . import mail
+            note = mail.queue(con, row)
+            if note.startswith("📧"):
+                note += ". Письмо с резюме уйдёт в течение 15 минут, об отправке напишу."
+    try:
+        _api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=action in ("dm", "mail", "send"))
+    except Exception as e:  # noqa: BLE001
+        log.warning("menu answer: %s", e)
+    if not msg:
+        return
+    text, buttons = menu_view(flt, pos)
+    try:
+        _api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
+             disable_web_page_preview=True,
+             reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in r] for r in buttons]})
+    except Exception as e:  # noqa: BLE001
+        if "not modified" not in str(e):
+            log.warning("menu edit: %s", e)
+
+
 # ------------------------------------------------------------------ обработка нажатий
 
 def _handle_callback(cb: dict) -> None:
@@ -105,6 +390,9 @@ def _handle_callback(cb: dict) -> None:
     con = db()
     kind, action, key = (data.split(":", 2) + ["", ""])[:3]
     note = ""
+    if kind == "m":
+        _menu_callback(cb, action, key)
+        return
     if kind == "v":
         row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
         if not row:
@@ -177,12 +465,30 @@ def _handle_text(m: dict) -> None:
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         send("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении.")
         return
+    if text.startswith("/queue") or text.startswith("/menu"):
+        send_menu()
+        return
+    if text.startswith("/forms"):
+        rows = _menu_rows(con, "f")
+        n_hr = 0
+        q = ROOT / "work" / "forms_queue.json"
+        if q.exists():
+            n_hr = sum(1 for x in json.loads(q.read_text(encoding="utf-8")) if not x.get("done"))
+        if not rows and not n_hr:
+            send("Очередь форм пуста.")
+            return
+        lines = [f"📝 <b>Очередь форм</b>: откликов через сайты {len(rows)}, анкет от HR {n_hr}"]
+        for r in rows[:15]:
+            lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:60])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
+        lines.append("\n" + FORMS_HOWTO)
+        send("\n".join(lines))
+        return
     if text.startswith("/manual"):
-        rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='tg' ORDER BY score DESC LIMIT 30").fetchall()
+        rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC LIMIT 30").fetchall()
         if not rows:
             send("Список пуст.")
             return
-        lines = ["🌍 <b>LinkedIn / борды — откликнуться вручную</b> (письма: в базе, по ссылке /letter_N)"]
+        lines = ["🌍 <b>Откликнуться вручную</b> (Telegram и сайты; письмо по ссылке /letter_N)"]
         for r in rows:
             lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:70])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
         send("\n".join(lines))
@@ -207,7 +513,7 @@ def _handle_text(m: dict) -> None:
         send(stats_text(con))
         return
     if text.startswith("/start"):
-        send("Бот autoapply подключён. Сюда приходят только сводки и вакансии из Telegram. Команды: /run, /stats, /manual. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new <задача> начинает новый разговор.")
+        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
         return
     if kv_get(con, "await_captcha") == "1" and text and not text.startswith("/"):
         kv_set(con, "await_captcha", "")
@@ -218,6 +524,16 @@ def _handle_text(m: dict) -> None:
     if pending:
         kv_set(con, "await_edit", "")
         kind, key = pending.split(":", 1)
+        if kind == "f":   # правка ответа в черновике анкеты: «7: новый ответ»
+            m = re.match(r"\s*№?\s*(\d+)\s*[:.)]\s*(.+)", text, re.S)
+            if not m:
+                send("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ».")
+                return
+            from . import forms
+            kv_set(con, "await_edit", pending)   # режим остаётся: можно прислать следующую правку
+            send(forms.set_answer(con, key, int(m.group(1)), m.group(2))
+                 + ". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету».")
+            return
         if kind == "v":
             con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, key))
             con.commit()

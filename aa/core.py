@@ -251,3 +251,38 @@ def in_work_hours(cfg: dict, key: str = "work_hours_msk") -> bool:
     start, end = (int(x) for x in sched.get(key, sched.get("work_hours_msk", "10-19")).split("-"))
     hour = datetime.now(timezone(timedelta(hours=3))).hour
     return start <= hour < end
+
+
+HH_LINK_RE = re.compile(r"hh\.ru/vacancy/(\d+)")
+
+
+def hh_link_id(row) -> str | None:
+    """Номер вакансии hh, если пост из Telegram ссылается на hh.ru/vacancy/<id>."""
+    extra = json.loads(row["extra"] or "{}")
+    m = HH_LINK_RE.search(f"{extra.get('apply_url') or ''} {row['contact'] or ''} {row['description'] or ''}")
+    return m.group(1) if m else None
+
+
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def apply_route(row) -> str:
+    """Как откликаться на вакансию: hh (сам бот), dm (рекрутёру в Telegram), form (сайт, очередь /forms),
+    email (почта из поста), none (способ не найден, смотреть пост)."""
+    if row["source"] == "hh":
+        return "hh"
+    if row["source"] != "tg":
+        return "form"
+    extra = json.loads(row["extra"] or "{}")
+    from .tg_dm import recruiter_username
+    brain = json.loads(row["brain"] or "{}") if "brain" in row.keys() else {}
+    contact = f"{row['contact'] or ''} {brain.get('contact') or ''}"
+    if recruiter_username(contact, extra.get("channel", "")):
+        return "dm"
+    if hh_link_id(row):
+        return "hh"  # пост ведёт на hh.ru: бот откликнется сам через hh (crossmatch_hh)
+    if extra.get("apply_url"):
+        return "form"
+    if EMAIL_RE.search(contact):
+        return "email"
+    return "none"

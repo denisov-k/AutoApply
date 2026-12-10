@@ -4,24 +4,38 @@ from __future__ import annotations
 import sqlite3
 
 
-def stats_text(con: sqlite3.Connection) -> str:
-    def one(sql: str, *a) -> int:
-        return con.execute(sql, a).fetchone()[0]
+CHANNELS = (("hh", "hh"), ("Telegram", "tg"), ("Сайты", None))   # None = все остальные источники
+GOOD = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
 
-    week = "found_at > datetime('now','-7 days')"
-    lines = ["📊 <b>Статистика за 7 дней</b>"]
-    lines.append(f"Найдено: {one(f'SELECT count(*) FROM vacancies WHERE {week}')}")
-    lines.append(f"Прошли ИИ-оценку (≥ порога): {one(f'SELECT count(*) FROM vacancies WHERE {week} AND status IN (\"queued\",\"applied\",\"done\")')}")
-    lines.append(f"Откликов на hh: {one(f'SELECT count(*) FROM vacancies WHERE {week} AND status=\"applied\"')}")
-    lines.append(f"Отправлено вручную (TG/LinkedIn/борды): {one(f'SELECT count(*) FROM vacancies WHERE {week} AND status=\"done\"')}")
-    lines.append(f"В очереди на подтверждение: {one('SELECT count(*) FROM vacancies WHERE status=\"queued\"')}")
-    inv = one(f"SELECT count(*) FROM vacancies WHERE {week} AND hh_state IN ('invitation','interview')")
-    disc = one(f"SELECT count(*) FROM vacancies WHERE {week} AND hh_state='discard'")
-    fast = one(f"SELECT count(*) FROM vacancies WHERE {week} AND hh_state='discard' "
-               "AND (julianday(hh_state_at)-julianday(applied_at))*24 < 2")
-    lines.append(f"hh: приглашений {inv}, отказов {disc} (из них автоотказ фильтра ≤2 ч: {fast})")
-    by_src = con.execute(f"SELECT source, count(*) c FROM vacancies WHERE {week} GROUP BY source ORDER BY c DESC").fetchall()
-    lines.append("Источники: " + ", ".join(f"{r['source']} {r['c']}" for r in by_src))
+
+def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
+    """Воронка за N дней в том же виде, что отчёт о прогоне: таблица по каналам, что ждёт владельца, ответы."""
+    week = f"found_at > datetime('now','-{int(days)} days')"
+    rows = []
+    for name, src in CHANNELS:
+        cond, arg = ("source=?", (src,)) if src else ("source NOT IN ('hh','tg')", ())
+
+        def one(extra: str) -> int:
+            return con.execute(f"SELECT count(*) FROM vacancies WHERE {cond} AND {extra}", arg).fetchone()[0]
+
+        rows.append((name, one(week), one(f"{week} AND status IN {GOOD}"),
+                     one(f"applied_at > datetime('now','-{int(days)} days') AND status IN ('applied','done')"),
+                     one("status IN ('queued','scored','tg_auto','mail_auto')")))
+    table = ["Канал     Найдено Подошло Ушло Ждёт   "]
+    table += [f"{n:<9}{a:>8}{b:>8}{c:>5}{d:>5}" for n, a, b, c, d in rows]
+    table.append(f"{'Итого':<9}" + "".join(f"{sum(r[i] for r in rows):>{w}}" for i, w in ((1, 8), (2, 8), (3, 5), (4, 5))))
+    st = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
+    inv = st.get("invitation", 0) + st.get("interview", 0)
+    fast = con.execute("SELECT count(*) FROM vacancies WHERE hh_state='discard' "
+                       "AND (julianday(hh_state_at)-julianday(applied_at))*24 < 2").fetchone()[0]
+    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
+    lines = [f"📊 <b>Статистика за {days} дней</b>", "<pre>" + "\n".join(table) + "</pre>",
+             "Найдено: все новые вакансии. Подошло: прошли оценку. Ушло: отклик отправлен. Ждёт: в очереди сейчас.",
+             "\n<b>Ответы на hh</b>",
+             f"Без ответа {st.get('response', 0)} · приглашений {inv} · отказов {st.get('discard', 0)}"
+             + (f" (из них автоотказ в первые 2 часа: {fast})" if fast else "")]
+    if drafts:
+        lines.append(f"Ответов HR ждут вашего подтверждения: {drafts}")
     return "\n".join(lines)
 
 
