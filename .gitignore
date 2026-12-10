@@ -20,3 +20,5 @@ __pycache__/
 .playwright-mcp/
 _ref/
 channels.txt
+companies.txt
+CLAUDE.local.md

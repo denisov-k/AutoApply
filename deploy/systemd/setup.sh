@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Развёртывание autoapply на чистом Ubuntu 22.04/24.04 (VPS).
-# Запуск из корня репозитория: sudo bash deploy/setup.sh
+# Запуск из корня репозитория: sudo bash deploy/systemd/setup.sh
 # Ставит Python venv, Node + Claude Code, systemd-таймеры. Ключи и входы делаете вы (см. README).
 set -euo pipefail
 
 USER_NAME=${USER_NAME:-autoapply}
-SRC=$(cd "$(dirname "$0")/.." && pwd)
+SRC=$(cd "$(dirname "$0")/../.." && pwd)
 APP=/home/$USER_NAME/autoapply
 
 id "$USER_NAME" >/dev/null 2>&1 || adduser --disabled-password --gecos "" "$USER_NAME"
@@ -32,6 +32,7 @@ cd "$APP"
 [ -f config.toml ] || sudo -u "$USER_NAME" cp config.example.toml config.toml
 [ -f .env ] || sudo -u "$USER_NAME" cp .env.example .env
 [ -f channels.txt ] || sudo -u "$USER_NAME" cp channels.example.txt channels.txt
+[ -f companies.txt ] || sudo -u "$USER_NAME" cp companies.example.txt companies.txt
 for f in facts criteria tone; do
   [ -f "profile/$f.md" ] || sudo -u "$USER_NAME" cp "profile/$f.example.md" "profile/$f.md"
 done
@@ -46,7 +47,7 @@ ufw allow OpenSSH
 ufw --force enable
 
 # systemd: таймеры ставим, но включаем после входа в hh и Claude (см. README)
-cp "$APP"/deploy/*.service "$APP"/deploy/*.timer /etc/systemd/system/
+cp "$APP"/deploy/systemd/*.service "$APP"/deploy/systemd/*.timer /etc/systemd/system/
 sed -i "s#__USER__#$USER_NAME#g; s#__APP__#$APP#g" /etc/systemd/system/aa-*.service
 systemctl daemon-reload
 

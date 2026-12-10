@@ -35,7 +35,11 @@ API = {
 
 
 def companies_path(cfg: dict) -> Path:
-    return ROOT / cfg.get("boards", {}).get("companies_file", "companies.txt")
+    p = ROOT / cfg.get("boards", {}).get("companies_file", "companies.txt")
+    example = ROOT / "companies.example.txt"
+    if not p.exists() and example.exists():   # первый запуск: свой список начинается с примера
+        p.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+    return p
 
 
 def known(p: Path) -> set[str]:

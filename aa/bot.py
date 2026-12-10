@@ -85,10 +85,13 @@ SOURCE_NAMES = {"hh": "hh.ru", "tg": "Telegram", "linkedin": "LinkedIn", "remoti
                 "remoteok": "RemoteOK", "wwr": "WeWorkRemotely", "himalayas": "Himalayas", "habr": "Хабр Карьера",
                 "hn": "Hacker News", "getmatch": "getmatch", "cryptojobslist": "CryptoJobsList", "ats": "сайт компании"}
 
-FORMS_HOWTO = ("Чтобы заполнить формы, напишите Claude на компьютере (в приложении Claude, нужен Claude in Chrome):\n"
-               "<code>Заполни формы autoapply. Инструкция: ssh &lt;ваш сервер&gt; "
-               "cat /opt/autoapply/app/docs/chrome_forms.md</code>\n"
-               "Claude заполнит формы во вкладках Chrome. Отправляете вы сами, после проверки.")
+def forms_howto() -> str:
+    """Подсказка для форм в Chrome. AA_SSH в .env: ваша команда подключения к серверу (например ssh root@1.2.3.4)."""
+    ssh = _e(os.environ.get("AA_SSH") or "ssh <ваш сервер>")
+    return ("Чтобы заполнить формы, напишите Claude на компьютере (в приложении Claude, нужен Claude in Chrome):\n"
+            f"<code>Заполни формы autoapply. Инструкция: {ssh} "
+            "cat /opt/autoapply/app/prompts/chrome_forms.md</code>\n"
+            "Claude заполнит формы во вкладках Chrome. Что сервер не отправил сам, отправляете вы.")
 
 
 def vacancy_card(row) -> tuple[str, list]:
@@ -485,7 +488,7 @@ def _handle_text(m: dict) -> None:
         lines = [f"📝 <b>Очередь форм</b>: откликов через сайты {len(rows)}, анкет от HR {n_hr}"]
         for r in rows[:15]:
             lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:60])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
-        lines.append("\n" + FORMS_HOWTO)
+        lines.append("\n" + forms_howto())
         send("\n".join(lines))
         return
     if text.startswith("/manual"):

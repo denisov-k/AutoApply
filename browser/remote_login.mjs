@@ -5,7 +5,7 @@
 // Откроется окно Chrome с чистым профилем: войдите как обычно и закройте окно.
 // Cookies сохранятся в state.json. Дальше на сервере:
 //   scp state.json <сервер>:/opt/autoapply/app/work/state.json
-//   aa node scripts/site_login.mjs import work/state.json && rm work/state.json
+//   aa node browser/site_login.mjs import work/state.json && rm work/state.json
 import { chromium } from "playwright-core";
 
 const [url, out = "state.json"] = process.argv.slice(2);

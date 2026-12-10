@@ -640,6 +640,8 @@ def ats_companies(cfg: dict) -> list[tuple[str, str, str]]:
     """companies.txt: строки «ashby:openai  # OpenAI». Возвращает [(ats, slug, имя)]."""
     p = ROOT / cfg.get("boards", {}).get("companies_file", "companies.txt")
     if not p.exists():
+        p = ROOT / "companies.example.txt"   # свой список ещё не создан: берём пример из репозитория
+    if not p.exists():
         return []
     out = []
     for line in p.read_text(encoding="utf-8").splitlines():

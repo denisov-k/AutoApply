@@ -1,5 +1,5 @@
-# autoapply в контейнере: Python-зависимости + Claude Code CLI + supercronic (расписание).
-# Код и данные НЕ в образе: /app монтируется с хоста (/opt/autoapply/app).
+# AutoApply в контейнере: Python-зависимости, Claude Code CLI, браузер для форм, supercronic (расписание).
+# Код и данные НЕ в образе: репозиторий монтируется в /app (см. docker-compose.yml).
 FROM python:3.12-slim-bookworm
 
 RUN apt-get update \
@@ -31,13 +31,13 @@ RUN curl -fsSL https://claude.ai/install.sh | bash \
  && claude --version
 
 # Python-зависимости в /opt/venv (в /app будет симлинк .venv -> /opt/venv)
-COPY app/requirements.lock /tmp/requirements.lock
+COPY requirements.lock /tmp/requirements.lock
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -q -r /tmp/requirements.lock
 
 RUN useradd -m -u 10001 -s /bin/bash aa
-COPY crontab /etc/aa-crontab
-COPY entrypoint.sh /usr/local/bin/aa-entrypoint
+COPY deploy/docker/crontab /etc/aa-crontab
+COPY deploy/docker/entrypoint.sh /usr/local/bin/aa-entrypoint
 RUN chmod +x /usr/local/bin/aa-entrypoint
 
 ENV PATH=/opt/venv/bin:$PATH \

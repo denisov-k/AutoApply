@@ -29,10 +29,10 @@ def resume_for(lang: str):
     path = RESUME_PDF_EN if en and RESUME_PDF_EN.exists() else RESUME_PDF
     if not path.exists():
         return None, None
-    # имя файла, которое видит рекрутёр: из SMTP_NAME_RU / SMTP_NAME_EN в .env
+    # имя файла, которое видит рекрутёр: RESUME_NAME_EN / RESUME_NAME_RU в .env, иначе по SMTP_NAME_EN / SMTP_NAME_RU
     if path == RESUME_PDF_EN:
-        return path, f"{os.environ.get('SMTP_NAME_EN') or 'Resume'} CV.pdf"
-    return path, f"{os.environ.get('SMTP_NAME_RU') or 'Резюме'}.pdf"
+        return path, os.environ.get("RESUME_NAME_EN") or f"{os.environ.get('SMTP_NAME_EN') or 'Resume'} CV.pdf"
+    return path, os.environ.get("RESUME_NAME_RU") or f"{os.environ.get('SMTP_NAME_RU') or 'Резюме'}.pdf"
 # @username не внутри email (перед @ нет буквы/точки), либо ссылка t.me/username
 USER_RE = re.compile(r"(?:(?<![\w.])@|t\.me/)([A-Za-z][A-Za-z0-9_]{4,31})\b")
 CHANNEL_LIKE = re.compile(r"(jobs?|vacanc\w*|vakans\w*|_it|it_|feed|career|channel|chat|news|hr_?bot|rabota|work|remote\w*|proglib\w*|relocat\w*)$", re.I)

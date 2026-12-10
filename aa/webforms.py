@@ -1,8 +1,8 @@
 """Отклики через формы на сайтах с сервера: Claude Code + headless Chromium (Playwright MCP).
 
 Берёт вакансии из очереди форм (/forms), по одной запускает `claude -p` с браузером и инструкцией
-docs/server_forms.md. Неизвестные вопросы Claude задаёт владельцу через бот (scripts/ask_owner.py),
-ответы копятся в profile/answers.md. Входы на сайты делает scripts/site_login.mjs (Claude паролей не видит).
+prompts/server_forms.md. Неизвестные вопросы Claude задаёт владельцу через бот (scripts/ask_owner.py),
+ответы копятся в profile/answers.md. Входы на сайты делает browser/site_login.mjs (Claude паролей не видит).
 Что сервер сделать не может (капча без картинки, Cloudflare, нет входа), остаётся в очереди для Chrome владельца.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ SHOTS = ROOT / "work" / "forms"
 UPLOAD = SHOTS / "upload"
 LOCK = ROOT / "work" / "forms.lock"
 MAX_TRIES = 3
-# Сайты, где нужен вход. Хост → имя сайта для scripts/site_login.mjs
+# Сайты, где нужен вход. Хост → имя сайта для browser/site_login.mjs
 LOGIN_SITES = {"getmatch.ru": "getmatch", "career.habr.com": "habr", "u.habr.com": "habr"}
 AUTO_LOGIN = {"getmatch"}   # входит сам по коду из письма; остальные — владелец через remote_login.mjs
 # Финальные статусы: вакансия уходит из очереди сервера
@@ -76,7 +76,7 @@ def _contacts() -> str:
 
 def _site_login(cmd: str, site: str) -> bool:
     try:
-        r = subprocess.run(["node", str(ROOT / "scripts" / "site_login.mjs"), cmd, site], cwd=ROOT,
+        r = subprocess.run(["node", str(ROOT / "browser" / "site_login.mjs"), cmd, site], cwd=ROOT,
                            capture_output=True, text=True, timeout=400)
         log.info("site_login %s %s: %s %s", cmd, site, r.returncode, (r.stdout + r.stderr).strip()[:300])
         return r.returncode == 0
@@ -112,7 +112,7 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
             "apply_url": ex.get("apply_url") or r["url"], "lang": r["lang"], "location": r["location"],
             "source": r["source"], "letter": r["letter"] or ""}
     return (
-        (ROOT / "docs" / "server_forms.md").read_text(encoding="utf-8")
+        (ROOT / "prompts" / "server_forms.md").read_text(encoding="utf-8")
         + f"\n\n===== Режим =====\n{'ПРОБНЫЙ: форму НЕ отправлять, владельца не спрашивать' if dry else 'БОЕВОЙ: отправить форму'}\n"
         + ("ПРОВЕРКА ЗАПОЛНЕНИЯ: пункт 3 (подходит ли вакансия) пропусти, заполни форму целиком.\n"
            if dry and os.environ.get("AA_FORMS_FORCE") else "")
@@ -127,7 +127,7 @@ def _claude(prompt: str, tag: str, timeout: int) -> dict:
     from . import brain
     exe = os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude") or "claude"
     (ROOT / "work" / f"last_prompt_form_{tag}.txt").write_text(prompt, encoding="utf-8")
-    cmd = [exe, "-p", "--output-format", "json", "--mcp-config", str(ROOT / "deploy" / "forms_mcp.json"),
+    cmd = [exe, "-p", "--output-format", "json", "--mcp-config", str(ROOT / "browser" / "forms_mcp.json"),
            "--strict-mcp-config", "--allowedTools", "mcp__browser__*,Bash(python scripts/ask_owner.py:*)"]
     if _cfg().get("model"):
         cmd += ["--model", _cfg()["model"]]

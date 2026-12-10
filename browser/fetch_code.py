@@ -1,7 +1,7 @@
 """Код или ссылка для входа на сайт из почты владельца (IMAP). Печатает только код или ссылку.
 
-  python scripts/fetch_code.py getmatch --since 1765400000          код из 4-8 цифр
-  python scripts/fetch_code.py example.com --link --since ...       ссылка для входа на этот сайт
+  python browser/fetch_code.py getmatch --since 1765400000          код из 4-8 цифр
+  python browser/fetch_code.py example.com --link --since ...       ссылка для входа на этот сайт
 
 Почта единственный канал для входов: сайт получает ваш адрес из форм, письмо читает сервер.
 IMAP с тем же адресом и паролем приложения, что SMTP (IMAP_HOST в .env, по умолчанию smtp.* → imap.*).

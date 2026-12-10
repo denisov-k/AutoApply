@@ -1,9 +1,13 @@
-# autoapply на общем сервере: без опубликованных портов, с лимитами ресурсов.
-# Раскладка: /opt/autoapply/{Dockerfile,docker-compose.yml,crontab,entrypoint.sh}, код в /opt/autoapply/app.
-# Запуск: скопировать файлы из deploy/docker в /opt/autoapply, затем docker compose up -d --build.
+# AutoApply в Docker: без опубликованных портов, с лимитами ресурсов.
+# Запуск из корня репозитория: docker compose -f deploy/docker/docker-compose.yml up -d --build
+# Код и личные файлы (config.toml, .env, profile/, secrets/, db/) лежат в репозитории и монтируются в /app.
+# Обновление: git pull, затем та же команда (пересборка нужна, только если поменялся Dockerfile или зависимости).
+name: autoapply
 services:
   autoapply:
-    build: .
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
     image: autoapply:local
     container_name: autoapply
     restart: unless-stopped
@@ -11,7 +15,7 @@ services:
     environment:
       CONFIG_DIR: /app/secrets/hh   # hh-applicant-tool: сессия там же, где её ищет autoapply
     volumes:
-      - ./app:/app          # код, config.toml, .env, profile/, secrets/, db/, logs/
+      - ../..:/app          # репозиторий: код + config.toml, .env, profile/, secrets/, db/, logs/
       - aa-home:/home/aa    # вход в Claude (~/.claude)
       - ./crontab:/etc/aa-crontab:ro   # расписание: правится без пересборки образа
     # Лимиты: основные сервисы сервера в приоритете

@@ -1,4 +1,4 @@
-# autoapply
+# AutoApply
 
 Бот, который ищет работу за вас. Работает на вашем сервере: круглосуточно собирает вакансии с hh.ru, из Telegram-каналов и с сайтов компаний, оценивает каждую через Claude по вашему профилю, откликается с письмом под конкретную компанию и помогает отвечать HR. Вам приходят уведомления в Telegram, когда нужен человек: собеседование, оффер, капча, форма на сайте.
 
@@ -43,8 +43,8 @@
 
 1. Подключитесь к серверу по SSH и склонируйте репозиторий:
    ```bash
-   git clone https://github.com/denisov-k/autoapply.git && cd autoapply
-   sudo bash deploy/setup.sh
+   git clone https://github.com/denisov-k/AutoApply.git && cd AutoApply
+   sudo bash deploy/systemd/setup.sh
    ```
 2. Войдите в Claude под пользователем сервиса и запустите его в папке проекта:
    ```bash
@@ -55,7 +55,7 @@
 
 ## Установка вручную
 
-1. `sudo bash deploy/setup.sh`: создаст пользователя `autoapply`, поставит Python, Claude Code и systemd-таймеры, скопирует шаблоны настроек.
+1. `sudo bash deploy/systemd/setup.sh`: создаст пользователя `autoapply`, поставит Python, Claude Code и systemd-таймеры, скопирует шаблоны настроек.
 2. **Входы (делаете только вы):**
    - Claude: `sudo -iu autoapply claude`, затем `/login`.
    - hh.ru: `cd ~/autoapply && .venv/bin/hh-applicant-tool -c secrets/hh auth`, ввести телефон и код из SMS.
@@ -84,25 +84,32 @@
 
 ## Установка в Docker
 
-Подходит для сервера, где уже работают другие сервисы: контейнер без открытых портов, с лимитами памяти и CPU. Внутри Python, Claude Code и расписание (supercronic) вместо systemd-таймеров.
+Подходит для сервера, где уже работают другие сервисы: контейнер без открытых портов, с лимитами памяти и CPU. Внутри Python, Claude Code, браузер для форм и расписание (supercronic) вместо systemd-таймеров. Сервер работает прямо из клона репозитория, обновление: `git pull`.
 
 ```bash
-sudo mkdir -p /opt/autoapply && cd /opt/autoapply
-sudo git clone https://github.com/denisov-k/autoapply.git app
-sudo cp app/deploy/docker/* .
-sudo chown -R 10001:10001 app          # в контейнере работает пользователь aa (uid 10001)
+sudo git clone https://github.com/denisov-k/AutoApply.git /opt/autoapply && cd /opt/autoapply
+cp config.example.toml config.toml && cp .env.example .env && cp channels.example.txt channels.txt
+for f in facts criteria tone; do cp profile/$f.example.md profile/$f.md; done
+sudo chown -R 10001:10001 .          # в контейнере работает пользователь aa (uid 10001)
 ```
 
-Дальше заполните настройки в `/opt/autoapply/app`, как в шаге 3 ручной установки, и выполните входы через контейнер:
+Дальше заполните настройки, как в шаге 3 ручной установки, и выполните входы через контейнер:
 
 ```bash
-docker compose build
-docker compose run --rm autoapply claude                                   # /login
-docker compose run --rm autoapply hh-applicant-tool -c secrets/hh auth     # телефон и код из SMS
-docker compose up -d
+C="docker compose -f deploy/docker/docker-compose.yml"
+$C build
+$C run --rm autoapply claude                                   # /login
+$C run --rm autoapply hh-applicant-tool -c secrets/hh auth     # телефон и код из SMS
+$C up -d
 ```
 
-Код, настройки и база лежат на хосте в `/opt/autoapply/app` и монтируются в контейнер. Вход в Claude хранится в томе `aa-home`. Расписание задаёт файл `/opt/autoapply/crontab`, его можно править без пересборки образа.
+Код, настройки и база лежат в `/opt/autoapply` и монтируются в контейнер. Ваши файлы (`config.toml`, `.env`, `profile/*.md`, `channels.txt`, `companies.txt`, `secrets/`, `db/`) в `.gitignore`, `git pull` их не трогает. Вход в Claude хранится в томе `autoapply_aa-home`. Расписание задаёт `deploy/docker/crontab`, его можно править без пересборки образа (перезапустите контейнер).
+
+Обновление:
+
+```bash
+cd /opt/autoapply && git pull && docker compose -f deploy/docker/docker-compose.yml up -d --build
+```
 
 ## Расписание
 
@@ -133,22 +140,22 @@ docker compose up -d
 
 ## Формы на сайтах
 
-Многие компании принимают отклик только через форму на сайте. Сервер отправляет такие формы сам (`forms-auto`, каждый час днём): Claude Code открывает форму в headless Chromium (Playwright MCP), заполняет её по `facts.md`, `criteria.md` и `answers.md`, загружает резюме, вставляет письмо и отправляет. После отправки в бот приходит скриншот. Инструкция для Claude: [docs/server_forms.md](docs/server_forms.md). Нужна установка в Docker (в образе есть Node и Chromium).
+Многие компании принимают отклик только через форму на сайте. Сервер отправляет такие формы сам (`forms-auto`, каждый час днём): Claude Code открывает форму в headless Chromium (Playwright MCP), заполняет её по `facts.md`, `criteria.md` и `answers.md`, загружает резюме, вставляет письмо и отправляет. После отправки в бот приходит скриншот. Инструкция для Claude: [prompts/server_forms.md](prompts/server_forms.md). Нужна установка в Docker (в образе есть Node и Chromium).
 
 - **Вопросы без ответа** (телефон, виза, дата выхода, LinkedIn) бот присылает вам в Telegram. Ответ записывается в `profile/answers.md` с областью действия (везде, страна) и дальше подставляется сам.
-- **Юридические пункты.** Согласие на обработку данных, подтверждение достоверности, проверку биографии, арбитраж и тест на наркотики сервер принимает; подписки и рассылки не отмечает; анкету о разнообразии оставляет «не отвечать». Набор правил в `docs/server_forms.md`, поправьте под себя.
+- **Юридические пункты.** Согласие на обработку данных, подтверждение достоверности, проверку биографии, арбитраж и тест на наркотики сервер принимает; подписки и рассылки не отмечает; анкету о разнообразии оставляет «не отвечать». Набор правил в `prompts/server_forms.md`, поправьте под себя.
 - **Капча.** Картинку с текстом или сетку картинок бот присылает вам, ответ вы пишете в чат. Галочку «Я не робот», Cloudflare и подобные проверки сервер не обходит: такие формы остаются для Chrome.
-- **Входы на сайты.** Браузер сервера хранит сессии в `secrets/browser`. Где вход по коду или ссылке из письма (getmatch), сервер входит сам: вводит вашу почту из настроек SMTP и читает письмо по IMAP. Telegram для входов не используется. На сайты с капчей при входе (Хабр Карьера) войдите один раз у себя через `scripts/remote_login.mjs` и перенесите сессию на сервер, инструкция в начале файла. Пароли и коды подставляют скрипты, Claude их не видит.
+- **Входы на сайты.** Браузер сервера хранит сессии в `secrets/browser`. Где вход по коду или ссылке из письма (getmatch), сервер входит сам: вводит вашу почту из настроек SMTP и читает письмо по IMAP. Telegram для входов не используется. На сайты с капчей при входе (Хабр Карьера) войдите один раз у себя через `browser/remote_login.mjs` и перенесите сессию на сервер, инструкция в начале файла. Пароли и коды подставляют скрипты, Claude их не видит.
 
 Что сервер отправить не смог, остаётся в очереди для Chrome. Откройте приложение Claude на своём компьютере с расширением Claude in Chrome и напишите:
 
 ```
-Заполни формы autoapply. Инструкция: ssh <ваш сервер> cat /opt/autoapply/app/docs/chrome_forms.md
+Заполни формы autoapply. Инструкция: ssh <ваш сервер> cat /opt/autoapply/app/prompts/chrome_forms.md
 ```
 
 ## Безопасность и честность
 
-- `.env`, `secrets/`, `config.toml`, `profile/*.md`, `profile/*.pdf`, `db/`, `logs/`, `work/`, `channels.txt` в `.gitignore`. Не коммитьте их и не выкладывайте.
+- `.env`, `secrets/`, `config.toml`, `profile/*.md`, `profile/*.pdf`, `db/`, `logs/`, `work/`, `channels.txt`, `companies.txt`, `CLAUDE.local.md` в `.gitignore`. Не коммитьте их и не выкладывайте.
 - Письма и ответы строятся только на фактах из `facts.md`. Система не придумывает опыт и цифры, а то, чего нет, обходит смежным опытом.
 - Капчу, пароли, коды из SMS, согласия на обработку персональных данных и паспортные данные система не трогает. Это делаете вы.
 - Сообщения рекрутёрам в Telegram уходят только в рабочие часы (`dm_hours`) и с лимитами (`dm_per_hour`, `dm_per_day`). Письма на почту: не больше трёх за проход, копия приходит вам.
@@ -157,21 +164,27 @@ docker compose up -d
 ## Устройство
 
 ```
-run.py              точка входа: run, collect, watch, bot, stats, incidents, forms
-aa/hh.py            hh.ru через hh-applicant-tool: поиск, отклики, тесты, переписки (API /negotiations)
-aa/boards.py        Telegram-каналы, сайты компаний (Greenhouse, Lever, Ashby) и доски вакансий
-aa/brain.py         Claude: оценка вакансий, письма, ответы HR, тесты (claude -p)
-aa/forms.py         анкеты от HR (Google Forms): черновик ответов
-aa/mail.py          отклики на почту (SMTP)
-aa/tg_dm.py         письма рекрутёрам в Telegram с вашего аккаунта (Telethon)
-aa/followups.py     напоминания работодателям и рекрутёрам
-aa/bot.py           Telegram-бот: уведомления, очередь, капча, команды, Claude
-aa/report.py        статистика и отчёты
-aa/core.py          конфиг, база SQLite, логи
-scripts/            входы (tg_login, mail_setup), поиск каналов и компаний, служебные скрипты
-docs/               инструкция для заполнения форм в Chrome
-deploy/             setup.sh и systemd-юниты; deploy/docker: Dockerfile, compose, crontab
-profile/            шаблоны профиля (*.example.md)
+run.py              точка входа: run, collect, watch, bot, stats, incidents, forms, forms-auto
+aa/                 код бота
+  hh.py             hh.ru через hh-applicant-tool: поиск, отклики, тесты, переписки (API /negotiations)
+  boards.py         Telegram-каналы, сайты компаний (Greenhouse, Lever, Ashby) и доски вакансий
+  brain.py          Claude: оценка вакансий, письма, ответы HR, тесты (claude -p)
+  webforms.py       отклики через формы на сайтах: Claude + headless-браузер
+  owner.py          вопросы владельцу через бот, ответы в profile/answers.md
+  forms.py          анкеты от HR (Google Forms): черновик ответов
+  mail.py           отклики на почту (SMTP)
+  tg_dm.py          письма рекрутёрам в Telegram с вашего аккаунта (Telethon)
+  followups.py      напоминания работодателям и рекрутёрам
+  bot.py            Telegram-бот: уведомления, очередь, капча, команды, Claude
+  report.py         статистика и отчёты
+  core.py           конфиг, база SQLite, логи
+browser/            браузер сервера: настройка Playwright MCP, входы на сайты, коды из почты
+prompts/            инструкции для Claude: формы на сервере и в Chrome
+scripts/            команды: почта (mail_setup), вход в Telegram (tg_login), поиск каналов и компаний, вопрос владельцу
+deploy/docker/      Dockerfile, docker-compose.yml, crontab, entrypoint
+deploy/systemd/     установка без Docker: setup.sh, юниты и таймеры
+profile/            шаблоны профиля (*.example.md); ваши facts.md, criteria.md, tone.md, answers.md, PDF-резюме
+*.example.*         шаблоны config.toml, .env, channels.txt, companies.txt
 ```
 
 ## Лицензия

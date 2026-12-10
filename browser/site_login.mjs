@@ -1,12 +1,12 @@
 // Входы на сайты в браузере сервера (профиль /app/secrets/browser, общий с Playwright MCP).
 // Пароли и коды подставляет этот скрипт; Claude их не видит.
 //
-//   node scripts/site_login.mjs check <site>          код выхода 0: вход есть, 1: нет
-//   node scripts/site_login.mjs login getmatch        вход по коду (код читает scripts/fetch_code.py)
-//   node scripts/site_login.mjs import <state.json>   перенести cookies, сохранённые remote_login.mjs у владельца
+//   node browser/site_login.mjs check <site>          код выхода 0: вход есть, 1: нет
+//   node browser/site_login.mjs login getmatch        вход по коду (код читает browser/fetch_code.py)
+//   node browser/site_login.mjs import <state.json>   перенести cookies, сохранённые remote_login.mjs у владельца
 //
 // Сайты: getmatch (вход по коду из письма; логин: ваша почта из SMTP_FROM / SMTP_USER, иначе GETMATCH_LOGIN),
-// habr (вход вручную, капча). Коды и ссылки из писем читает scripts/fetch_code.py.
+// habr (вход вручную, капча). Коды и ссылки из писем читает browser/fetch_code.py.
 // Запускать, когда браузер MCP закрыт (профиль занимает один процесс).
 import { createRequire } from "module";
 import { execFileSync } from "child_process";
@@ -64,7 +64,7 @@ async function loginGetmatch(ctx) {
   await p.getByRole("button", { name: /Войти по коду/i }).click();
   await p.waitForTimeout(3000);
   await p.screenshot({ path: `${SHOTS}/login_getmatch_code.png` });
-  const code = execFileSync("python", ["scripts/fetch_code.py", "getmatch", "--since", String(since)],
+  const code = execFileSync("python", ["browser/fetch_code.py", "getmatch", "--since", String(since)],
     { cwd: "/app", encoding: "utf8", timeout: 200000 }).trim();
   if (!/^\d{4,8}$/.test(code)) throw new Error("код getmatch не пришёл");
   // поле кода внутри окна входа («Код для входа»); на главной есть скрытые поля формы обратной связи

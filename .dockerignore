@@ -1,0 +1,5 @@
+# В образ идут только зависимости и файлы запуска; код, настройки и данные монтируются в /app
+*
+!requirements.lock
+!deploy/docker/crontab
+!deploy/docker/entrypoint.sh
