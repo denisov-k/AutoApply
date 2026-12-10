@@ -41,6 +41,10 @@ GENERIC = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.co
 SKIP_SENDERS = re.compile(r"hh\.ru|headhunter|getmatch\.ru$|apple\.com|icloud\.com|github\.com|google\.com|telegram", re.I)
 JOB_RE = re.compile(r"interview|application|applied|candida|position|role|offer|assessment|assignment|recruit|hiring|"
                     r"собеседован|отклик|вакан|кандидат|оффер|тестов|резюме|созвон|рекрут", re.I)
+# Автоответ «получили отклик» по теме письма: без Claude
+ACK_RE = re.compile(r"thanks? (you )?for (applying|your (job )?application|your interest)|application (was )?received|"
+                    r"received your (application|resume|cv)|got your application|we got it|"
+                    r"благодарим за отклик|спасибо за отклик|ваш отклик получен|получили ваш отклик", re.I)
 
 PROMPT = """Ты помогаешь кандидату с поиском работы. Пришло письмо на его почту. Разбери его.
 
@@ -248,7 +252,10 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict) -> Non
     vac = _match(rows, msg, sender, subject, body)
     if not vac and (msg.get("List-Unsubscribe") or not JOB_RE.search(f"{subject}\n{body[:2000]}")):
         return   # рассылки и письма не про работу: без Claude
-    res = _classify(rows, vac, sender, subject, body)
+    if ACK_RE.search(subject):
+        res = {"kind": "ack", "vacancy": f"v{vac['rowid']}" if vac else None}
+    else:
+        res = _classify(rows, vac, sender, subject, body)
     kind = res.get("kind") or "other"
     if kind == "not_job" or (kind == "ack" and not vac):
         return
