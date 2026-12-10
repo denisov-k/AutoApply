@@ -11,7 +11,9 @@ ssh <ваш сервер> '<команда>'
 ```
 Команды (выполняются в контейнере через обёртку `aa`):
 - `aa python run.py forms`: очередь в JSON. Поля: `id`, `kind` (vacancy | hr_form), `company`, `title`,
-  `url` (страница вакансии), `apply_url` (форма), `lang`, `letter` (готовое сопроводительное письмо).
+  `url` (страница вакансии), `apply_url` (форма), `lang`, `letter` (готовое сопроводительное письмо),
+  `server`. Формы с `server: true` сервер отправляет сам (`forms-auto`, каждый час днём): их в Chrome не брать,
+  если владелец не попросил. В Chrome остаются `server: false`: капча без картинки, Cloudflare, нет входа на сайт.
 - `aa python run.py forms-done <id>`: владелец отправил форму.
 - `aa python run.py forms-skip <id>`: пропустить (не подходит, вакансия закрыта, нужен переезд в США и т.п.).
 - `cat /opt/autoapply/app/profile/facts.md`: факты о кандидате, единственный источник ответов.

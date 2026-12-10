@@ -61,15 +61,20 @@ def alert_clear(key: str) -> None:
         kv_set(con, f"alert:{key}", "")
 
 
-def send_photo(data: bytes, caption: str = "") -> None:
+def send_photo(data: bytes, caption: str = "", html_caption: bool = False) -> int | None:
     token, cid = os.environ["TG_BOT_TOKEN"], chat_id()
     if not cid:
-        return
+        return None
+    params = {"chat_id": cid, "caption": caption[:1000]}
+    if html_caption:
+        params["parse_mode"] = "HTML"
     try:
-        httpx.post(f"https://api.telegram.org/bot{token}/sendPhoto", data={"chat_id": cid, "caption": caption[:1000]},
-                   files={"photo": ("captcha.png", data)}, timeout=60)
+        r = httpx.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=params,
+                       files={"photo": ("image.png", data)}, timeout=60)
+        return r.json().get("result", {}).get("message_id")
     except Exception as e:  # noqa: BLE001
         log.error("send_photo: %s", e)
+        return None
 
 
 def _e(s) -> str:
@@ -515,6 +520,13 @@ def _handle_text(m: dict) -> None:
     if text.startswith("/start"):
         send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
         return
+    if text and not text.startswith("/"):
+        from . import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
+        reply_to = (m.get("reply_to_message") or {}).get("message_id")
+        note = owner.take_reply(con, reply_to, text)
+        if note:
+            send(note)
+            return
     if kv_get(con, "await_captcha") == "1" and text and not text.startswith("/"):
         kv_set(con, "await_captcha", "")
         kv_set(con, "captcha_answer", text)

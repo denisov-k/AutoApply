@@ -6,6 +6,17 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git tzdata ripgrep \
  && rm -rf /var/lib/apt/lists/*
 
+# Браузер для отправки форм с сервера: Node 22 (из официального образа), Playwright MCP и Chromium.
+# Версии закреплены: обновлять вместе.
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && npm install -g --no-fund --no-audit @playwright/mcp@0.0.86 \
+ && node /usr/local/lib/node_modules/@playwright/mcp/node_modules/playwright/cli.js install --with-deps --only-shell chromium \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
+
 # supercronic: cron для контейнеров
 ENV SUPERCRONIC_URL=https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-amd64 \
     SUPERCRONIC_SHA1SUM=1692066e350a88ff4d7d6474fe3c7a6c41ec5e89

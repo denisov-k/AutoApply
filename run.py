@@ -707,7 +707,9 @@ def forms_list() -> list[dict]:
         items.append({"id": f"v{r['rowid']}", "kind": "vacancy", "source": r["source"], "score": r["score"],
                       "company": r["company"], "title": r["title"], "url": r["url"],
                       "apply_url": extra.get("apply_url") or r["url"], "lang": r["lang"], "letter": r["letter"] or "",
-                      "thin": bool(extra.get("thin"))})
+                      "thin": bool(extra.get("thin")),
+                      # server: форму ещё пробует отправить сервер (forms-auto); Chrome берёт только server=false
+                      "server": extra.get("form_route") != "chrome" and extra.get("form_tries", 0) < 3})
     if FORMS_QUEUE.exists():
         for i, q in enumerate(json.loads(FORMS_QUEUE.read_text(encoding="utf-8"))):
             if not q.get("done"):
@@ -741,10 +743,11 @@ def forms_mark(item_id: str, done: bool) -> str:
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
+    p.add_argument("--limit", type=int, default=0)
     args = p.parse_args()
     if args.cmd in ("run", "collect"):
         cmd_run(args)
@@ -760,6 +763,12 @@ def main() -> None:
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))
+    elif args.cmd == "forms-auto":
+        # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]
+        from aa import webforms
+        dry = args.dry_run or not load_config().get("mode", {}).get("live", False)
+        res = webforms.run(dry=dry, limit=args.limit or None, only=args.target)
+        print(json.dumps(res, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

@@ -5,3 +5,5 @@
 0 5 * * 1 cd /app && python scripts/discover_channels.py
 # Новые компании для companies.txt: по понедельникам в 05:30 UTC
 30 5 * * 1 cd /app && python scripts/discover_companies.py
+# Формы на сайтах с сервера (headless): каждый час 11:40-18:40 МСК, до [forms] per_run форм за раз
+40 8-15 * * * cd /app && python run.py forms-auto
