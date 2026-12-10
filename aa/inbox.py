@@ -23,7 +23,8 @@ from . import mail
 from .core import db, kv_get, kv_set, now_iso
 
 log = logging.getLogger("aa.inbox")
-MAX_PER_TICK = 30
+MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
+MAX_CLAUDE = 10         # писем за проход, которые разбирает Claude (остальные в следующий раз)
 FIRST_DAYS = 14          # первый запуск: разобрать письма за две недели
 SCHEMA = """CREATE TABLE IF NOT EXISTS mail_replies (
   key TEXT PRIMARY KEY, msgid TEXT, from_addr TEXT, subject TEXT, vacancy_id TEXT, kind TEXT,
@@ -203,7 +204,7 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
     con.execute(SCHEMA)
     me = (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "").lower()
     rows = _candidates(con)
-    done = 0
+    calls = [0]
     try:
         with mail.imap() as im:
             for folder in mail.folders(im):
@@ -214,18 +215,20 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                     continue
                 saved = (kv_get(con, f"inbox:{folder}", "") or "").split(":")
                 last = int(saved[1]) if len(saved) == 2 and saved[0] == validity else 0
-                for uid in uids[:MAX_PER_TICK - done]:
-                    last = max(last, int(uid))
+                for uid in uids[:MAX_SCAN]:
+                    if calls[0] >= MAX_CLAUDE:
+                        break
                     try:
-                        _handle(con, im, folder, uid, rows, me, stats)
+                        _handle(con, im, folder, uid, rows, me, stats, calls)
                     except Exception as e:  # noqa: BLE001
                         log.exception("inbox: письмо %s", uid)
                         errors.append(f"почта: разбор письма: {type(e).__name__}")
-                    done += 1
+                        break   # письмо разберём в следующий раз (например, кончились лимиты Claude)
+                    last = max(last, int(uid))
                 if uids:
                     kv_set(con, f"inbox:{folder}", f"{validity}:{last}")
                     con.commit()
-                if done >= MAX_PER_TICK:
+                if calls[0] >= MAX_CLAUDE:
                     break
         bot.alert_clear("imap_login")
     except Exception as e:  # noqa: BLE001
@@ -234,7 +237,7 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                                      "Проверьте пароль приложения: scripts/mail_setup.py", hours=24)
 
 
-def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict) -> None:
+def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls: list) -> None:
     from . import bot
     _, data = im.uid("fetch", uid, "(BODY.PEEK[])")   # PEEK: письмо остаётся непрочитанным
     raw = next((d[1] for d in data if isinstance(d, tuple)), None)
@@ -255,6 +258,7 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict) -> Non
     if ACK_RE.search(subject):
         res = {"kind": "ack", "vacancy": f"v{vac['rowid']}" if vac else None}
     else:
+        calls[0] += 1
         res = _classify(rows, vac, sender, subject, body)
     kind = res.get("kind") or "other"
     if kind == "not_job" or (kind == "ack" and not vac):
