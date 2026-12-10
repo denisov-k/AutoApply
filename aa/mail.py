@@ -1,20 +1,25 @@
 """Отклики на почту: письмо из карточки с PDF-резюме, с почтового ящика владельца (SMTP).
 
 Настройка: scripts/mail_setup.py (спрашивает адрес и пароль приложения, пишет в .env).
-Письмо уходит только после кнопки «Отправить письмо» в меню бота, в любое время суток (в течение 15 минут).
+Если в config.toml [mail] auto_send = true (по умолчанию), вакансии, где отклик только по почте, уходят сами:
+Telegram-посты с одной почтой и сайты, где сервер не нашёл формы, но нашёл адрес. Иначе письмо уходит
+после кнопки «Отправить письмо» в меню бота. Отправка в любое время суток, не больше 3 писем за 15 минут.
 """
 from __future__ import annotations
 
+import imaplib
 import json
 import logging
 import os
+import re
 import smtplib
 import ssl
 import time
+from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
-from .core import EMAIL_RE, db, now_iso, set_status
+from .core import EMAIL_RE, apply_route, db, now_iso, set_status
 
 log = logging.getLogger("aa.mail")
 MAX_PER_TICK = 3  # писем за один проход watch (каждые 15 минут)
@@ -34,6 +39,55 @@ def _connect() -> smtplib.SMTP:
         s.starttls(context=ctx)
     s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
     return s
+
+
+def imap() -> imaplib.IMAP4_SSL:
+    """Вход в тот же ящик по IMAP: адрес и пароль приложения из SMTP, сервер IMAP_HOST или smtp.* → imap.*."""
+    user, pw = os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD")
+    host = os.environ.get("IMAP_HOST") or re.sub(r"^smtp\.", "imap.", os.environ.get("SMTP_HOST", ""))
+    if not (user and pw and host):
+        raise RuntimeError("нет почты: SMTP_USER / SMTP_PASSWORD / SMTP_HOST в .env (scripts/mail_setup.py)")
+    im = imaplib.IMAP4_SSL(host, 993, timeout=40)
+    im.login(user, pw)
+    return im
+
+
+def folders(im) -> list[str]:
+    """Входящие и спам: папка с флагом Junk (имя у каждого почтовика своё) или с именем Junk / Spam."""
+    out = ["INBOX"]
+    for line in im.list()[1] or []:
+        line = line.decode(errors="replace")
+        m = re.search(r'"([^"]+)"\s*$', line) or re.search(r"(\S+)\s*$", line)
+        name = m.group(1) if m else ""
+        if name and name != "INBOX" and (r"\Junk" in line or name.split("/")[-1].lower() in ("junk", "spam")):
+            out.append(f'"{name}"')
+    return out
+
+
+def hdr(msg, name: str) -> str:
+    try:
+        return str(make_header(decode_header(msg.get(name, "") or "")))
+    except Exception:  # noqa: BLE001
+        return str(msg.get(name, "") or "")
+
+
+def msg_text(msg) -> str:
+    """Текст письма: сначала text/plain, иначе HTML без стилей, скриптов и тегов (ссылки из href сохраняются)."""
+    plain, html = [], []
+    for p in msg.walk():
+        ct = p.get_content_type()
+        if ct not in ("text/plain", "text/html") or p.get_filename():
+            continue
+        body = (p.get_payload(decode=True) or b"").decode(p.get_content_charset() or "utf-8", "replace")
+        (plain if ct == "text/plain" else html).append(body)
+    if plain:
+        return "\n".join(plain)
+    h = "\n".join(html)
+    h = re.sub(r"(?is)<(style|script|head)\b.*?</\1>", " ", h)
+    links = " ".join(re.findall(r'href="(https://[^"]+)"', h))
+    h = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>", "\n", h)
+    import html as _html
+    return _html.unescape(re.sub(r"<[^>]+>", " ", h)) + " " + links
 
 
 def check_login() -> None:
@@ -69,11 +123,15 @@ def build(row, to: str) -> EmailMessage:
     return msg
 
 
-def queue(con, row) -> str:
-    """Кнопка «Отправить письмо» в меню: ставит вакансию в очередь на отправку почтой."""
+def auto_send(cfg: dict) -> bool:
+    return configured() and bool(cfg.get("mail", {}).get("auto_send", True))
+
+
+def queue(con, row, to: str | None = None) -> str:
+    """Ставит вакансию в очередь на отправку почтой (кнопка «Отправить письмо» или сервер сам)."""
     if not configured():
         return "❌ почта не настроена (scripts/mail_setup.py)"
-    to = recipient(row)
+    to = to or recipient(row)
     if not to:
         return "❌ в посте нет адреса почты"
     if not (row["letter"] or "").strip():
@@ -86,11 +144,24 @@ def queue(con, row) -> str:
     return f"📧 в очереди: {to}"
 
 
+def queue_email_only(con, cfg: dict) -> int:
+    """auto_send: вакансии из очереди, где отклик только по почте, ставятся на отправку без кнопки."""
+    if not auto_send(cfg):
+        return 0
+    n = 0
+    for r in con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh'").fetchall():
+        if apply_route(r) == "email" and (r["letter"] or "").strip() and recipient(r):
+            queue(con, r)
+            n += 1
+    return n
+
+
 def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
     """Отправляет письма из очереди 'mail_auto' (вызывается из watch и run). Часы не ограничены: почта никого не будит."""
     if not configured():
         return
     con = db()
+    queue_email_only(con, cfg)
     rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='mail_auto' ORDER BY score DESC LIMIT ?", (MAX_PER_TICK,)).fetchall()
     if not rows:
         return
@@ -112,7 +183,11 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
             if cur.rowcount == 0 or not to:
                 continue
             try:
-                smtp.send_message(build(r, to))
+                m = build(r, to)
+                smtp.send_message(m)
+                ex = json.loads(r["extra"] or "{}")
+                ex["mail_msgid"] = m["Message-ID"]   # по нему узнаём ответ работодателя (aa/inbox.py)
+                con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(ex, ensure_ascii=False), r["id"]))
             except Exception as e:  # noqa: BLE001
                 set_status(con, r["id"], "queued", f"письмо на {to} не ушло: {type(e).__name__}: {e}"[:300])
                 errors.append(f"почта {to}: {type(e).__name__}")

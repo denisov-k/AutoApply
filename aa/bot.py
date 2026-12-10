@@ -426,6 +426,26 @@ def _handle_callback(cb: dict) -> None:
                 note = "🧪 у вакансии тест — откликнитесь по ссылке вручную"
             else:
                 note = f"❌ {res}"
+    elif kind == "e":   # ответ работодателю на почту (aa/inbox.py)
+        from . import inbox
+        con.execute(inbox.SCHEMA)
+        row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
+        if not row:
+            note = "не найдено"
+        elif action == "skip":
+            con.execute("UPDATE mail_replies SET status='skipped' WHERE key=?", (key,))
+            con.commit()
+            note = "⏭ пропущено"
+        elif action == "edit":
+            kv_set(con, "await_edit", f"e:{key}")
+            note = "✏️ пришлите текст ответа следующим сообщением"
+        elif action == "send" and row["status"] != "sent":
+            inbox.reply(row)
+            con.execute("UPDATE mail_replies SET status='sent' WHERE key=?", (key,))
+            con.commit()
+            note = f"✅ ответ отправлен на {row['from_addr']}"
+        else:
+            note = "уже отправлено"
     elif kind == "c":
         chat_s, msg_s = key.split(":")
         row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", (chat_s, msg_s)).fetchone()
@@ -554,6 +574,11 @@ def _handle_text(m: dict) -> None:
             con.commit()
             row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
             body, buttons = vacancy_card(row)
+        elif kind == "e":
+            from . import inbox
+            con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
+            con.commit()
+            body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
         else:
             chat_s, msg_s = key.split(":")
             con.execute("UPDATE chat_replies SET answer=? WHERE chat_id=? AND message_id=?", (text, chat_s, msg_s))

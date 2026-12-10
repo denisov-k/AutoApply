@@ -657,6 +657,11 @@ def cmd_watch(args) -> None:
     try:
         cfg = load_config()
         dry = not cfg.get("mode", {}).get("live", False)
+        try:
+            from aa import inbox
+            inbox.poll(cfg, stats, errors)   # ответы работодателей на почту (не зависит от входа в hh)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"почта: ответы: {e}")
         from aa import hh
         t = hh.tool()
         if not hh_login_ok(t):

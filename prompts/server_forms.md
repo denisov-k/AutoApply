@@ -7,7 +7,9 @@
 ## Порядок
 1. Открой `apply_url`. Если это страница-посредник (пост в Telegram, wantapply, geekjob, career.habr.com,
    teletype, HN-комментарий), найди ссылку или кнопку отклика и перейди на настоящую форму.
-   Если отклик только по почте или в Telegram, формы нет: статус `no_form`, в `reason` контакт.
+   Если отклик только по почте (формы и ссылки на форму нет, есть адрес для резюме): статус `email`, адрес
+   в поле `email`. Письмо и резюме отправит сервер, сам ничего не пиши. Если только Telegram или другой
+   контакт: статус `no_form`, в `reason` контакт.
 2. Если вакансия закрыта или страница не найдена: статус `closed`. Если сайт пишет, что отклик уже отправлен
    («Вы откликнулись», «You have already applied»): статус `already`, повторно не откликаться.
 3. Если по тексту вакансии она явно не подходит по criteria.md (офис за рубежом без помощи с переездом,
@@ -70,7 +72,7 @@ python scripts/ask_owner.py "<вопрос как в форме, дословн�
 ## Ответ
 В конце ответь ТОЛЬКО JSON:
 ```
-{"status": "submitted|ready|need_owner|no_form|closed|already|unsuitable|captcha|blocked|login|error",
- "reason": "коротко, по-русски", "form_url": "адрес настоящей формы",
+{"status": "submitted|ready|need_owner|email|no_form|closed|already|unsuitable|captcha|blocked|login|error",
+ "reason": "коротко, по-русски", "form_url": "адрес настоящей формы", "email": "только для статуса email",
  "screenshot": "<id>_done.png или <id>_filled.png", "questions": ["..."], "filled": "кратко"}
 ```

@@ -16,8 +16,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import bot
-from .core import ROOT, db, load_config, now_iso, set_status
+from . import bot, mail
+from .core import EMAIL_RE, ROOT, db, load_config, now_iso, set_status
 
 log = logging.getLogger("aa.webforms")
 SHOTS = ROOT / "work" / "forms"
@@ -238,10 +238,14 @@ def _apply(con, r, res: dict) -> None:
     elif st == "already":
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "done", "отклик уже был (сайт так показывает)")
+    elif st == "email" and EMAIL_RE.fullmatch((res.get("email") or "").strip()) and mail.auto_send(load_config()):
+        _save_extra(con, r["id"], ex)
+        res["reason"] = mail.queue(con, con.execute("SELECT rowid,* FROM vacancies WHERE id=?", (r["id"],)).fetchone(),
+                                   to=res["email"].strip())
     elif st in ("closed", "unsuitable"):
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "skipped", f"форма: {reason or st}")
-    elif st in CHROME:
+    elif st in CHROME or st == "email":   # email сюда, если почта не настроена или auto_send выключен
         ex["form_route"] = "chrome"
         _save_extra(con, r["id"], ex)
     else:   # need_owner, error, ready: попробуем ещё
@@ -253,7 +257,7 @@ def _apply(con, r, res: dict) -> None:
 
 LABEL = {"submitted": "📨 отправлено", "already": "✔️ отклик уже был", "closed": "🚫 закрыта", "unsuitable": "⏭ не подошла",
          "captcha": "🧩 капча, в Chrome", "blocked": "🛡 защита от ботов, в Chrome", "login": "🔑 нужен вход, в Chrome",
-         "no_form": "✉️ без формы, вручную", "need_owner": "❓ жду ваш ответ", "error": "⚠️ ошибка"}
+         "no_form": "✉️ без формы, вручную", "email": "📧 по почте", "need_owner": "❓ жду ваш ответ", "error": "⚠️ ошибка"}
 
 
 def _report(results: list[dict]) -> None:

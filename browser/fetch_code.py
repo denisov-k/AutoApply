@@ -12,7 +12,6 @@ import argparse
 import email
 import email.utils
 import imaplib
-import os
 import re
 import sys
 import time
@@ -22,32 +21,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import load_env  # noqa: E402
+from aa.mail import folders, imap, msg_text  # noqa: E402
 
 CODE_RE = re.compile(r"(?<![\d#])(\d{4,8})(?!\d)")
 NEAR_RE = re.compile(r"(?:код|code|пароль|password|pin)\D{0,40}?(?<!\d)(\d{4,8})(?!\d)", re.I)
 LINK_RE = re.compile(r"https://[^\s\"'<>]+")
 
 
-def _text(msg) -> str:
-    """Текст письма: сначала text/plain, иначе HTML без стилей, скриптов и тегов."""
-    plain, html = [], []
-    for p in msg.walk():
-        ct = p.get_content_type()
-        if ct not in ("text/plain", "text/html"):
-            continue
-        body = (p.get_payload(decode=True) or b"").decode(p.get_content_charset() or "utf-8", "replace")
-        (plain if ct == "text/plain" else html).append(body)
-    if plain:
-        return "\n".join(plain)
-    h = "\n".join(html)
-    h = re.sub(r"(?is)<(style|script|head)\b.*?</\1>", " ", h)
-    links = " ".join(re.findall(r'href="(https://[^"]+)"', h))   # ссылки из href, иначе теряются вместе с тегами
-    return re.sub(r"<[^>]+>", " ", h) + " " + links
-
-
 def _pick(site: str, msg, link: bool) -> str | None:
     subject = str(make_header(decode_header(msg.get("Subject", ""))))
-    text = f"{subject}\n{_text(msg)}"
+    text = f"{subject}\n{msg_text(msg)}"
     if link:
         dom = site.lower()
         return next((u.rstrip(".,)") for u in LINK_RE.findall(text) if dom in u.lower()), None)
@@ -55,27 +38,10 @@ def _pick(site: str, msg, link: bool) -> str | None:
     return m.group(1) if m else None
 
 
-def _folders(im) -> list[str]:
-    """Входящие и спам: папка с флагом Junk (имя у каждого почтовика своё) или с именем Junk / Spam."""
-    out = ["INBOX"]
-    for line in im.list()[1] or []:
-        line = line.decode(errors="replace")
-        m = re.search(r'"([^"]+)"\s*$', line) or re.search(r"(\S+)\s*$", line)
-        name = m.group(1) if m else ""
-        if name and name != "INBOX" and (r"\Junk" in line or name.split("/")[-1].lower() in ("junk", "spam")):
-            out.append(f'"{name}"')
-    return out
-
-
 def from_mail(site: str, since: float, link: bool) -> str | None:
-    user, pw = os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD")
-    host = os.environ.get("IMAP_HOST") or re.sub(r"^smtp\.", "imap.", os.environ.get("SMTP_HOST", ""))
-    if not (user and pw and host):
-        raise RuntimeError("нет почты: SMTP_USER / SMTP_PASSWORD / SMTP_HOST в .env (scripts/mail_setup.py)")
     day = datetime.fromtimestamp(since, timezone.utc).strftime("%d-%b-%Y")
-    with imaplib.IMAP4_SSL(host, 993, timeout=40) as im:
-        im.login(user, pw)
-        for folder in _folders(im):
+    with imap() as im:
+        for folder in folders(im):
             try:
                 if im.select(folder, readonly=True)[0] != "OK":
                     continue
