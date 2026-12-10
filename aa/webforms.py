@@ -26,7 +26,7 @@ LOCK = ROOT / "work" / "forms.lock"
 MAX_TRIES = 3
 # Сайты, где нужен вход. Хост → имя сайта для scripts/site_login.mjs
 LOGIN_SITES = {"getmatch.ru": "getmatch", "career.habr.com": "habr", "u.habr.com": "habr"}
-AUTO_LOGIN = {"getmatch"}   # входит сам по коду; остальные — владелец через remote_login.mjs
+AUTO_LOGIN = {"getmatch"}   # входит сам по коду из письма; остальные — владелец через remote_login.mjs
 # Финальные статусы: вакансия уходит из очереди сервера
 CHROME = {"captcha", "blocked", "login", "no_form"}   # остаётся владельцу (Chrome / вручную)
 
@@ -96,7 +96,7 @@ def _ensure_login(site: str, cache: dict, dry: bool = False) -> bool:
         bot.alert_clear(f"login_{site}")
     elif site in AUTO_LOGIN:
         bot.alert_once(f"login_{site}", f"🔑 Не получилось войти в {site} с сервера (вход по коду). Формы {site} пока "
-                                       "остаются для Chrome. Проверьте GETMATCH_LOGIN в .env или напишите Claude.", hours=24)
+                                       "остаются для Chrome. Проверьте почту в .env (scripts/mail_setup.py) или напишите Claude.", hours=24)
     else:
         bot.alert_once(f"login_{site}", f"🔑 Нет входа в {site} в браузере сервера, эти формы остаются для Chrome. "
                                        "Войти: скажите Claude «войди в Хабр на сервере».", hours=72)
@@ -235,6 +235,9 @@ def _apply(con, r, res: dict) -> None:
     if st == "submitted":
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "done", "форма отправлена с сервера", applied_at=now_iso())
+    elif st == "already":
+        _save_extra(con, r["id"], ex)
+        set_status(con, r["id"], "done", "отклик уже был (сайт так показывает)")
     elif st in ("closed", "unsuitable"):
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "skipped", f"форма: {reason or st}")
@@ -248,7 +251,7 @@ def _apply(con, r, res: dict) -> None:
         _save_extra(con, r["id"], ex)
 
 
-LABEL = {"submitted": "📨 отправлено", "closed": "🚫 закрыта", "unsuitable": "⏭ не подошла",
+LABEL = {"submitted": "📨 отправлено", "already": "✔️ отклик уже был", "closed": "🚫 закрыта", "unsuitable": "⏭ не подошла",
          "captcha": "🧩 капча, в Chrome", "blocked": "🛡 защита от ботов, в Chrome", "login": "🔑 нужен вход, в Chrome",
          "no_form": "✉️ без формы, вручную", "need_owner": "❓ жду ваш ответ", "error": "⚠️ ошибка"}
 

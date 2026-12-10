@@ -5,7 +5,8 @@
 //   node scripts/site_login.mjs login getmatch        вход по коду (код читает scripts/fetch_code.py)
 //   node scripts/site_login.mjs import <state.json>   перенести cookies, сохранённые remote_login.mjs у владельца
 //
-// Сайты: getmatch (код в Telegram или на почту, логин GETMATCH_LOGIN в .env), habr (вход вручную, капча).
+// Сайты: getmatch (вход по коду из письма; логин: ваша почта из SMTP_FROM / SMTP_USER, иначе GETMATCH_LOGIN),
+// habr (вход вручную, капча). Коды и ссылки из писем читает scripts/fetch_code.py.
 // Запускать, когда браузер MCP закрыт (профиль занимает один процесс).
 import { createRequire } from "module";
 import { execFileSync } from "child_process";
@@ -51,12 +52,12 @@ async function isIn(ctx, site) {
 }
 
 async function loginGetmatch(ctx) {
-  const id = env("GETMATCH_LOGIN");
-  if (!id) throw new Error("в .env нет GETMATCH_LOGIN (почта или Telegram для входа в getmatch)");
+  const id = env("GETMATCH_LOGIN") || env("SMTP_FROM") || env("SMTP_USER");
+  if (!id) throw new Error("нет почты для входа: настройте почту (scripts/mail_setup.py)");
   let [p, ok] = await isIn(ctx, "getmatch");
   if (ok) return true;
   await p.getByRole("button", { name: "Войти", exact: true }).first().click();
-  const box = p.getByPlaceholder(/почта|телеграм/i);
+  const box = p.locator('input[name="login_username"]').or(p.getByPlaceholder("Почта или телеграм", { exact: true })).first();
   await box.waitFor({ timeout: 15000 });
   await box.fill(id);
   const since = Math.floor(Date.now() / 1000) - 5;
@@ -66,9 +67,10 @@ async function loginGetmatch(ctx) {
   const code = execFileSync("python", ["scripts/fetch_code.py", "getmatch", "--since", String(since)],
     { cwd: "/app", encoding: "utf8", timeout: 200000 }).trim();
   if (!/^\d{4,8}$/.test(code)) throw new Error("код getmatch не пришёл");
-  // поле кода: одно поле или несколько ячеек по цифре; печать с клавиатуры работает в обоих случаях
-  const first = p.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"], input[type="tel"], input[type="number"]').first();
-  if (await first.count()) await first.click(); else await p.locator("input:visible").last().click();
+  // поле кода внутри окна входа («Код для входа»); на главной есть скрытые поля формы обратной связи
+  const codeBox = p.getByPlaceholder(/код/i).or(p.locator('input[autocomplete="one-time-code"]'))
+    .filter({ visible: true }).first();
+  await codeBox.click({ timeout: 15000 });
   await p.keyboard.type(code, { delay: 80 });
   await p.waitForTimeout(1500);
   await p.keyboard.press("Enter").catch(() => {});
