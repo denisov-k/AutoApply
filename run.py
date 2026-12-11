@@ -755,7 +755,7 @@ def forms_mark(item_id: str, done: bool) -> str:
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "salary"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "salary", "setup"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
@@ -775,6 +775,10 @@ def main() -> None:
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))
+    elif args.cmd == "setup":
+        # первый запуск: токен бота и владелец; дальше настройка продолжается в боте (/setup)
+        from aa import setup_wizard
+        setup_wizard.terminal()
     elif args.cmd == "salary":
         # пороги зарплаты: текущие и по рынку; предложение уходит в бот
         from aa import salary

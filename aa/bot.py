@@ -427,6 +427,9 @@ def _handle_callback(cb: dict) -> None:
                 note = "🧪 у вакансии тест — откликнитесь по ссылке вручную"
             else:
                 note = f"❌ {res}"
+    elif kind == "w":   # мастер настройки (aa/setup_wizard.py)
+        from . import setup_wizard
+        note = setup_wizard.on_button(action, key)
     elif kind == "s":   # пороги зарплаты (aa/salary.py)
         from . import salary
         note = salary.on_button(con, action)
@@ -558,10 +561,18 @@ def _handle_text(m: dict) -> None:
         from .report import stats_text
         send(stats_text(con))
         return
-    if text.startswith("/start"):
-        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+    if text.startswith("/setup"):
+        from . import setup_wizard
+        if (kv_get(con, "await_edit") or "").startswith("w:"):
+            kv_set(con, "await_edit", "")
+        setup_wizard.start(force="all" in text)
         return
-    if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "").startswith("k:"):
+    if text.startswith("/start"):
+        from . import setup_wizard
+        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+        setup_wizard.start()
+        return
+    if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "")[:2] in ("k:", "w:"):
         from . import owner   # вопрос из формы на сайте (если бот не ждёт ключ: он не должен уйти в форму): ответ реплаем или пока сервер ждёт
         reply_to = (m.get("reply_to_message") or {}).get("message_id")
         note = owner.take_reply(con, reply_to, text)
@@ -577,6 +588,15 @@ def _handle_text(m: dict) -> None:
     if pending:
         kv_set(con, "await_edit", "")
         kind, key = pending.split(":", 1)
+        if kind == "w":   # мастер настройки: пароли и ключи удаляются из чата, значения уходят в .env
+            from . import setup_wizard
+            if key in setup_wizard.SECRET_STEPS:
+                try:
+                    _api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+                except Exception:  # noqa: BLE001
+                    send("Не смог удалить сообщение с секретом, удалите его сами.")
+            setup_wizard.on_text(key, text)
+            return
         if kind == "k":   # ключ Adzuna для зарплат по странам: сохранить в secrets/, сообщение удалить из чата
             from . import salary
             try:

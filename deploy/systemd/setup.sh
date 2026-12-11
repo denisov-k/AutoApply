@@ -56,7 +56,7 @@ cat <<EOF
 Готово. Дальше по README, шаг «Входы»:
  1) sudo -iu $USER_NAME claude          -> /login, войти по подписке Claude, выйти (/exit)
  2) cd $APP && sudo -u $USER_NAME .venv/bin/hh-applicant-tool -c secrets/hh auth
- 3) заполнить $APP/.env, config.toml и profile/*.md
- 4) systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer
- 5) написать своему боту /start
+ 3) cd $APP && sudo -u $USER_NAME .venv/bin/python run.py setup   (бот; почту и Telegram он спросит сам)
+ 4) заполнить config.toml и profile/*.md
+ 5) systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer
 EOF
