@@ -191,6 +191,8 @@ examples/           готовые настройки под другие про
 *.example.*         шаблоны config.toml, .env, channels.txt, companies.txt
 ```
 
+Курсы валют для порогов зарплаты: [Rates By Exchange Rate API](https://www.exchangerate-api.com), обновляются раз в день; запасные значения в `[salary.rates_to_rub]`.
+
 ## Лицензия
 
 MIT
