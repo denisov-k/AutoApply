@@ -52,7 +52,10 @@ ALERT_SENDERS = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|stepstone\.[a-
                            r"totaljobs\.com|reed\.co\.uk|monster\.[a-z.]+|xing\.com|werk\.nl|nationalevacaturebank\.nl|"
                            r"jooble\.[a-z.]+|careerjet\.[a-z.]+|welcometothejungle\.com|randstad\.[a-z.]+|tempo-team\.[a-z.]+|"
                            r"arbeitsagentur\.de|europa\.eu|jobbird\.com|indeedemail\.com)$", re.I)
-ALERT_RE = re.compile(r"\bjobs?\b|vacature|vacanc|stellen|job ?alert|jobagent|вакансi|вакансии|подборк", re.I)
+# Тема письма-рассылки на основных языках (вакансии, работа, предложения): en, nl, de, fr, es, it, pt, pl, cs, sv, fi, ru, uk
+ALERT_RE = re.compile(r"\bjobs?\b|vacature|vacanc|vakatur|stellen|job ?alert|jobagent|\bemplois?\b|offres? d|empleo|"
+                      r"ofertas?|lavoro|offert[ae]|\bvagas?\b|oferty|ofert\b|prac[ay]\b|pozic|nabídk|\bjobb|työpaik|"
+                      r"ваканси|подборк|работ[аы]|робот[аи]", re.I)
 ALERT_PROMPT = """Это письмо-рассылка вакансий с сайта {site}. Выпиши из него все вакансии.
 Ниже текст письма и пронумерованные ссылки. Для каждой вакансии укажи номер ссылки, которая ведёт на неё
 (не на отписку, настройки или общий поиск). Ответь только JSON-массивом:
@@ -258,6 +261,20 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                                      "Проверьте пароль приложения: scripts/mail_setup.py", hours=24)
 
 
+def _alert_domain(con, domain: str) -> str:
+    """Отправитель рассылки вакансий: "known" (известная площадка), "suggested" (площадку подобрал бот пользователю,
+    /alerts find: письма с mail.pracuj.pl считаются рассылкой, если подобран pracuj.pl) или ""."""
+    if ALERT_SENDERS.search(domain):
+        return "known"
+    from urllib.parse import urlparse
+    for x in json.loads(kv_get(con, "alert_suggestions", "") or "[]"):
+        host = (urlparse(x.get("url") or "").hostname or "").lower().removeprefix("www.")
+        base = ".".join(host.split(".")[-2:]) if host else ""
+        if base and (domain == base or domain.endswith("." + base)):
+            return "suggested"   # тему не проверяем: если в письме нет вакансий, Claude вернёт []
+    return ""
+
+
 def _links(msg) -> tuple[list[tuple[str, str]], str]:
     """(текст, адрес) ссылок из HTML-части письма и её текст (в рассылках он полнее текстовой части)."""
     from bs4 import BeautifulSoup
@@ -325,7 +342,8 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         return
     subject = mail.hdr(msg, "Subject")
     domain = sender.rsplit("@", 1)[-1]
-    if alerts and ALERT_SENDERS.search(domain) and ALERT_RE.search(subject):
+    src = _alert_domain(con, domain) if alerts else ""
+    if src == "suggested" or (src == "known" and ALERT_RE.search(subject)):
         _alert(con, msg, domain, subject, stats, calls)
         con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (key, msg.get("Message-ID", ""), sender, subject, "", "alert", "", "", "", "seen", now_iso(), ""))
