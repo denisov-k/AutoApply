@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import subprocess
+import threading
 import sys
 import time
 
@@ -515,7 +516,15 @@ def _handle_text(m: dict) -> None:
         send("\n".join(lines))
         return
     if text.startswith("/salary"):
+        # /salary: пороги сейчас и по рынку; /salary NL DE: страны поиска, сбор вакансий по ним и предложение
         from . import salary
+        codes = [c.upper() for c in re.findall(r"\b[A-Za-z]{2}\b", text[7:])]
+        if codes:
+            send(f"💰 Собираю вакансии с вилкой по {', '.join(codes)}, это пара минут.")
+            threading.Thread(target=salary.set_countries, args=(load_config(), codes), daemon=True).start()
+            return
+        if (kv_get(con, "await_edit") or "").startswith("k:"):
+            kv_set(con, "await_edit", "")
         txt = salary.propose(load_config(), con, force=True)
         if not kv_get(con, "salary_pending"):
             send(txt)
@@ -552,8 +561,8 @@ def _handle_text(m: dict) -> None:
     if text.startswith("/start"):
         send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
         return
-    if text and not text.startswith("/"):
-        from . import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
+    if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "").startswith("k:"):
+        from . import owner   # вопрос из формы на сайте (если бот не ждёт ключ: он не должен уйти в форму): ответ реплаем или пока сервер ждёт
         reply_to = (m.get("reply_to_message") or {}).get("message_id")
         note = owner.take_reply(con, reply_to, text)
         if note:
@@ -568,6 +577,21 @@ def _handle_text(m: dict) -> None:
     if pending:
         kv_set(con, "await_edit", "")
         kind, key = pending.split(":", 1)
+        if kind == "k":   # ключ Adzuna для зарплат по странам: сохранить в secrets/, сообщение удалить из чата
+            from . import salary
+            try:
+                _api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+            except Exception:  # noqa: BLE001
+                send("Не смог удалить сообщение с ключом, удалите его сами.")
+            err = salary.on_key(text)
+            if err:
+                kv_set(con, "await_edit", pending)
+                send(err)
+                return
+            send("🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой, это пара минут.")
+            threading.Thread(target=salary.set_countries, args=(load_config(), salary.targets(load_config(), con)),
+                             daemon=True).start()
+            return
         if kind == "f":   # правка ответа в черновике анкеты: «7: новый ответ»
             m = re.match(r"\s*№?\s*(\d+)\s*[:.)]\s*(.+)", text, re.S)
             if not m:
