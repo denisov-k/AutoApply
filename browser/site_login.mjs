@@ -3,7 +3,8 @@
 //
 //   node browser/site_login.mjs check <site>          код выхода 0: вход есть, 1: нет
 //   node browser/site_login.mjs login getmatch        вход по коду (код читает browser/fetch_code.py)
-//   node browser/site_login.mjs import <state.json>   перенести cookies, сохранённые remote_login.mjs у владельца
+//   node browser/site_login.mjs import <файл>         перенести cookies: state.json от remote_login.mjs,
+//                                                      cookies.txt или JSON из расширения Chrome
 //
 // Сайты: getmatch (вход по коду из письма; логин: ваша почта из SMTP_FROM / SMTP_USER, иначе GETMATCH_LOGIN),
 // habr (вход вручную, капча). Коды и ссылки из писем читает browser/fetch_code.py.
@@ -80,10 +81,37 @@ async function loginGetmatch(ctx) {
   return ok;
 }
 
+// Форматы: state.json от remote_login.mjs; cookies.txt (Netscape, «Get cookies.txt LOCALLY»);
+// JSON-массив (Cookie-Editor и подобные расширения).
+function parseCookies(text) {
+  const t = text.trim();
+  if (t.startsWith("{")) return JSON.parse(t).cookies || [];
+  const same = (v) => ({ no_restriction: "None", none: "None", lax: "Lax", strict: "Strict" })[String(v || "").toLowerCase()] || "Lax";
+  if (t.startsWith("[")) {
+    return JSON.parse(t).map((c) => ({
+      name: c.name, value: c.value, domain: c.domain, path: c.path || "/",
+      expires: c.expirationDate ? Math.floor(c.expirationDate) : -1,
+      httpOnly: !!c.httpOnly, secure: !!c.secure, sameSite: same(c.sameSite),
+    }));
+  }
+  const out = [];
+  for (let line of t.split(/\r?\n/)) {
+    let httpOnly = false;
+    if (line.startsWith("#HttpOnly_")) { httpOnly = true; line = line.slice(10); }
+    if (!line || line.startsWith("#")) continue;
+    const f = line.split("\t");
+    if (f.length < 7) continue;
+    const [domain, , path, secure, expires, name, ...rest] = f;
+    out.push({ name, value: rest.join("\t"), domain, path, expires: Number(expires) > 0 ? Number(expires) : -1,
+               httpOnly, secure: secure.toUpperCase() === "TRUE", sameSite: "Lax" });
+  }
+  return out;
+}
+
 async function importState(ctx, file) {
-  const st = JSON.parse(fs.readFileSync(file, "utf8"));
-  await ctx.addCookies(st.cookies || []);
-  return (st.cookies || []).length;
+  const cookies = parseCookies(fs.readFileSync(file, "utf8"));
+  await ctx.addCookies(cookies);
+  return cookies.length;
 }
 
 const [cmd, arg] = process.argv.slice(2);

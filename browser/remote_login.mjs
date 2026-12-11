@@ -5,7 +5,7 @@
 // Откроется окно Chrome с чистым профилем: войдите как обычно и закройте окно.
 // Cookies сохранятся в state.json. Дальше на сервере:
 //   scp state.json <сервер>:/opt/autoapply/app/work/state.json
-//   aa node browser/site_login.mjs import work/state.json && rm work/state.json
+//   aa node scripts/site_login.mjs import work/state.json && rm work/state.json
 import { chromium } from "playwright-core";
 
 const [url, out = "state.json"] = process.argv.slice(2);
@@ -13,7 +13,9 @@ if (!url) {
   console.error("использование: node remote_login.mjs <страница входа> [state.json]");
   process.exit(2);
 }
-const browser = await chromium.launch({ channel: "chrome", headless: false });
+const exe = process.env.AA_CHROME_EXE;   // свой Chromium, если Chrome запускать нельзя (политика RemoteDebuggingAllowed)
+const browser = await chromium.launch(exe ? { executablePath: exe, headless: false }
+                                          : { channel: process.env.AA_CHANNEL || "chrome", headless: false });
 const ctx = await browser.newContext();
 const page = await ctx.newPage();
 await page.goto(url);
