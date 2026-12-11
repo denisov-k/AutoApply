@@ -84,6 +84,9 @@ hn = false                      # Hacker News: ежемесячная ветка
 getmatch = false                # getmatch.ru: только IT, с вилками
 ats = false                     # карьерные страницы компаний из companies.txt (Greenhouse, Lever, Ashby)
 cryptojobslist = false          # CryptoJobsList (Web3), RSS
+adzuna = false                  # Adzuna: Великобритания, США, Европа и др. (официальный API, ключ бот попросит сам)
+# adzuna_countries = ["NL", "DE"]   # не задано: страны из [salary] countries
+# adzuna_queries = ["Frontend Developer"]   # не задано: [salary] queries или латинские [hh] queries
 linkedin_queries = []
 habr_queries = []
 # Разделы досок. Не заданы: разработка.
@@ -118,6 +121,9 @@ enabled = true
 auto_send = true
 # true: бот читает ответы работодателей в этом ящике (IMAP) и присылает приглашения, вопросы и тестовые с черновиком ответа
 read_replies = true
+# true: письма-рассылки вакансий (Indeed, LinkedIn, StepStone, Glassdoor, werk.nl и др.), на которые вы подписались
+# этим адресом, разбираются, вакансии из них идут в обычный поиск
+job_alerts = true
 
 [forms]
 # Отклики через формы на сайтах с сервера (python run.py forms-auto, по расписанию днём):
@@ -125,3 +131,6 @@ read_replies = true
 model = "sonnet"      # модель для заполнения форм
 per_run = 5           # форм за один запуск
 timeout = 1500        # секунд на одну форму
+# Для домашнего компьютера: браузер с окном вместо headless и установленный Chrome вместо Chromium
+# headed = true
+# browser = "chrome"

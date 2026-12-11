@@ -84,7 +84,8 @@ def _e(s) -> str:
 
 SOURCE_NAMES = {"hh": "hh.ru", "tg": "Telegram", "linkedin": "LinkedIn", "remotive": "Remotive",
                 "remoteok": "RemoteOK", "wwr": "WeWorkRemotely", "himalayas": "Himalayas", "habr": "Хабр Карьера",
-                "hn": "Hacker News", "getmatch": "getmatch", "cryptojobslist": "CryptoJobsList", "ats": "сайт компании"}
+                "hn": "Hacker News", "getmatch": "getmatch", "cryptojobslist": "CryptoJobsList", "ats": "сайт компании",
+                "adzuna": "Adzuna", "alert": "рассылка вакансий"}
 
 def forms_howto() -> str:
     """Подсказка для форм в Chrome. AA_SSH в .env: ваша команда подключения к серверу (например ssh root@1.2.3.4)."""
@@ -122,6 +123,9 @@ def vacancy_card(row) -> tuple[str, list]:
         lines.append(f"📝 Отклик: форма на сайте, в очереди для Chrome (/forms)")
         if url != (extra.get("post") or row["url"]):
             lines.append(_e(url))
+        if extra.get("platform_apply"):
+            lines.append(f"🏢 Отклик только на {_e(extra['platform_apply'])}: их правила запрещают автоматический отклик, "
+                         "откройте ссылку и отправьте сами, письмо ниже.")
         if extra.get("thin"):
             lines.append("⚠️ Сайт не отдал описание боту: оценка только по названию, письмо общее. Проверьте вакансию по ссылке.")
     elif route == "hh":

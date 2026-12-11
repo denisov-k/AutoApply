@@ -20,7 +20,7 @@ from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from urllib.parse import urlparse
 
 from . import mail
-from .core import db, kv_get, kv_set, now_iso
+from .core import Vacancy, db, kv_get, kv_set, now_iso, upsert_vacancy
 
 log = logging.getLogger("aa.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
@@ -46,6 +46,26 @@ JOB_RE = re.compile(r"interview|application|applied|candida|position|role|offer|
 ACK_RE = re.compile(r"thanks? (you )?for (applying|your (job )?application|your interest)|application (was )?received|"
                     r"received your (application|resume|cv)|got your application|we got it|"
                     r"благодарим за отклик|спасибо за отклик|ваш отклик получен|получили ваш отклик", re.I)
+
+# Рассылки вакансий с сайтов (подписка владельца на его почту): вакансии из них уходят в обычный поиск.
+ALERT_SENDERS = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|stepstone\.[a-z.]+|glassdoor\.[a-z.]+|adzuna\.[a-z.]+|"
+                           r"totaljobs\.com|reed\.co\.uk|monster\.[a-z.]+|xing\.com|werk\.nl|nationalevacaturebank\.nl|"
+                           r"jooble\.[a-z.]+|careerjet\.[a-z.]+|welcometothejungle\.com|randstad\.[a-z.]+|tempo-team\.[a-z.]+|"
+                           r"arbeitsagentur\.de|europa\.eu|jobbird\.com|indeedemail\.com)$", re.I)
+ALERT_RE = re.compile(r"\bjobs?\b|vacature|vacanc|stellen|job ?alert|jobagent|вакансi|вакансии|подборк", re.I)
+ALERT_PROMPT = """Это письмо-рассылка вакансий с сайта {site}. Выпиши из него все вакансии.
+Ниже текст письма и пронумерованные ссылки. Для каждой вакансии укажи номер ссылки, которая ведёт на неё
+(не на отписку, настройки или общий поиск). Ответь только JSON-массивом:
+[{{"title": "<должность>", "company": "<компания или ''>", "location": "<город, страна или ''>",
+   "salary": "<как в письме или ''>", "snippet": "<что ещё сказано о вакансии, до 300 символов>", "link": <номер>}}]
+Если вакансий нет: [].
+
+===== Текст =====
+{text}
+
+===== Ссылки =====
+{links}
+"""
 
 PROMPT = """Ты помогаешь кандидату с поиском работы. Пришло письмо на его почту. Разбери его.
 
@@ -219,7 +239,8 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                     if calls[0] >= MAX_CLAUDE:
                         break
                     try:
-                        _handle(con, im, folder, uid, rows, me, stats, calls)
+                        _handle(con, im, folder, uid, rows, me, stats, calls,
+                                alerts=cfg.get("mail", {}).get("job_alerts", True))
                     except Exception as e:  # noqa: BLE001
                         log.exception("inbox: письмо %s", uid)
                         errors.append(f"почта: разбор письма: {type(e).__name__}")
@@ -237,7 +258,55 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                                      "Проверьте пароль приложения: scripts/mail_setup.py", hours=24)
 
 
-def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls: list) -> None:
+def _links(msg) -> list[tuple[str, str]]:
+    """(текст, адрес) ссылок из HTML-части письма."""
+    from bs4 import BeautifulSoup
+    html_part = next((p for p in msg.walk() if p.get_content_type() == "text/html"), None)
+    if not html_part:
+        return []
+    raw = html_part.get_payload(decode=True) or b""
+    soup = BeautifulSoup(raw.decode(html_part.get_content_charset() or "utf-8", "replace"), "html.parser")
+    out, seen = [], set()
+    for a in soup.find_all("a", href=True):
+        href, text = a["href"].strip(), " ".join(a.get_text(" ").split())
+        if href.startswith("http") and 3 <= len(text) <= 200 and href not in seen:
+            seen.add(href)
+            out.append((text, href))
+    return out[:120]
+
+
+def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> None:
+    """Письмо-рассылка вакансий: Claude выписывает вакансии, они идут в обычный поиск (source alert)."""
+    import hashlib
+
+    from . import brain
+    links = _links(msg)
+    if not links:
+        return
+    calls[0] += 1
+    prompt = ALERT_PROMPT.format(site=domain, text=_clean(mail.msg_text(msg))[:6000],
+                                 links="\n".join(f"[{i}] {t}" for i, (t, _) in enumerate(links)))
+    data = brain._extract_json(brain._claude(prompt, "alert", timeout=300))
+    new = 0
+    for it in data if isinstance(data, list) else []:
+        try:
+            href = links[int(it.get("link"))][1]
+        except (TypeError, ValueError, IndexError):
+            continue
+        title, company = (it.get("title") or "").strip(), (it.get("company") or "").strip()
+        if not title:
+            continue
+        vid = "alert:" + hashlib.sha1(f"{title.lower()}|{company.lower()}".encode()).hexdigest()[:16]
+        desc = "\n".join(x for x in (it.get("salary") and f"Зарплата: {it['salary']}", it.get("snippet")) if x)
+        v = Vacancy(id=vid, source="alert", url=href, title=title, company=company, location=it.get("location") or "",
+                    description=desc, posted_at=now_iso(),
+                    extra={"apply_url": href, "alert_from": domain, "needs_details": True})
+        new += bool(upsert_vacancy(con, v))
+    con.commit()
+    stats["alert_new"] = stats.get("alert_new", 0) + new
+
+
+def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls: list, alerts: bool = True) -> None:
     from . import bot
     _, data = im.uid("fetch", uid, "(BODY.PEEK[])")   # PEEK: письмо остаётся непрочитанным
     raw = next((d[1] for d in data if isinstance(d, tuple)), None)
@@ -251,6 +320,13 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     if con.execute("SELECT 1 FROM mail_replies WHERE key=?", (key,)).fetchone():
         return
     subject = mail.hdr(msg, "Subject")
+    domain = sender.rsplit("@", 1)[-1]
+    if alerts and ALERT_SENDERS.search(domain) and ALERT_RE.search(subject):
+        _alert(con, msg, domain, subject, stats, calls)
+        con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (key, msg.get("Message-ID", ""), sender, subject, "", "alert", "", "", "", "seen", now_iso(), ""))
+        con.commit()
+        return
     body = _clean(mail.msg_text(msg))
     vac = _match(rows, msg, sender, subject, body)
     if not vac and (msg.get("List-Unsubscribe") or not JOB_RE.search(f"{subject}\n{body[:2000]}")):

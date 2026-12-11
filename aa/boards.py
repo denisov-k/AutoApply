@@ -461,6 +461,77 @@ def tg_parse_post(p, ch: str, ts: str = "") -> list[Vacancy]:
     )]
 
 
+# Площадки, где отклик идёт внутри самой площадки. Их правила запрещают автоматизировать отклик (у Indeed прямо),
+# поэтому такие вакансии бот не заполняет: готовит письмо и ответы, отправляет владелец (aa/webforms.py).
+PLATFORM_RE = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|adzuna\.[a-z.]+|stepstone\.[a-z.]+|glassdoor\.[a-z.]+|"
+                         r"totaljobs\.com|monster\.[a-z.]+|reed\.co\.uk|xing\.com)$", re.I)
+
+
+def platform_of(url: str | None) -> str | None:
+    host = (urlparse(url or "").hostname or "").lower()
+    return host if host and PLATFORM_RE.search(host) else None
+
+
+def adzuna(cfg: dict, days: int) -> Iterator[Vacancy]:
+    """Adzuna: вакансии по странам из официального API. Ссылка ведёт через Adzuna к исходной вакансии
+    (обычно сайт работодателя или агентства). Ключ бот просит сам (aa/salary.py)."""
+    from .salary import ADZUNA, _adzuna_key, _queries, remind_key, targets
+    b = cfg.get("boards", {})
+    countries = [c.upper() for c in (b.get("adzuna_countries") or targets(cfg))]
+    countries = [c for c in countries if c in ADZUNA]
+    key = _adzuna_key()
+    if not key:
+        if countries:
+            remind_key(countries)
+        return
+    queries = b.get("adzuna_queries") or _queries(cfg, True)
+    with httpx.Client(timeout=30) as c:
+        for cc in countries:
+            for q in queries:
+                for page in (1, 2):
+                    r = c.get(f"https://api.adzuna.com/v1/api/jobs/{cc.lower()}/search/{page}",
+                              params={"app_id": key[0], "app_key": key[1], "what": q, "results_per_page": 50,
+                                      "max_days_old": days, "sort_by": "date"})
+                    if r.status_code in (401, 403):
+                        raise RuntimeError("Adzuna не принял ключ")
+                    r.raise_for_status()
+                    res = r.json().get("results") or []
+                    for j in res:
+                        real = str(j.get("salary_is_predicted")) != "1" and (j.get("salary_min") or j.get("salary_max"))
+                        yield Vacancy(
+                            id=f"adzuna:{cc}:{j.get('id')}", source="adzuna", url=j.get("redirect_url") or "",
+                            title=strip_html(j.get("title") or ""), company=(j.get("company") or {}).get("display_name", ""),
+                            location=", ".join(x for x in ((j.get("location") or {}).get("display_name", ""), cc) if x),
+                            salary_from=j.get("salary_min") if real else None, salary_to=j.get("salary_max") if real else None,
+                            currency=ADZUNA[cc] if real else None, salary_period="year",
+                            description=strip_html(j.get("description") or "")[:6000], posted_at=j.get("created", ""),
+                            extra={"apply_url": j.get("redirect_url"), "country": cc, "needs_details": True},
+                        )
+                    if len(res) < 50:
+                        break
+                    time.sleep(0.5)
+
+
+def click_details(v: Vacancy) -> Vacancy:
+    """Вакансия по ссылке-переходу (Adzuna, письмо-рассылка): куда ведёт ссылка и полный текст, если страница
+    его отдаёт. Отклик внутри площадки (Indeed и т.п.) помечается: его отправляет владелец."""
+    v.extra.pop("needs_details", None)
+    try:
+        text, final = page_text(v.extra.get("apply_url") or v.url)
+    except Exception:  # noqa: BLE001
+        text, final = "", ""
+    if final:
+        v.extra["apply_url"] = final
+    plat = platform_of(final or v.extra.get("apply_url") or v.url)
+    if plat:
+        v.extra["platform_apply"] = plat
+    if len(text) >= 200:
+        v.description = f"{v.description}\n\n{text}"[:6000]
+    elif len(v.description) < 300:
+        v.extra["thin"] = True
+    return v
+
+
 def page_text(url: str, limit: int = 6000) -> tuple[str, str]:
     """Текст страницы вакансии по ссылке (после редиректов) и её конечный адрес."""
     with _client() as c:

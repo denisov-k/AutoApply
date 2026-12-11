@@ -48,7 +48,7 @@ def _pid_alive(pid: str) -> bool:
         return True
     except OSError:
         return False
-ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "hn", "getmatch", "cryptojobslist", "ats", "tg"]
+ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "hn", "getmatch", "cryptojobslist", "ats", "adzuna", "tg"]
 
 
 def row_to_vac(r) -> Vacancy:
@@ -75,6 +75,7 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
         "hn": lambda: boards.hn_hiring(days) if b.get("hn") else iter(()),
         "getmatch": lambda: boards.getmatch(max(days, 7)) if b.get("getmatch") else iter(()),
         "cryptojobslist": lambda: boards.cryptojobslist(days) if b.get("cryptojobslist") else iter(()),
+        "adzuna": lambda: boards.adzuna(cfg, max(days, 3)) if b.get("adzuna") else iter(()),
         "ats": lambda: boards.ats(cfg, max(days, 14), cfg["filters"]["title_include"]) if b.get("ats") else iter(()),
         "tg": lambda: boards.telegram(boards.tg_channels(cfg), cfg["telegram"].get("lookback_days", days), cfg["telegram"]["max_posts_per_channel"]),
     }
@@ -84,9 +85,12 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
             errors.append("hh: нет авторизации — выполните вход (см. README)")
         else:
             gens["hh"] = lambda: (hh.to_vacancy(it) for it in hh.search(hh_tool, cfg))
+    from aa.salary import _adzuna_key
     for src in sources:
-        if src not in gens:
-            continue
+        enabled = {"hh": True, "tg": bool(boards.tg_channels(cfg)), "wwr": b.get("weworkremotely"),
+                   "adzuna": b.get("adzuna")}.get(src, b.get(src))
+        if src not in gens or not enabled:
+            continue   # выключенные источники не попадают в отчёт (раньше там были нули, будто источник сломался)
         fetched = new = 0
         try:
             for v in gens[src]():
@@ -99,8 +103,7 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
             log.exception("collect %s", src)
         stats.setdefault("fetched", {})[src] = fetched
         stats.setdefault("new", {})[src] = new
-        enabled = {"hh": True, "tg": bool(boards.tg_channels(cfg)), "wwr": b.get("weworkremotely")}.get(src, b.get(src))
-        if fetched == 0 and enabled:
+        if fetched == 0 and (src != "adzuna" or _adzuna_key()):   # без ключа Adzuna бот сам просит ключ
             errors.append(f"{src}: 0 вакансий — возможно, источник сломался")
 
 
@@ -136,6 +139,8 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
                 v = boards.cryptojobslist_details(v)
             elif v.source == "tg" and v.extra.get("needs_details"):
                 v = boards.tg_details(v)
+            elif v.source in ("adzuna", "alert") and v.extra.get("needs_details"):
+                v = boards.click_details(v)
         except Exception as e:  # noqa: BLE001
             log.warning("enrich %s: %s", v.id, e)
         ok, reason = filters.prefilter(v, cfg)  # вилка могла появиться в деталях
@@ -727,6 +732,8 @@ def forms_list() -> list[dict]:
                       "company": r["company"], "title": r["title"], "url": r["url"],
                       "apply_url": extra.get("apply_url") or r["url"], "lang": r["lang"], "letter": r["letter"] or "",
                       "thin": bool(extra.get("thin")),
+                      # отклик внутри площадки (Indeed, LinkedIn...): не заполнять, владелец отправляет сам
+                      "platform_apply": extra.get("platform_apply") or "",
                       # server: форму ещё пробует отправить сервер (forms-auto); Chrome берёт только server=false
                       "server": extra.get("form_route") != "chrome" and extra.get("form_tries", 0) < 3})
     if FORMS_QUEUE.exists():

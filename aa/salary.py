@@ -275,11 +275,20 @@ def snapshot(cfg: dict, country: str, con=None) -> str:
     return ""
 
 
+def remind_key(countries: list[str]) -> None:
+    """Попросить ключ Adzuna, не чаще раза в неделю."""
+    con = db()
+    if time.time() - float(kv_get(con, "salary_key_asked", "0") or 0) < 7 * 86400:
+        return
+    kv_set(con, "salary_key_asked", str(time.time()))
+    ask_key(countries)
+
+
 def ask_key(countries: list[str]) -> None:
     from . import bot
     con = db()
     kv_set(con, "await_edit", "k:" + ",".join(countries))
-    bot.send(f"🔑 Зарплаты по {', '.join(countries)} берутся из Adzuna, нужен бесплатный ключ.\n"
+    bot.send(f"🔑 Вакансии и зарплаты по {', '.join(countries)} берутся из Adzuna, нужен бесплатный ключ.\n"
              "1. Зарегистрируйтесь на developer.adzuna.com (почта и пароль, без карты).\n"
              "2. В Dashboard → API Access Details скопируйте Application ID и Application Key.\n"
              "3. Пришлите их сюда одним сообщением через пробел: «app_id app_key».\n"
@@ -346,9 +355,8 @@ def tick(cfg: dict) -> None:
                     need_key.append(c)
             except Exception as e:  # noqa: BLE001
                 log.warning("salary snapshot %s: %s", c, e)
-    if need_key and time.time() - float(kv_get(con, "salary_key_asked", "0") or 0) > 7 * 86400:
-        kv_set(con, "salary_key_asked", str(time.time()))   # про ключ напоминать не чаще раза в неделю
-        ask_key(need_key)
+    if need_key:
+        remind_key(need_key)
     m = market(cfg, con)
     if not m:
         return   # данных пока мало: проверим завтра

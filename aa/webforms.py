@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import bot, mail
+from . import boards, bot, mail
 from .core import EMAIL_RE, ROOT, db, load_config, now_iso, set_status
 
 log = logging.getLogger("aa.webforms")
@@ -123,11 +123,37 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
         + f"\n===== answers.md (ответы владельца) =====\n{answers}\n\n{brain._profile()}\n")
 
 
+def _mcp_config() -> str:
+    """Настройки браузера для Claude. Пути /app/ (Docker) заменяются на папку проекта. [forms] headed = true:
+    браузер с окном (для домашнего компьютера), [forms] browser = "chrome": установленный Chrome вместо Chromium."""
+    cfg = json.loads((ROOT / "browser" / "forms_mcp.json").read_text(encoding="utf-8"))
+    srv = cfg["mcpServers"]["browser"]
+    root = str(ROOT).replace("\\", "/").rstrip("/") + "/"
+    args = [a.replace("/app/", root) if a.startswith("/app/") else a for a in srv["args"]]
+    f = _cfg()
+    if f.get("headed"):
+        out, skip = [], False
+        for a in args:
+            if skip:
+                skip = False
+            elif a == "--executable-path":   # headless-shell не умеет окно
+                skip = True
+            elif a != "--headless":
+                out.append(a)
+        args = out
+    if f.get("browser") and "--browser" in args:
+        args[args.index("--browser") + 1] = f["browser"]
+    srv["args"] = args
+    path = ROOT / "work" / "forms_mcp.json"
+    path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    return str(path)
+
+
 def _claude(prompt: str, tag: str, timeout: int) -> dict:
     from . import brain
     exe = os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude") or "claude"
     (ROOT / "work" / f"last_prompt_form_{tag}.txt").write_text(prompt, encoding="utf-8")
-    cmd = [exe, "-p", "--output-format", "json", "--mcp-config", str(ROOT / "browser" / "forms_mcp.json"),
+    cmd = [exe, "-p", "--output-format", "json", "--mcp-config", _mcp_config(),
            "--strict-mcp-config", "--allowedTools", "mcp__browser__*,Bash(python scripts/ask_owner.py:*)"]
     if _cfg().get("model"):
         cmd += ["--model", _cfg()["model"]]
@@ -205,6 +231,14 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
         for r in _items(only)[:limit]:
             ex = _extra(r)
             url = ex.get("apply_url") or r["url"]
+            plat = ex.get("platform_apply") or boards.platform_of(url)
+            if plat:   # отклик внутри площадки: правила запрещают автоматизацию, отправляет владелец
+                ex.update(platform_apply=plat, form_route="chrome",
+                          form_last={"status": "platform", "reason": plat, "at": now_iso()})
+                _save_extra(con, r["id"], ex)
+                results.append({"id": f"v{r['rowid']}", "status": "platform", "reason": plat,
+                                "company": r["company"], "title": r["title"]})
+                continue
             site = LOGIN_SITES.get(_host(url)) or LOGIN_SITES.get(_host(r["url"]))
             if site and not _ensure_login(site, logins, dry):
                 results.append({"id": f"v{r['rowid']}", "status": "login", "reason": f"нет входа в {site}",
@@ -255,7 +289,7 @@ def _apply(con, r, res: dict) -> None:
         _save_extra(con, r["id"], ex)
 
 
-LABEL = {"submitted": "📨 отправлено", "already": "✔️ отклик уже был", "closed": "🚫 закрыта", "unsuitable": "⏭ не подошла",
+LABEL = {"platform": "🏢 отклик на площадке, отправьте сами", "submitted": "📨 отправлено", "already": "✔️ отклик уже был", "closed": "🚫 закрыта", "unsuitable": "⏭ не подошла",
          "captcha": "🧩 капча, в Chrome", "blocked": "🛡 защита от ботов, в Chrome", "login": "🔑 нужен вход, в Chrome",
          "no_form": "✉️ без формы, вручную", "email": "📧 по почте", "need_owner": "❓ жду ваш ответ", "error": "⚠️ ошибка"}
 
