@@ -48,7 +48,7 @@ title_include = "lead|senior|старш|ведущ|руковод|head|\\bcto\\b
 title_exclude = "junior|джун|стаж|intern|trainee|1с|1c|qa|тестиров|аналитик|analyst|дизайн|design|sales|продаж|маркет|marketing|recruit|рекрут|support|поддержк"
 # Компании, куда НЕ откликаться (например, текущий работодатель). Регулярка.
 exclude_employers = "my-current-employer|another-company"
-# Дополнительный фильтр ролей для сайтов компаний ([boards] ats). Если не задан, берутся только
+# Дополнительный фильтр ролей для сайтов компаний ([boards] ats) и Arbeitnow. Если не задан, берутся только
 # инженерные и руководящие роли в разработке (ATS_ENG / ATS_EXCLUDE в aa/boards.py).
 # Для другой профессии задайте свои регулярки; "" = не фильтровать.
 # ats_role_include = ""
