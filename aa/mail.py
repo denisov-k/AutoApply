@@ -122,7 +122,8 @@ def recipient(row) -> str | None:
 
 def build(row, to: str) -> EmailMessage:
     from .tg_dm import resume_for
-    en = (row["lang"] or "").lower().startswith("en")
+    from .tg_dm import lang_code
+    en = lang_code(row["lang"]) != "ru"   # тема и имя отправителя: русские только для русских писем
     brain = json.loads(row["brain"] or "{}")
     title = (brain.get("title") or row["title"] or "").strip()[:120]
     sender = os.environ.get("SMTP_FROM") or os.environ["SMTP_USER"]

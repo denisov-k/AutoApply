@@ -13,26 +13,52 @@ import random
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from .core import ROOT, SECRETS, db, kv_get, kv_set, now_iso, set_status
 
 log = logging.getLogger("aa.tg_dm")
 MSK = timezone(timedelta(hours=3))
 SESSION = SECRETS / "tg_user"
-RESUME_PDF = ROOT / "profile" / "resume.pdf"   # PDF-резюме для первых сообщений рекрутерам (русское)
-RESUME_PDF_EN = ROOT / "profile" / "resume_en.pdf"   # для писем на английском
+RESUME_PDF = ROOT / "profile" / "resume.pdf"   # PDF-резюме на русском
+RESUME_PDF_EN = ROOT / "profile" / "resume_en.pdf"   # на английском; другие языки: profile/resume_<код>.pdf (resume_nl.pdf)
+
+
+def lang_code(lang: str | None) -> str:
+    """Код языка письма: ru, en, nl, de... Пусто = ru (как было до мультиязычности)."""
+    return ((lang or "ru").strip().lower()[:2]) or "ru"
+
+
+def resume_files() -> dict[str, Path]:
+    """Все резюме по языкам: {'ru': resume.pdf, 'en': resume_en.pdf, 'nl': resume_nl.pdf, ...}."""
+    out = {}
+    if RESUME_PDF.exists():
+        out["ru"] = RESUME_PDF
+    for p in sorted((ROOT / "profile").glob("resume_*.pdf")):
+        out[p.stem.split("_", 1)[1].lower()[:2]] = p
+    return out
 
 
 def resume_for(lang: str):
-    """Файл резюме под язык письма и имя, под которым его отправить. (None, None), если файла нет."""
-    en = (lang or "").lower().startswith("en")
-    path = RESUME_PDF_EN if en and RESUME_PDF_EN.exists() else RESUME_PDF
-    if not path.exists():
+    """Файл резюме под язык письма и имя, под которым его отправить. (None, None), если файла нет.
+    Нет резюме на этом языке: английское, иначе русское."""
+    code, files = lang_code(lang), resume_files()
+    if code in files:
+        pick = code
+    elif code != "ru" and "en" in files:
+        pick = "en"
+    else:
+        pick = "ru" if "ru" in files else next(iter(files), None)
+    if not pick:
         return None, None
-    # имя файла, которое видит рекрутёр: RESUME_NAME_EN / RESUME_NAME_RU в .env, иначе по SMTP_NAME_EN / SMTP_NAME_RU
-    if path == RESUME_PDF_EN:
-        return path, os.environ.get("RESUME_NAME_EN") or f"{os.environ.get('SMTP_NAME_EN') or 'Resume'} CV.pdf"
-    return path, os.environ.get("RESUME_NAME_RU") or f"{os.environ.get('SMTP_NAME_RU') or 'Резюме'}.pdf"
+    # имя файла, которое видит работодатель: RESUME_NAME_<КОД> в .env (RESUME_NAME_RU, RESUME_NAME_NL),
+    # иначе по SMTP_NAME_RU для русского и SMTP_NAME_EN для остальных
+    named = os.environ.get(f"RESUME_NAME_{pick.upper()}")
+    if named:
+        return files[pick], named
+    if pick == "ru":
+        return files[pick], f"{os.environ.get('SMTP_NAME_RU') or 'Резюме'}.pdf"
+    return files[pick], f"{os.environ.get('SMTP_NAME_EN') or 'Resume'} CV.pdf"
 # @username не внутри email (перед @ нет буквы/точки), либо ссылка t.me/username
 USER_RE = re.compile(r"(?:(?<![\w.])@|t\.me/)([A-Za-z][A-Za-z0-9_]{4,31})\b")
 CHANNEL_LIKE = re.compile(r"(jobs?|vacanc\w*|vakans\w*|_it|it_|feed|career|channel|chat|news|hr_?bot|rabota|work|remote\w*|proglib\w*|relocat\w*)$", re.I)
@@ -130,12 +156,13 @@ FOLLOWUP = {
 def followup_text(row, days_since: float) -> str:
     """Текст дополнения. Причину «почему подхожу» пишет Claude одной фразой и только из facts.md."""
     from . import brain
-    en = (row["lang"] or "").lower().startswith("en")
+    en = lang_code(row["lang"]) != "ru"   # шаблоны дополнения: русский и английский (для остальных языков тоже)
+    lang_name = "английском" if en else "русском"
     title = (json.loads(row["brain"] or "{}").get("title") or row["title"] or "").strip()
     prompt = (
         f"{brain._profile()}\n\n===== Вакансия =====\n{title}\n{(row['description'] or '')[:4000]}\n\n"
         "Кандидат уже написал этому рекрутёру по другой вакансии и теперь коротко добавляет, что ему подходит и эта. "
-        f"Напиши ОДНУ фразу на {'английском' if en else 'русском'} языке, почему он подходит на эту вакансию. "
+        f"Напиши ОДНУ фразу на {lang_name} языке, почему он подходит на эту вакансию. "
         "Она продолжает предложение после двоеточия, поэтому начинается со строчной буквы (кроме английского I) "
         "и заканчивается точкой. До 25 слов. Только факты из facts.md, ничего из раздела «Не разглашать», "
         "без тире, стрелок и кавычек-ёлочек, без общих слов про мотивацию. Ответь только этой фразой.")

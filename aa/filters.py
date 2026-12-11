@@ -2,10 +2,18 @@
 from __future__ import annotations
 
 import re
+import time
 
 from .core import Vacancy
 
-STRONG = re.compile(r"head|\bcto\b|\bvp\b|director|руковод|директор|lead|лид|principal|staff|engineering manager", re.I)
+_FLOOR: list = [0.0, 0]   # (когда прочитан, общий минимум): prefilter зовут на каждую вакансию
+
+
+def _min_rub(cfg: dict) -> int:
+    if time.time() - _FLOOR[0] > 60:
+        from .salary import floors
+        _FLOOR[:] = [time.time(), floors(cfg)[0]]
+    return _FLOOR[1]
 
 
 def monthly_rub(v: Vacancy, cfg: dict) -> float | None:
@@ -37,7 +45,7 @@ def prefilter(v: Vacancy, cfg: dict) -> tuple[bool, str]:
         return False, "уже откликались"
     rub = monthly_rub(v, cfg)
     if rub is not None:
-        floor = cfg["salary"]["min_rub_strong_role"] if STRONG.search(title) else cfg["salary"]["min_rub"]
+        floor = _min_rub(cfg)   # порог для руководящих ролей применяет Claude при оценке (aa/salary.py)
         if rub < floor:
             return False, f"вилка ниже порога (~{int(rub):,} ₽/мес)".replace(",", " ")
     return True, ""

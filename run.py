@@ -624,6 +624,11 @@ def cmd_run(args) -> None:
                 tg_dm.send_pending(cfg, stats, errors)
                 mail.send_pending(cfg, stats, errors)
             track(stats, errors, hh_tool)
+            try:
+                from aa import salary
+                salary.tick(cfg)   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"пороги зарплаты: {e}")
     except Exception as e:  # noqa: BLE001
         errors.append(f"сбой запуска: {e}")
         crash_tb = traceback.format_exc()
@@ -748,7 +753,7 @@ def forms_mark(item_id: str, done: bool) -> str:
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "salary"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
@@ -768,6 +773,10 @@ def main() -> None:
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))
+    elif args.cmd == "salary":
+        # пороги зарплаты: текущие и по рынку; предложение уходит в бот
+        from aa import salary
+        print(salary.propose(load_config(), force=True))
     elif args.cmd == "forms-auto":
         # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]
         from aa import webforms

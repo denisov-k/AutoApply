@@ -426,6 +426,9 @@ def _handle_callback(cb: dict) -> None:
                 note = "🧪 у вакансии тест — откликнитесь по ссылке вручную"
             else:
                 note = f"❌ {res}"
+    elif kind == "s":   # пороги зарплаты (aa/salary.py)
+        from . import salary
+        note = salary.on_button(con, action)
     elif kind == "e":   # ответ работодателю на почту (aa/inbox.py)
         from . import inbox
         con.execute(inbox.SCHEMA)
@@ -511,6 +514,12 @@ def _handle_text(m: dict) -> None:
         lines.append("\n" + forms_howto())
         send("\n".join(lines))
         return
+    if text.startswith("/salary"):
+        from . import salary
+        txt = salary.propose(load_config(), con, force=True)
+        if not kv_get(con, "salary_pending"):
+            send(txt)
+        return
     if text.startswith("/manual"):
         rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC LIMIT 30").fetchall()
         if not rows:
@@ -568,6 +577,10 @@ def _handle_text(m: dict) -> None:
             kv_set(con, "await_edit", pending)   # режим остаётся: можно прислать следующую правку
             send(forms.set_answer(con, key, int(m.group(1)), m.group(2))
                  + ". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету».")
+            return
+        if kind == "s":
+            from . import salary
+            send(salary.on_text(con, text))
             return
         if kind == "v":
             con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, key))

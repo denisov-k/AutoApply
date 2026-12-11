@@ -50,10 +50,10 @@ def _save_extra(con, vid: str, extra: dict) -> None:
 
 def _uploads() -> dict[str, str]:
     """Резюме под именами, которые увидит работодатель (имя файла = имя при загрузке)."""
-    from .tg_dm import resume_for
+    from .tg_dm import resume_files, resume_for
     UPLOAD.mkdir(parents=True, exist_ok=True)
     out = {}
-    for lang in ("en", "ru"):
+    for lang in sorted(resume_files()):
         path, name = resume_for(lang)
         if path:
             dst = UPLOAD / name
@@ -119,7 +119,7 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
         + f"\n===== Вакансия =====\n{json.dumps(item, ensure_ascii=False, indent=1)}\n"
         + f"\n===== Описание вакансии (из базы, может быть неполным) =====\n{(r['description'] or '')[:3000]}\n"
         + f"\n===== Контакты =====\n{_contacts()}\n"
-        + f"\n===== Файлы =====\nрезюме на английском: {files.get('en', 'нет')}\nрезюме на русском: {files.get('ru', 'нет')}\n"
+        + "\n===== Файлы =====\n" + "".join(f"резюме, язык {k}: {v}\n" for k, v in files.items())
         + f"\n===== answers.md (ответы владельца) =====\n{answers}\n\n{brain._profile()}\n")
 
 
