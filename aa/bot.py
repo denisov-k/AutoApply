@@ -85,7 +85,7 @@ def _e(s) -> str:
 SOURCE_NAMES = {"hh": "hh.ru", "tg": "Telegram", "linkedin": "LinkedIn", "remotive": "Remotive",
                 "remoteok": "RemoteOK", "wwr": "WeWorkRemotely", "himalayas": "Himalayas", "habr": "Хабр Карьера",
                 "hn": "Hacker News", "getmatch": "getmatch", "cryptojobslist": "CryptoJobsList", "ats": "сайт компании",
-                "adzuna": "Adzuna", "alert": "рассылка вакансий"}
+                "adzuna": "Adzuna", "arbeitnow": "Arbeitnow", "alert": "рассылка вакансий"}
 
 def forms_howto() -> str:
     """Подсказка для форм в Chrome. AA_SSH в .env: ваша команда подключения к серверу (например ssh root@1.2.3.4)."""

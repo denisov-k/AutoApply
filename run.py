@@ -48,7 +48,7 @@ def _pid_alive(pid: str) -> bool:
         return True
     except OSError:
         return False
-ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "hn", "getmatch", "cryptojobslist", "ats", "adzuna", "tg"]
+ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "hn", "getmatch", "cryptojobslist", "ats", "adzuna", "arbeitnow", "tg"]
 
 
 def row_to_vac(r) -> Vacancy:
@@ -76,6 +76,7 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
         "getmatch": lambda: boards.getmatch(max(days, 7)) if b.get("getmatch") else iter(()),
         "cryptojobslist": lambda: boards.cryptojobslist(days) if b.get("cryptojobslist") else iter(()),
         "adzuna": lambda: boards.adzuna(cfg, max(days, 3)) if b.get("adzuna") else iter(()),
+        "arbeitnow": lambda: boards.arbeitnow(days, bool(b.get("arbeitnow_visa"))) if b.get("arbeitnow") else iter(()),
         "ats": lambda: boards.ats(cfg, max(days, 14), cfg["filters"]["title_include"]) if b.get("ats") else iter(()),
         "tg": lambda: boards.telegram(boards.tg_channels(cfg), cfg["telegram"].get("lookback_days", days), cfg["telegram"]["max_posts_per_channel"]),
     }

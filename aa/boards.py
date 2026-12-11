@@ -512,6 +512,36 @@ def adzuna(cfg: dict, days: int) -> Iterator[Vacancy]:
                     time.sleep(0.5)
 
 
+def arbeitnow(days: int, visa: bool = False) -> Iterator[Vacancy]:
+    """Arbeitnow: Германия и ЕС, любые профессии, бесплатный публичный API без ключа (около 300 вакансий в сутки).
+    Условия: не злоупотреблять, ссылка на сайт желательна; для коммерческого использования автор просит
+    договориться об оплате (README, «Условия источников»). Роль фильтруется по названию, как у остальных."""
+    since = time.time() - days * 86400
+    with httpx.Client(timeout=30, headers={"User-Agent": "AutoApply (+https://github.com/denisov-k/AutoApply)"}) as c:
+        for page in range(1, 8):   # 300 на странице, лента обновляется раз в час
+            params = {"page": page}
+            if visa:
+                params["visa_sponsorship"] = "true"
+            r = c.get("https://www.arbeitnow.com/api/job-board-api", params=params)
+            r.raise_for_status()
+            data = r.json().get("data") or []
+            for j in data:
+                ts = float(j.get("created_at") or 0)
+                if ts and ts < since:
+                    continue
+                yield Vacancy(
+                    id=f"arbeitnow:{j.get('slug')}", source="arbeitnow", url=j.get("url") or "",
+                    title=j.get("title") or "", company=j.get("company_name") or "", location=j.get("location") or "",
+                    remote=bool(j.get("remote")),
+                    description=(strip_html(j.get("description") or "") + "\n" + ", ".join(j.get("job_types") or []))[:6000],
+                    posted_at=datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else "",
+                    extra={"apply_url": j.get("url"), "tags": j.get("tags") or []},
+                )
+            if not data or min(float(j.get("created_at") or 0) for j in data) < since:
+                break
+            time.sleep(1)
+
+
 def click_details(v: Vacancy) -> Vacancy:
     """Вакансия по ссылке-переходу (Adzuna, письмо-рассылка): куда ведёт ссылка и полный текст, если страница
     его отдаёт. Отклик внутри площадки (Indeed и т.п.) помечается: его отправляет владелец."""
