@@ -142,8 +142,10 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
         if not ok:
             set_status(con, v.id, "filtered", reason)
             continue
-        con.execute("UPDATE vacancies SET description=?, salary_from=?, salary_to=?, currency=?, extra=?, status='ready' WHERE id=?",
-                    (v.description, v.salary_from, v.salary_to, v.currency, json.dumps(v.extra, ensure_ascii=False), v.id))
+        con.execute("UPDATE vacancies SET description=?, salary_from=?, salary_to=?, currency=?, salary_period=?, extra=?, "
+                    "status='ready' WHERE id=?",
+                    (v.description, v.salary_from, v.salary_to, v.currency, v.salary_period,
+                     json.dumps(v.extra, ensure_ascii=False), v.id))
         con.commit()
         passed += 1
     stats["prefilter_passed"] = passed

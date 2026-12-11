@@ -2,33 +2,13 @@
 from __future__ import annotations
 
 import re
-import time
 
+from . import salary
 from .core import Vacancy
-
-_FLOOR: list = [0.0, 0]   # (когда прочитан, общий минимум): prefilter зовут на каждую вакансию
-
-
-def _min_rub(cfg: dict) -> int:
-    if time.time() - _FLOOR[0] > 60:
-        from .salary import floors
-        _FLOOR[:] = [time.time(), floors(cfg)[0]]
-    return _FLOOR[1]
 
 
 def monthly_rub(v: Vacancy, cfg: dict) -> float | None:
-    top = v.salary_to or v.salary_from
-    if not top or not v.currency:
-        return None
-    rate = cfg["salary"]["rates_to_rub"].get(v.currency.upper())
-    if rate is None:
-        return None
-    amount = float(top)
-    if v.salary_period == "year":
-        amount /= 12
-    elif v.salary_period == "hour":
-        amount *= 160
-    return amount * rate
+    return salary.monthly_rub(v.salary_to or v.salary_from, v.currency, v.salary_period, cfg["salary"]["rates_to_rub"])
 
 
 def prefilter(v: Vacancy, cfg: dict) -> tuple[bool, str]:
@@ -45,7 +25,9 @@ def prefilter(v: Vacancy, cfg: dict) -> tuple[bool, str]:
         return False, "уже откликались"
     rub = monthly_rub(v, cfg)
     if rub is not None:
-        floor = _min_rub(cfg)   # порог для руководящих ролей применяет Claude при оценке (aa/salary.py)
+        # общий минимум рынка вакансии (по местной валюте; иначе из config.toml). Порог для руководящих ролей
+        # и рынок вакансий в долларах и евро применяет Claude при оценке (aa/salary.py)
+        floor = salary.floors(cfg, salary.market_of(None, v.currency))[0]
         if rub < floor:
             return False, f"вилка ниже порога (~{int(rub):,} ₽/мес)".replace(",", " ")
     return True, ""

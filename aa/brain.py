@@ -166,6 +166,7 @@ SCORE_PROMPT = """Ты карьерный агент кандидата, его 
  "company": "<если удалось понять>", "title": "<нормализованное название>",
  "remote_ok": true, "salary_ok": "yes|no|unknown", "salary_text": "<как в вакансии или ''>",
  "must_have": ["..."], "covered": ["..."], "uncovered": ["..."], "red_flags": ["..."],
+ "market": "<код страны ISO, по меркам которой платит работодатель: RU, KZ, US, NL...; для удалёнки страна компании; '' если не понять>",
  "score": 0-100, "resume_variant": "A|B|C", "lang": "ru|en|nl|...", "reason": "<1–2 предложения по-русски>",
  "letter": "<текст письма>", "contact": "<для tg: кому писать, из текста поста>"}
 
@@ -191,13 +192,15 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
                    if (ROOT / "profile" / "resume.pdf").exists()
                    else "Про резюме, вложения и файлы в письме ничего не писать.")
     from .core import load_config
-    from .salary import floors
+    from .salary import all_floors, floors
     cfg = load_config()
     base, strong = floors(cfg)
     rates = ", ".join(f"{k} = {v} ₽" for k, v in cfg.get("salary", {}).get("rates_to_rub", {}).items() if k not in ("RUR", "RUB"))
-    salary_rule = (f"Пороги зарплаты (верх вилки, ₽ в месяц; курсы: {rates}): общий минимум {base}, для руководящих ролей "
-                   f"(role_family head или lead) {strong}. Если верх вилки явно ниже порога для этой роли "
-                   f"(или ниже порога из criteria.md, если он выше), score не выше 40.")
+    by_market = "".join(f"; {mk}: {f.get('base')} и {f.get('strong') or f.get('base')}" for mk, f in all_floors(cfg).items())
+    salary_rule = (f"Пороги зарплаты, верх вилки в ₽ в месяц (курсы: {rates}), общий минимум и для руководящих ролей "
+                   f"(role_family head или lead), по рынку вакансии (поле market): по умолчанию {base} и {strong}{by_market}. "
+                   f"Если верх вилки явно ниже порога для этой роли и рынка (или ниже порога из criteria.md, если он выше), "
+                   f"score не выше 40.")
     prompt = (SCORE_PROMPT + HUMAN_RULE).replace("{resume_rule}", resume_rule).replace("{salary_rule}", salary_rule).replace("{profile}", _profile()).replace(
         "{vacancies}", json.dumps(items, ensure_ascii=False, indent=1))
     data = _extract_json(_claude(prompt, tag))
