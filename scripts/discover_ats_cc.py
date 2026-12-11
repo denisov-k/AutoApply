@@ -42,7 +42,13 @@ SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,60}$")
 
 
 def latest_index(c: httpx.Client) -> str:
-    return c.get(f"{INDEX}/collinfo.json").json()[0]["id"]
+    for attempt in range(5):
+        try:
+            return c.get(f"{INDEX}/collinfo.json", timeout=60).json()[0]["id"]
+        except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
+            log.info("список индексов: %s, повтор", type(e).__name__)
+            time.sleep(20 * (attempt + 1))
+    raise RuntimeError("index.commoncrawl.org не отвечает")
 
 
 def get_page(c: httpx.Client, idx: str, params: dict, page: int) -> str | None:
@@ -100,7 +106,7 @@ def main() -> None:
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     OUT.mkdir(parents=True, exist_ok=True)
-    with httpx.Client(headers={"User-Agent": UA}, follow_redirects=True) as c:
+    with httpx.Client(headers={"User-Agent": UA}, follow_redirects=True, timeout=60) as c:
         idx = latest_index(c)
         for ats in [args.ats] if args.ats else list(QUERIES):
             f = OUT / f"{ats}.json"
