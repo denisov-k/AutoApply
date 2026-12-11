@@ -163,7 +163,6 @@ def reply(row) -> None:
     msg = EmailMessage()
     msg["From"] = formataddr((os.environ.get("SMTP_NAME_RU" if ru else "SMTP_NAME_EN") or "", sender))
     msg["To"] = row["from_addr"]
-    msg["Bcc"] = sender
     subj = row["subject"] or ""
     msg["Subject"] = subj if re.match(r"(?i)re:", subj) else f"Re: {subj}"
     if row["msgid"]:
@@ -175,6 +174,7 @@ def reply(row) -> None:
     smtp = mail._connect()
     try:
         smtp.send_message(msg)
+        mail.save_sent(msg)
     finally:
         smtp.quit()
 

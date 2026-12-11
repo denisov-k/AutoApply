@@ -90,6 +90,20 @@ def msg_text(msg) -> str:
     return _html.unescape(re.sub(r"<[^>]+>", " ", h)) + " " + links
 
 
+def save_sent(msg) -> None:
+    """Копия отправленного письма в «Отправленные» по IMAP: SMTP сам её туда не кладёт.
+    Раньше копия шла скрытой копией себе и падала во «Входящие»."""
+    try:
+        with imap() as im:
+            box = next((f'"{m.group(1)}"' for line in (im.list()[1] or [])
+                        if r"\Sent" in (line := line.decode(errors="replace"))
+                        and (m := re.search(r'"([^"]+)"\s*$', line))), None)
+            if box:
+                im.append(box, r"(\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
+    except Exception as e:  # noqa: BLE001
+        log.warning("копия в «Отправленные» не сохранилась: %s", e)
+
+
 def check_login() -> None:
     """Проверка адреса и пароля без отправки письма. Бросает исключение, если вход не удался."""
     _connect().quit()
@@ -112,7 +126,6 @@ def build(row, to: str) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = formataddr((name, sender))
     msg["To"] = to
-    msg["Bcc"] = sender  # копия себе: SMTP не кладёт письмо в «Отправленные»
     msg["Subject"] = (f"Application: {title}" if en else f"Отклик на вакансию: {title}") if title else ("Job application" if en else "Отклик на вакансию")
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=sender.split("@")[-1])
@@ -185,6 +198,7 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
             try:
                 m = build(r, to)
                 smtp.send_message(m)
+                save_sent(m)
                 ex = json.loads(r["extra"] or "{}")
                 ex["mail_msgid"] = m["Message-ID"]   # по нему узнаём ответ работодателя (aa/inbox.py)
                 con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(ex, ensure_ascii=False), r["id"]))
