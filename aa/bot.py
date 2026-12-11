@@ -612,9 +612,13 @@ def _handle_text(m: dict) -> None:
                 kv_set(con, "await_edit", pending)
                 send(err)
                 return
-            send("🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой, это пара минут.")
-            threading.Thread(target=salary.set_countries, args=(load_config(), salary.targets(load_config(), con)),
-                             daemon=True).start()
+            countries = [c for c in salary.targets(load_config(), con) if c in salary.ADZUNA] or [
+                c for c in key.split(",") if c in salary.ADZUNA]
+            if not countries:
+                send("🔑 Ключ Adzuna сохранён. Страны поиска для Adzuna задаются так: /salary NL DE")
+                return
+            send(f"🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {', '.join(countries)}, это пара минут.")
+            threading.Thread(target=salary.set_countries, args=(load_config(), countries), daemon=True).start()
             return
         if kind == "f":   # правка ответа в черновике анкеты: «7: новый ответ»
             m = re.match(r"\s*№?\s*(\d+)\s*[:.)]\s*(.+)", text, re.S)
