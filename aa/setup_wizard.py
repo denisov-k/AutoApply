@@ -47,6 +47,11 @@ def start(force: bool = False) -> None:
     con = db()
     skipped = set() if force else _skipped(con)
     rows, lines = [], []
+    from .profile_wizard import criteria_is_example
+    if criteria_is_example() and "profile" not in skipped:
+        lines.append("📝 <b>Что ищем</b>: шесть вопросов о работе, которую ищете. Из ответов бот составит критерии, "
+                     "по которым оценивает вакансии, и подскажет, где подписаться на рассылки вакансий.")
+        rows.append([("📝 Заполнить", "w:profile:"), ("Пропустить", "w:skip:profile")])
     if not _hh_ok() and "hh" not in skipped:
         lines.append("🔑 <b>hh.ru</b>: поиск, отклики и ответы HR. Вход по номеру телефона и коду из SMS, "
                      "если hh покажет капчу, пришлю её сюда.")
@@ -80,6 +85,13 @@ def on_button(action: str, key: str) -> str:
         kv_set(con, "setup_skipped", json.dumps(sorted(_skipped(con) | {key})))
         start()
         return "пропущено, подключить позже: /setup all"
+    if action == "profile":
+        from . import profile_wizard
+        profile_wizard.start()
+        return ""
+    if action.startswith("pf_"):
+        from . import profile_wizard
+        return profile_wizard.on_button(action)
     if action == "hh":
         _ask("hh_phone", "🔑 Пришлите номер телефона от аккаунта hh.ru (или почту, если входите по ней). "
              "hh пришлёт код, я попрошу его следующим сообщением.")
@@ -139,6 +151,9 @@ def on_text(step: str, text: str) -> None:
               "Telegram на телефоне: Настройки → Устройства → Подключить устройство.",
               [[("Показать QR", "w:qr:")]])
         return None
+    if step.startswith("pf_"):   # анкета «что ищем» (aa/profile_wizard.py)
+        from . import profile_wizard
+        return profile_wizard.on_answer(step, text)
     if step == "hh_phone":
         who = text.strip()
         digits = re.sub(r"\D", "", who)

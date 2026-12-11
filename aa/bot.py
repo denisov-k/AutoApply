@@ -565,6 +565,17 @@ def _handle_text(m: dict) -> None:
         from .report import stats_text
         send(stats_text(con))
         return
+    if text.startswith("/profile"):
+        from . import profile_wizard
+        profile_wizard.start()
+        return
+    if text.startswith("/alerts"):
+        from . import profile_wizard
+        if "find" in text:
+            threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
+        else:
+            send(profile_wizard.status())
+        return
     if text.startswith("/setup"):
         from . import setup_wizard
         if (kv_get(con, "await_edit") or "").startswith("w:"):
@@ -573,7 +584,7 @@ def _handle_text(m: dict) -> None:
         return
     if text.startswith("/start"):
         from . import setup_wizard
-        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /alerts (рассылки вакансий), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
         setup_wizard.start()
         return
     if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "")[:2] in ("k:", "w:"):

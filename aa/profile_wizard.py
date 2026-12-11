@@ -1,0 +1,218 @@
+"""Анкета в боте: что ищем (profile/criteria.md) и где взять рассылки вакансий под эту страну и профессию.
+
+/profile или кнопка в /setup: бот задаёт 6 вопросов, ответы свободным текстом. Claude собирает из них
+criteria.md по образцу profile/criteria.example.md, бот показывает итог: «Сохранить», «Поправить», «Отмена».
+После сохранения: «Найти рассылки вакансий». Claude через веб-поиск подбирает площадки, агентства и
+государственные порталы этой страны и профессии, у которых есть рассылка вакансий на почту, со ссылкой на
+страницу подписки. Подписывается пользователь сам (часто это аккаунт на сайте), бот разбирает письма
+([mail] job_alerts). /alerts: какие рассылки уже приходят и сколько вакансий дали.
+Механизм общий для любой профессии и страны: списков под конкретные страны в коде нет.
+"""
+from __future__ import annotations
+
+import html
+import json
+import logging
+import os
+import threading
+from datetime import datetime, timedelta, timezone
+
+from .core import PROFILE, db, kv_get, kv_set
+
+log = logging.getLogger("aa.profile")
+QUESTIONS = [
+    ("roles", "1/6. Какую работу ищете? Должности или чем хотите заниматься, можно несколько вариантов."),
+    ("place", "2/6. Где? Страна и город, готовы ли к переезду, подходит ли удалёнка."),
+    ("format", "3/6. Формат и график: полный день, смены, сезонная работа, частичная занятость?"),
+    ("money", "4/6. Минимальная зарплата или ставка: сумма, валюта, за месяц или час, до или после налогов. "
+              "Если не знаете, напишите «не знаю»: бот подберёт по рынку."),
+    ("langs", "5/6. Какие языки знаете и на каком уровне? Например: русский родной, английский B1."),
+    ("extra", "6/6. Что ещё важно или точно не подходит? Гражданство и право на работу, жильё от работодателя, "
+              "опыт, ограничения. Если нечего добавить: «нет»."),
+]
+COMPOSE = """Составь файл criteria.md для бота поиска работы по ответам пользователя. Пиши по-русски, по образцу ниже:
+те же разделы (## Целевые роли, ## Формат и география, ## Деньги, ## Стек или ключевые навыки, ## Языки,
+## Не подходит), коротко, списками. Только то, что сказал пользователь, ничего не выдумывай. Раздел без данных
+оставь с одной строкой «- не указано». Если про деньги «не знаю»: «- Минимум подберёт бот по рынку (/salary).»
+Если пользователь указал гражданство или право на работу, добавь в «Не подходит» вакансии в странах, где у него
+нет права на работу, если работодатель не оформляет разрешение сам. Порядок оценки в образце (score) сохрани.
+
+Ответь только JSON: {{"criteria": "<текст файла markdown>", "countries": ["<коды ISO стран поиска, например NL>"]}}
+
+===== Образец =====
+{example}
+
+===== Ответы пользователя =====
+{answers}
+{fix}"""
+ALERTS = """Найди через веб-поиск, где человеку с такими критериями получать рассылки вакансий на почту.
+
+===== Критерии =====
+{criteria}
+
+Нужны 4-8 источников именно для его стран и профессии: крупные площадки вакансий этой страны, официальный
+портал службы занятости, агентства, которые нанимают на такую работу. Только те, у кого есть рассылка вакансий
+на e-mail (job alert, vacature alert, Jobagent и т.п.). Бери только сайты и адреса, которые реально видел в
+результатах поиска, ничего не выдумывай. Не предлагай платные сервисы и сайты-посредники с предоплатой.
+Ответь только JSON-массивом:
+[{{"name": "<название>", "url": "<страница, где настраивается рассылка, или главная>", "account": true|false,
+   "why": "<одна фраза: что там за вакансии>"}}]"""
+
+
+def _send(text: str, buttons=None):
+    from . import bot
+    return bot.send(text, buttons)
+
+
+def start() -> None:
+    con = db()
+    kv_set(con, "setup_profile", "{}")
+    _ask(0)
+
+
+def _ask(i: int) -> None:
+    kv_set(db(), "await_edit", f"w:pf_{i}")
+    _send(("📝 <b>Что ищем</b>. Шесть коротких вопросов, отвечайте как удобно.\n\n" if i == 0 else "")
+          + html.escape(QUESTIONS[i][1]) + "\n\nОтменить: /setup")
+
+
+def on_answer(step: str, text: str) -> None:
+    con = db()
+    answers = json.loads(kv_get(con, "setup_profile", "") or "{}")
+    if step == "pf_fix":
+        threading.Thread(target=_compose, args=(answers, text), daemon=True).start()
+        return
+    i = int(step[3:])
+    answers[QUESTIONS[i][0]] = text.strip()
+    kv_set(con, "setup_profile", json.dumps(answers, ensure_ascii=False))
+    if i + 1 < len(QUESTIONS):
+        _ask(i + 1)
+        return
+    threading.Thread(target=_compose, args=(answers, ""), daemon=True).start()
+
+
+def _compose(answers: dict, fix: str) -> None:
+    from . import brain
+    _send("⏳ Составляю критерии поиска, это до минуты.")
+    con = db()
+    example = (PROFILE / "criteria.example.md").read_text(encoding="utf-8")
+    prev = kv_get(con, "setup_profile_draft", "") or ""
+    qa = "\n".join(f"{q}\nОтвет: {answers.get(k, '')}" for k, q in QUESTIONS)
+    extra = (f"\n===== Предыдущий вариант =====\n{prev}\n\n===== Поправка пользователя =====\n{fix}\n"
+             "Учти поправку, остальное оставь как было." if fix else "")
+    try:
+        data = brain._extract_json(brain._claude(COMPOSE.format(example=example, answers=qa, fix=extra),
+                                                 "profile", timeout=300))
+        text = (data or {}).get("criteria", "").strip()
+        if not text:
+            raise ValueError("пустой ответ")
+    except Exception as e:  # noqa: BLE001
+        _send(f"❌ Не получилось составить критерии ({type(e).__name__}). Попробуйте ещё раз: /profile")
+        return
+    kv_set(con, "setup_profile_draft", text)
+    kv_set(con, "setup_profile_countries", json.dumps([c.upper() for c in data.get("countries") or []
+                                                         if isinstance(c, str) and len(c) == 2]))
+    _send("📝 <b>Критерии поиска</b> (profile/criteria.md):\n\n<pre>" + html.escape(text[:3500]) + "</pre>",
+          [[("✅ Сохранить", "w:pf_save:"), ("✏️ Поправить", "w:pf_fix:"), ("Отмена", "w:pf_cancel:")]])
+
+
+def on_button(action: str) -> str:
+    con = db()
+    if action == "pf_fix":
+        kv_set(con, "await_edit", "w:pf_fix")
+        _send("✏️ Напишите, что поправить, например: «минимум 14 евро в час» или «убери склад».")
+        return ""
+    if action == "pf_cancel":
+        kv_set(con, "setup_profile_draft", "")
+        return "отменено, критерии не изменились"
+    if action == "pf_save":
+        draft = kv_get(con, "setup_profile_draft", "")
+        if not draft:
+            return "черновик уже не действует: /profile"
+        p = PROFILE / "criteria.md"
+        if p.exists():
+            p.with_suffix(".md.bak").write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
+        p.write_text(draft.rstrip() + "\n", encoding="utf-8")
+        kv_set(con, "setup_profile_draft", "")
+        countries = json.loads(kv_get(con, "setup_profile_countries", "") or "[]")
+        hint = (f"\nСтраны поиска: {', '.join(countries)}. Пороги зарплаты по ним: /salary {' '.join(countries)}"
+                if countries else "")
+        _send("✅ Критерии сохранены, со следующего поиска бот оценивает вакансии по ним." + hint,
+              [[("🔔 Найти рассылки вакансий", "w:pf_alerts:")]])
+        return "сохранено"
+    if action == "pf_alerts":
+        threading.Thread(target=suggest_alerts, daemon=True).start()
+        return "ищу рассылки"
+    return ""
+
+
+def suggest_alerts() -> None:
+    """Claude с веб-поиском подбирает рассылки вакансий под criteria.md."""
+    from . import brain
+    p = PROFILE / "criteria.md"
+    if not p.exists():
+        _send("Сначала заполните, что ищете: /profile")
+        return
+    _send("🔎 Ищу площадки с рассылками вакансий под ваши критерии, это пара минут.")
+    try:
+        items = brain._extract_json(brain._claude(ALERTS.format(criteria=p.read_text(encoding="utf-8")[:4000]),
+                                                  "alerts", timeout=900, tools="WebSearch"))
+        items = [x for x in items if isinstance(x, dict) and str(x.get("url", "")).startswith("http")][:8]
+    except Exception as e:  # noqa: BLE001
+        _send(f"❌ Не получилось подобрать рассылки ({type(e).__name__}). Ещё раз: /alerts find")
+        return
+    if not items:
+        _send("Не нашёл подходящих рассылок. Попробуйте ещё раз позже: /alerts find")
+        return
+    kv_set(db(), "alert_suggestions", json.dumps(items, ensure_ascii=False))
+    me = os.environ.get("SMTP_USER") or "адрес, подключённый к боту (/setup → почта)"
+    lines = [f"🔔 <b>Где подписаться на рассылки вакансий</b>\nПодписывайтесь адресом <b>{html.escape(me)}</b>: "
+             "письма с вакансиями бот разберёт сам. Подписка ваша: часто нужен аккаунт на сайте и согласие "
+             "на рассылку. Платные сервисы и посредники с предоплатой бот не предлагает.\n"]
+    for x in items:
+        acc = " (нужен аккаунт)" if x.get("account") else ""
+        lines.append(f"• <a href=\"{html.escape(x['url'])}\">{html.escape(str(x.get('name') or x['url']))}</a>"
+                     f"{acc}: {html.escape(str(x.get('why') or ''))}")
+    lines.append("\nКакие рассылки уже приходят: /alerts")
+    _send("\n".join(lines))
+
+
+def status() -> str:
+    """/alerts: рассылки за 30 дней по отправителям и сколько вакансий из них."""
+    con = db()
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    try:
+        rows = con.execute("SELECT from_addr, count(*) n FROM mail_replies WHERE kind='alert' AND created_at>? "
+                           "GROUP BY from_addr", (since,)).fetchall()
+    except Exception:  # noqa: BLE001 — таблицы ещё нет (почта не подключена)
+        rows = []
+    by_dom: dict[str, int] = {}
+    for r in rows:
+        dom = (r["from_addr"] or "").rsplit("@", 1)[-1]
+        by_dom[dom] = by_dom.get(dom, 0) + r["n"]
+    vac: dict[str, int] = {}
+    for r in con.execute("SELECT extra FROM vacancies WHERE source='alert' AND found_at>?", (since,)):
+        dom = json.loads(r["extra"] or "{}").get("alert_from", "?")
+        vac[dom] = vac.get(dom, 0) + 1
+    lines = ["🔔 <b>Рассылки вакансий за 30 дней</b>"]
+    if by_dom:
+        for dom, n in sorted(by_dom.items(), key=lambda x: -x[1]):
+            lines.append(f"• {html.escape(dom)}: писем {n}, вакансий {vac.get(dom, 0)}")
+    else:
+        lines.append("Пока ни одной. Подпишитесь на рассылки площадок адресом, подключённым к боту.")
+    sugg = json.loads(kv_get(con, "alert_suggestions", "") or "[]")
+    if sugg:
+        from urllib.parse import urlparse
+        got = " ".join(by_dom)
+        missing = [x for x in sugg if (urlparse(x["url"]).hostname or "").replace("www.", "").split(".")[0] not in got]
+        if missing:
+            lines.append("\nЕщё не приходят (из подобранных): " + ", ".join(
+                f"<a href=\"{html.escape(x['url'])}\">{html.escape(str(x.get('name') or x['url']))}</a>" for x in missing))
+    lines.append("\nПодобрать рассылки под ваши критерии: /alerts find")
+    return "\n".join(lines)
+
+
+def criteria_is_example() -> bool:
+    p, ex = PROFILE / "criteria.md", PROFILE / "criteria.example.md"
+    return not p.exists() or (ex.exists() and p.read_text(encoding="utf-8") == ex.read_text(encoding="utf-8"))
+

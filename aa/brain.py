@@ -53,7 +53,7 @@ def _claude_health(failed: bool, text: str) -> None:
         log.exception("claude health alert")
 
 
-def _claude(prompt: str, tag: str, timeout: int = 1200) -> str:
+def _claude(prompt: str, tag: str, timeout: int = 1200, tools: str = "") -> str:
     import os
     from pathlib import Path
     exe = (os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude") or shutil.which("claude.cmd")
@@ -64,7 +64,7 @@ def _claude(prompt: str, tag: str, timeout: int = 1200) -> str:
         raise BrainError("claude CLI не найден в PATH")
     (WORK_DIR / f"last_prompt_{tag}.txt").write_text(prompt, encoding="utf-8")
     proc = subprocess.run(
-        [exe, "-p", "--output-format", "json"],
+        [exe, "-p", "--output-format", "json"] + (["--allowedTools", tools] if tools else []),
         input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
     )
     try:
