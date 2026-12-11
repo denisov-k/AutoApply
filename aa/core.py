@@ -280,7 +280,8 @@ def apply_route(row) -> str:
     if row["source"] == "hh":
         return "hh"
     if row["source"] != "tg":
-        return "form"
+        ex = json.loads(row["extra"] or "{}")
+        return "email" if ex.get("apply_email") else "form"   # источник дал почту для отклика (trudvsem)
     extra = json.loads(row["extra"] or "{}")
     from .tg_dm import recruiter_username
     brain = json.loads(row["brain"] or "{}") if "brain" in row.keys() else {}

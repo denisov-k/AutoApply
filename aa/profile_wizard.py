@@ -135,6 +135,18 @@ def on_button(action: str) -> str:
         p.write_text(draft.rstrip() + "\n", encoding="utf-8")
         kv_set(con, "setup_profile_draft", "")
         countries = json.loads(kv_get(con, "setup_profile_countries", "") or "[]")
+        kv_set(con, "profile_countries", json.dumps(countries))   # для источников по стране (aa/sources.py)
+        from .core import load_config
+        from .sources import COUNTRY_SOURCES
+        extra_src = sorted({s for c in countries for s in COUNTRY_SOURCES.get(c, [])})
+        if extra_src:
+            from .bot import SOURCE_NAMES
+            from . import keys
+            hint_src = ", ".join(SOURCE_NAMES.get(s, s) for s in extra_src)
+            _send(f"🌍 Для ваших стран включаю источники: {hint_src}.")
+            for s in extra_src:
+                if s in keys.SERVICES and not keys.get(s) and load_config().get("boards", {}).get(s, True):
+                    keys.ask(s)
         hint = (f"\nСтраны поиска: {', '.join(countries)}. Пороги зарплаты по ним: /salary {' '.join(countries)}"
                 if countries else "")
         _send("✅ Критерии сохранены, со следующего поиска бот оценивает вакансии по ним." + hint,

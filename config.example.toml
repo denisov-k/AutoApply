@@ -84,6 +84,11 @@ hn = false                      # Hacker News: ежемесячная ветка
 getmatch = false                # getmatch.ru: только IT, с вилками
 ats = false                     # карьерные страницы компаний из companies.txt (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor)
 cryptojobslist = false          # CryptoJobsList (Web3), RSS
+# Источники по стране пользователя включаются сами (страны из /profile, /salary или [salary] countries):
+# Россия: SuperJob (ключ бот попросит) и «Работа России»; Германия, Австрия, Швейцария: Arbeitnow.
+# Выключить всё автоматическое: auto_by_country = false; один источник: superjob = false и т.п.
+# auto_by_country = true
+# ru_queries = []               # запросы для SuperJob и «Работы России»; пусто: [hh] queries
 arbeitnow = false               # Arbeitnow: Германия и ЕС, любые профессии, бесплатно без ключа
 # arbeitnow_visa = true         # только вакансии со спонсорством визы
 adzuna = false                  # Adzuna: Великобритания, США, Европа и др. (официальный API, платный; ключ бот попросит сам)

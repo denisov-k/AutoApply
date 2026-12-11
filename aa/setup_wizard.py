@@ -25,7 +25,7 @@ APP_PW = {"smtp.mail.me.com": "account.apple.com → Вход и безопас�
           "smtp.mail.ru": "account.mail.ru → Безопасность → Пароли для внешних приложений",
           "smtp-mail.outlook.com": "account.microsoft.com → Безопасность → Пароли приложений"}
 IMAP = {"smtp-mail.outlook.com": "outlook.office365.com"}
-SECRET_STEPS = {"mail_pass", "tg_keys", "tg_2fa", "hh_code"}   # сообщения на этих шагах бот удаляет из чата
+SECRET_STEPS = {"mail_pass", "tg_keys", "tg_2fa", "hh_code"}   # и все key_<сервис> (aa/keys.py)   # сообщения на этих шагах бот удаляет из чата
 
 
 def _send(text: str, buttons=None):
@@ -47,7 +47,12 @@ def start(force: bool = False) -> None:
     con = db()
     skipped = set() if force else _skipped(con)
     rows, lines = [], []
+    from .facts_wizard import facts_is_example
     from .profile_wizard import criteria_is_example
+    if facts_is_example() and "facts" not in skipped:
+        lines.append("👤 <b>О себе</b>: пришлите резюме (PDF или текстом), бот составит из него факты для писем "
+                     "работодателям. Без этого письма писать не из чего.")
+        rows.append([("👤 Прислать резюме", "w:facts:"), ("Пропустить", "w:skip:facts")])
     if criteria_is_example() and "profile" not in skipped:
         lines.append("📝 <b>Что ищем</b>: шесть вопросов о работе, которую ищете. Из ответов бот составит критерии, "
                      "по которым оценивает вакансии, и подскажет, где подписаться на рассылки вакансий.")
@@ -89,6 +94,13 @@ def on_button(action: str, key: str) -> str:
         from . import profile_wizard
         profile_wizard.start()
         return ""
+    if action == "facts":
+        from . import facts_wizard
+        facts_wizard.start()
+        return ""
+    if action.startswith("fx_"):
+        from . import facts_wizard
+        return facts_wizard.on_button(action)
     if action.startswith("pf_"):
         from . import profile_wizard
         return profile_wizard.on_button(action)
@@ -151,6 +163,13 @@ def on_text(step: str, text: str) -> None:
               "Telegram на телефоне: Настройки → Устройства → Подключить устройство.",
               [[("Показать QR", "w:qr:")]])
         return None
+    if step.startswith("key_"):   # ключ бесплатного API (aa/keys.py)
+        from . import keys
+        _send(keys.on_text(step[4:], text))
+        return None
+    if step.startswith("fx_"):   # факты о себе из резюме (aa/facts_wizard.py)
+        from . import facts_wizard
+        return facts_wizard.on_text(step, text)
     if step.startswith("pf_"):   # анкета «что ищем» (aa/profile_wizard.py)
         from . import profile_wizard
         return profile_wizard.on_answer(step, text)

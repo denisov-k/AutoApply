@@ -85,7 +85,8 @@ def _e(s) -> str:
 SOURCE_NAMES = {"hh": "hh.ru", "tg": "Telegram", "linkedin": "LinkedIn", "remotive": "Remotive",
                 "remoteok": "RemoteOK", "wwr": "WeWorkRemotely", "himalayas": "Himalayas", "habr": "Хабр Карьера",
                 "hn": "Hacker News", "getmatch": "getmatch", "cryptojobslist": "CryptoJobsList", "ats": "сайт компании",
-                "adzuna": "Adzuna", "arbeitnow": "Arbeitnow", "alert": "рассылка вакансий"}
+                "adzuna": "Adzuna", "arbeitnow": "Arbeitnow", "superjob": "SuperJob", "trudvsem": "Работа России",
+                "alert": "рассылка вакансий"}
 
 def forms_howto() -> str:
     """Подсказка для форм в Chrome. AA_SSH в .env: ваша команда подключения к серверу (например ssh root@1.2.3.4)."""
@@ -565,6 +566,18 @@ def _handle_text(m: dict) -> None:
         from .report import stats_text
         send(stats_text(con))
         return
+    if m.get("document"):   # файл: сейчас бот ждёт только резюме (/facts)
+        if (kv_get(con, "await_edit") or "") == "w:fx_cv":
+            from . import facts_wizard
+            kv_set(con, "await_edit", "")
+            facts_wizard.on_document(m)
+        else:
+            send("Файлы бот принимает, когда ждёт резюме: /facts")
+        return
+    if text.startswith("/facts"):
+        from . import facts_wizard
+        facts_wizard.start()
+        return
     if text.startswith("/profile"):
         from . import profile_wizard
         profile_wizard.start()
@@ -584,7 +597,7 @@ def _handle_text(m: dict) -> None:
         return
     if text.startswith("/start"):
         from . import setup_wizard
-        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /alerts (рассылки вакансий), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /facts (о себе, из резюме), /alerts (рассылки вакансий), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
         setup_wizard.start()
         return
     if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "")[:2] in ("k:", "w:"):
@@ -605,7 +618,7 @@ def _handle_text(m: dict) -> None:
         kind, key = pending.split(":", 1)
         if kind == "w":   # мастер настройки: пароли и ключи удаляются из чата, значения уходят в .env
             from . import setup_wizard
-            if key in setup_wizard.SECRET_STEPS:
+            if key in setup_wizard.SECRET_STEPS or key.startswith("key_"):
                 try:
                     _api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
                 except Exception:  # noqa: BLE001
