@@ -258,21 +258,28 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                                      "Проверьте пароль приложения: scripts/mail_setup.py", hours=24)
 
 
-def _links(msg) -> list[tuple[str, str]]:
-    """(текст, адрес) ссылок из HTML-части письма."""
+def _links(msg) -> tuple[list[tuple[str, str]], str]:
+    """(текст, адрес) ссылок из HTML-части письма и её текст (в рассылках он полнее текстовой части)."""
     from bs4 import BeautifulSoup
     html_part = next((p for p in msg.walk() if p.get_content_type() == "text/html"), None)
     if not html_part:
-        return []
+        return [], ""
     raw = html_part.get_payload(decode=True) or b""
     soup = BeautifulSoup(raw.decode(html_part.get_content_charset() or "utf-8", "replace"), "html.parser")
+    for t in soup(["style", "script", "head"]):
+        t.decompose()
+    text = re.sub(r"
+\s*
++", "
+", soup.get_text("
+"))
     out, seen = [], set()
     for a in soup.find_all("a", href=True):
-        href, text = a["href"].strip(), " ".join(a.get_text(" ").split())
-        if href.startswith("http") and 3 <= len(text) <= 200 and href not in seen:
+        href, label = a["href"].strip(), " ".join(a.get_text(" ").split())
+        if href.startswith("http") and 3 <= len(label) <= 200 and href not in seen:
             seen.add(href)
-            out.append((text, href))
-    return out[:120]
+            out.append((" ".join(a.get_text(" ").split()), href))
+    return out[:120], text
 
 
 def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> None:
@@ -280,11 +287,12 @@ def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> Non
     import hashlib
 
     from . import brain
-    links = _links(msg)
+    links, html_text = _links(msg)
     if not links:
         return
     calls[0] += 1
-    prompt = ALERT_PROMPT.format(site=domain, text=_clean(mail.msg_text(msg))[:6000],
+    plain = _clean(mail.msg_text(msg))
+    prompt = ALERT_PROMPT.format(site=domain, text=(html_text if len(html_text) > len(plain) else plain)[:6000],
                                  links="\n".join(f"[{i}] {t}" for i, (t, _) in enumerate(links)))
     data = brain._extract_json(brain._claude(prompt, "alert", timeout=300))
     new = 0
