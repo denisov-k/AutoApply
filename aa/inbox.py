@@ -268,11 +268,7 @@ def _links(msg) -> tuple[list[tuple[str, str]], str]:
     soup = BeautifulSoup(raw.decode(html_part.get_content_charset() or "utf-8", "replace"), "html.parser")
     for t in soup(["style", "script", "head"]):
         t.decompose()
-    text = re.sub(r"
-\s*
-+", "
-", soup.get_text("
-"))
+    text = re.sub(r"\n\s*\n+", "\n", soup.get_text("\n"))
     out, seen = [], set()
     for a in soup.find_all("a", href=True):
         href, label = a["href"].strip(), " ".join(a.get_text(" ").split())
