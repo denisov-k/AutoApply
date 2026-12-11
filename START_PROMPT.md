@@ -23,8 +23,8 @@
 3. Настрой `channels.txt` (каналы под мою профессию, шаблон channels.example.txt) и `config.toml`: поисковые запросы под мои роли, `title_include`/`title_exclude`, пороги зарплаты, `exclude_employers` (мой текущий работодатель). Оставь `live = false`.
 
 4. Проведи меня через входы. Их делаю я сам, ты только говоришь команды:
-   - бот: я сам запущу `.venv/bin/python run.py setup` (токен вводится там, не проси прислать его в чат); почту и аккаунт Telegram бот потом спросит сам;
-   - вход в hh: `.venv/bin/hh-applicant-tool -c secrets/hh auth`;
+   - бот: я сам запущу `.venv/bin/python run.py setup` (токен вводится там, не проси прислать его в чат); вход в hh, почту и аккаунт Telegram бот потом спросит сам;
+   - вход в hh: кнопка «Войти в hh» в боте (/setup), код из SMS я пришлю туда;
    - если хочу писать рекрутерам в Telegram: кнопка «Подключить Telegram» в боте (/setup).
    Проверь, что `hh-applicant-tool -c secrets/hh whoami` показывает мой аккаунт.
 

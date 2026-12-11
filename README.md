@@ -58,9 +58,9 @@
 
 1. `sudo bash deploy/systemd/setup.sh`: создаст пользователя `autoapply`, поставит Python, Claude Code и systemd-таймеры, скопирует шаблоны настроек.
 2. **Бот и входы (делаете только вы):**
-   - Бот: `cd ~/autoapply && .venv/bin/python run.py setup`. Спросит токен от @BotFather, проверит его и попросит написать боту `/start`: так бот узнает владельца. Дальше бот сам предложит в чате подключить почту (адрес и пароль приложения, подскажет, где его взять) и ваш аккаунт Telegram для писем рекрутерам (ключи с my.telegram.org и вход по QR). Сообщения с паролями и ключами бот удаляет из чата, значения пишет в `.env`. Вернуться к настройке: `/setup` в боте.
+   - Бот: `cd ~/autoapply && .venv/bin/python run.py setup`. Спросит токен от @BotFather, проверит его и попросит написать боту `/start`: так бот узнает владельца. Дальше бот сам предложит в чате войти в hh.ru (телефон и код из SMS), подключить почту (адрес и пароль приложения, подскажет, где его взять) и ваш аккаунт Telegram для писем рекрутерам (ключи с my.telegram.org и вход по QR). Сообщения с паролями и ключами бот удаляет из чата, значения пишет в `.env`. Вернуться к настройке: `/setup` в боте.
    - Claude: `sudo -iu autoapply claude`, затем `/login`.
-   - hh.ru: `cd ~/autoapply && .venv/bin/hh-applicant-tool -c secrets/hh auth`, ввести телефон и код из SMS.
+   - hh.ru: кнопка «Войти в hh» в боте (`/setup`): телефон, код из SMS и капчу (если hh её покажет) пришлёте в чат. То же в терминале: `.venv/bin/hh-applicant-tool -c secrets/hh auth`.
    - Без бота то же самое делают `scripts/mail_setup.py` (почта) и `scripts/tg_login.py` (аккаунт Telegram, QR в терминале).
 3. **Настройки:**
    - `.env`: заполняют `run.py setup` и бот. `SMTP_NAME_RU` / `SMTP_NAME_EN` задают подпись в письмах и имя файла резюме, которое видит рекрутёр.
@@ -94,14 +94,13 @@ for f in facts criteria tone; do cp profile/$f.example.md profile/$f.md; done
 sudo chown -R 10001:10001 .          # в контейнере работает пользователь aa (uid 10001)
 ```
 
-Дальше заполните настройки, как в шаге 3 ручной установки, и выполните входы через контейнер. Почту и аккаунт Telegram бот после запуска предложит подключить сам:
+Дальше заполните настройки, как в шаге 3 ручной установки, и выполните входы через контейнер. Вход в hh, почту и аккаунт Telegram бот после запуска предложит подключить сам:
 
 ```bash
 C="docker compose -f deploy/docker/docker-compose.yml"
 $C build
 $C run --rm autoapply python run.py setup                      # токен бота и владелец, дальше бот спросит сам
 $C run --rm autoapply claude                                   # /login
-$C run --rm autoapply hh-applicant-tool -c secrets/hh auth     # телефон и код из SMS
 $C up -d
 ```
 

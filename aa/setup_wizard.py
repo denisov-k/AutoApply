@@ -1,4 +1,4 @@
-"""Мастер настройки в боте: почта для откликов и личный аккаунт Telegram (письма рекрутерам).
+"""Мастер настройки в боте: вход в hh.ru, почта для откликов и личный аккаунт Telegram (письма рекрутерам).
 
 Токен бота и владельца задаёт `python run.py setup` в терминале (без токена бот не может спросить сам). Дальше бот
 сам предлагает подключить остальное: /setup или сразу после первого /start. Сообщения с паролями и ключами бот
@@ -25,7 +25,7 @@ APP_PW = {"smtp.mail.me.com": "account.apple.com → Вход и безопас�
           "smtp.mail.ru": "account.mail.ru → Безопасность → Пароли для внешних приложений",
           "smtp-mail.outlook.com": "account.microsoft.com → Безопасность → Пароли приложений"}
 IMAP = {"smtp-mail.outlook.com": "outlook.office365.com"}
-SECRET_STEPS = {"mail_pass", "tg_keys", "tg_2fa"}   # сообщения на этих шагах бот удаляет из чата
+SECRET_STEPS = {"mail_pass", "tg_keys", "tg_2fa", "hh_code"}   # сообщения на этих шагах бот удаляет из чата
 
 
 def _send(text: str, buttons=None):
@@ -47,6 +47,10 @@ def start(force: bool = False) -> None:
     con = db()
     skipped = set() if force else _skipped(con)
     rows, lines = [], []
+    if not _hh_ok() and "hh" not in skipped:
+        lines.append("🔑 <b>hh.ru</b>: поиск, отклики и ответы HR. Вход по номеру телефона и коду из SMS, "
+                     "если hh покажет капчу, пришлю её сюда.")
+        rows.append([("🔑 Войти в hh", "w:hh:"), ("Пропустить", "w:skip:hh")])
     if not os.environ.get("SMTP_PASSWORD") and "mail" not in skipped:
         lines.append("📧 <b>Почта</b>: отклики на вакансии, где просят прислать резюме письмом, и чтение ответов "
                      "работодателей. Нужен пароль приложения (не основной пароль), я подскажу, где его взять.")
@@ -57,16 +61,17 @@ def start(force: bool = False) -> None:
                      "(только по вашей кнопке или с auto_dm в config.toml). Нужны ключи с my.telegram.org и вход по QR.")
         rows.append([("✈️ Подключить Telegram", "w:tg:"), ("Пропустить", "w:skip:tg")])
     if not rows:
-        _send("⚙️ Всё подключено" + (" (пропущенное можно подключить: /setup all)" if skipped else "") + ".\n"
-              + _terminal_note())
+        _send("⚙️ Всё подключено" + (" (пропущенное можно подключить: /setup all)" if skipped else "") + ".")
         return
-    _send("⚙️ <b>Настройка</b>\n\n" + "\n\n".join(lines) + "\n\n" + _terminal_note(), rows)
+    _send("⚙️ <b>Настройка</b>\n\n" + "\n\n".join(lines), rows)
 
 
-def _terminal_note() -> str:
-    hh_ok = any((SECRETS / "hh").glob("*")) if (SECRETS / "hh").exists() else False
-    return ("" if hh_ok else "Вход в hh.ru делается в терминале сервера (код из SMS): "
-            "<code>hh-applicant-tool -c secrets/hh auth</code>")
+def _hh_ok() -> bool:
+    try:
+        from . import hh
+        return hh.is_logged_in(hh.tool())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def on_button(action: str, key: str) -> str:
@@ -75,6 +80,10 @@ def on_button(action: str, key: str) -> str:
         kv_set(con, "setup_skipped", json.dumps(sorted(_skipped(con) | {key})))
         start()
         return "пропущено, подключить позже: /setup all"
+    if action == "hh":
+        _ask("hh_phone", "🔑 Пришлите номер телефона от аккаунта hh.ru (или почту, если входите по ней). "
+             "hh пришлёт код, я попрошу его следующим сообщением.")
+        return ""
     if action == "mail":
         _ask("mail_user", "📧 Пришлите адрес почты, с которой отправлять отклики.")
         return ""
@@ -129,6 +138,17 @@ def on_text(step: str, text: str) -> None:
               "откройте этот чат на компьютере (или покажите QR на другом экране).\n"
               "Telegram на телефоне: Настройки → Устройства → Подключить устройство.",
               [[("Показать QR", "w:qr:")]])
+        return None
+    if step == "hh_phone":
+        who = text.strip()
+        digits = re.sub(r"\D", "", who)
+        if "@" not in who and not 10 <= len(digits) <= 15:
+            return _ask("hh_phone", "Не похоже на телефон или почту. Пример: «+7 999 123-45-67».")
+        subprocess.Popen([sys.executable, str(ROOT / "scripts" / "hh_login.py"), "--bot", who if "@" in who else digits],
+                         cwd=ROOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return None
+    if step == "hh_code":
+        kv_set(con, "setup_hh_code", re.sub(r"\s", "", text))   # ждёт scripts/hh_login.py
         return None
     if step == "tg_2fa":
         kv_set(con, "setup_tg_2fa", text.strip())   # ждёт процесс входа (scripts/tg_login.py --bot)

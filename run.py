@@ -531,7 +531,7 @@ def hh_login_ok(t) -> bool:
     kv_set(con, "hh_login_fails", str(n))
     if n >= 2:
         bot.alert_once("hh_login", "🔑 <b>Слетел вход в hh.ru</b>. Отклики, ответы HR и напоминания на hh остановлены. "
-                                   "Нужно войти заново: напишите Claude в терминале, пароль или код из SMS вводите вы.")
+                                   "Войти заново: /setup → «Войти в hh», код из SMS пришлёте сюда.")
     return False
 
 
