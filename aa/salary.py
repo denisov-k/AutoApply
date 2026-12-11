@@ -1,8 +1,9 @@
 """Пороги зарплаты: общий минимум и порог для руководящих ролей, подобранные по рынку.
 
 Руководящая роль или нет, решает Claude при оценке (поле role_family: head/lead), без списков должностей.
-Раз в 30 дней бот считает по собранным вакансиям вашей профессии (оценка не ниже 55, за 120 дней), сколько
-платят руководителям и остальным: нижняя четверть верхней границы вилки. Предложение приходит в Telegram:
+Раз в 30 дней бот считает по собранным вакансиям вашей профессии за 120 дней, сколько платят руководителям и
+остальным: нижняя четверть верхней границы вилки. Вакансии профессии: оценённые Claude не ниже 55 и те, что
+подошли по названию, но отсеклись по вилке (иначе выборка завышена текущим порогом и порог полз бы вверх). Предложение приходит в Telegram:
 «Поставить», «Оставить» или своя цифра. Если за 3 дня ответа нет, ставится подобранная цифра.
 Действующие пороги: подобранные или ваши (в kv), иначе [salary] min_rub / min_rub_strong_role из config.toml.
 """
@@ -61,7 +62,8 @@ def market(cfg: dict, con=None) -> dict:
     since = (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()
     base, strong = [], []
     for r in con.execute("SELECT salary_from, salary_to, currency, salary_period, brain FROM vacancies "
-                         "WHERE found_at>? AND score>=55 AND (salary_to IS NOT NULL OR salary_from IS NOT NULL)", (since,)):
+                         "WHERE found_at>? AND (salary_to IS NOT NULL OR salary_from IS NOT NULL) "
+                         "AND (score>=55 OR status_reason LIKE 'вилка ниже порога%')", (since,)):
         rub = _rub(r, rates)
         if not rub:
             continue
@@ -109,6 +111,7 @@ def propose(cfg: dict, con=None, force: bool = False) -> str:
         return (f"💰 Пороги сейчас: от {_fmt(cur_base)}, руководящим от {_fmt(cur_strong)}. "
                 f"Для подбора по рынку мало вакансий с вилкой ({m['n_base']}, нужно от {MIN_SAMPLE}).")
     base, strong = m["base"] or cur_base, m["strong"] or cur_strong
+    strong = max(strong, base)   # руководящим не меньше общего минимума
     close = lambda a, b: b and abs(a - b) / b < 0.1   # noqa: E731
     if not force and close(base, cur_base) and close(strong, cur_strong):
         return f"💰 Пороги совпадают с рынком: от {_fmt(cur_base)}, руководящим от {_fmt(cur_strong)}."
@@ -141,6 +144,6 @@ def on_text(con, text: str) -> str:
     nums = [int(x.replace(" ", "")) for x in re.findall(r"\d[\d ]{3,}", text)]
     if not nums:
         return "Не нашёл цифр. Пример: «300000» или «300000 / 400000»."
-    base, strong = nums[0], (nums[1] if len(nums) > 1 else nums[0])
+    base, strong = nums[0], max(nums[1] if len(nums) > 1 else nums[0], nums[0])
     _apply(con, base, strong)
     return f"💰 Пороги: от {_fmt(base)}, для руководящих ролей от {_fmt(strong)}."
