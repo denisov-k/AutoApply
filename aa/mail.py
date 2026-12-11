@@ -95,9 +95,13 @@ def save_sent(msg) -> None:
     Раньше копия шла скрытой копией себе и падала во «Входящие»."""
     try:
         with imap() as im:
-            box = next((f'"{m.group(1)}"' for line in (im.list()[1] or [])
-                        if r"\Sent" in (line := line.decode(errors="replace"))
-                        and (m := re.search(r'"([^"]+)"\s*$', line))), None)
+            box = None
+            for raw in im.list()[1] or []:
+                line = raw.decode(errors="replace")
+                m = re.search(r'"([^"]+)"\s*$', line)
+                if r"\Sent" in line and m:
+                    box = f'"{m.group(1)}"'
+                    break
             if box:
                 im.append(box, r"(\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
     except Exception as e:  # noqa: BLE001
