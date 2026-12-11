@@ -1,6 +1,8 @@
-"""Раз в неделю: новые компании для companies.txt (карьерные страницы Greenhouse / Lever / Ashby).
+"""Раз в неделю: новые компании для companies.txt (карьерные страницы Greenhouse, Lever, Ashby, SmartRecruiters,
+Workable, Recruitee, Personio, Teamtailor).
 
-Claude через веб-поиск предлагает компании под целевые роли из profile/criteria.md. Каждую проверяем
+Кандидаты: Claude через веб-поиск предлагает компании под целевые роли из profile/criteria.md, плюс
+до CC_PER_RUN компаний из списков, собранных из открытого архива веба (scripts/discover_ats_cc.py). Каждую проверяем
 по открытому API: есть вакансии и хотя бы одна подходит по фильтру названий. Добавляем компании, пока их
 подходящие вакансии вместе укладываются в VACANCY_BUDGET (каждую вакансию потом оценивает Claude).
 Флаги: --dry-run (ничего не пишет), --no-claude (только проверка уже предложенных кандидатов из kv).
@@ -22,11 +24,12 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aa import bot  # noqa: E402
-from aa.boards import ATS_LINE, AtsTitle  # noqa: E402
+from aa.boards import ATS_FEED, ATS_LINE, AtsTitle, ats_feed  # noqa: E402
 from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env  # noqa: E402
 
 log = logging.getLogger("aa.discover_companies")
 VACANCY_BUDGET = 100   # подходящих вакансий от новых компаний за неделю (~7 вызовов Claude на оценку)
+CC_PER_RUN = 60        # сколько компаний из списков Common Crawl проверять за неделю (по кругу, без повторов)
 API = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs",
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
@@ -60,8 +63,10 @@ def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
         "Найди через веб-поиск компании, которые в 2026 году нанимают на такие роли:\n" + roles + "\n\n"
         "Учитывай условия кандидата (формат работы, регион, релокация):\n" + conditions + "\n\n"
         "Нужны только компании, у которых карьерная "
-        "страница на Greenhouse (job-boards.greenhouse.io/<slug>), Lever (jobs.lever.co/<slug>) или Ashby "
-        "(jobs.ashbyhq.com/<slug>).\n"
+        "страница на Greenhouse (job-boards.greenhouse.io/<slug>), Lever (jobs.lever.co/<slug>), Ashby "
+        "(jobs.ashbyhq.com/<slug>), SmartRecruiters (jobs.smartrecruiters.com/<slug>), Workable "
+        "(apply.workable.com/<slug>), Recruitee (<slug>.recruitee.com), Personio (<slug>.jobs.personio.de) "
+        "или Teamtailor (<slug>.teamtailor.com).\n"
         "Ответь ТОЛЬКО JSON-массивом до 30 объектов: "
         '[{"ats": "ashby", "slug": "examplecorp", "name": "Example Corp"}]. '
         "Slug бери только из адресов, которые реально видел в результатах поиска, ничего не выдумывай."
@@ -85,8 +90,32 @@ def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
     return res
 
 
+def cc_candidates(con, have: set[str]) -> list[dict]:
+    """Компании из списков Common Crawl (work/ats_cc/<система>.json), ещё не проверенные. Поровну с каждой системы."""
+    import random
+    d = ROOT / "work" / "ats_cc"
+    pools = []
+    for f in sorted(d.glob("*.json")) if d.exists() else []:
+        ats = f.stem
+        slugs = [s for s in json.loads(f.read_text(encoding="utf-8")).get("slugs", [])
+                 if s.lower() not in have and not kv_get(con, f"co_rejected:{s.lower()}")]
+        random.shuffle(slugs)
+        pools.append([{"ats": ats, "slug": s, "name": s.replace("-", " ").title()} for s in slugs])
+    out = []
+    while pools and len(out) < CC_PER_RUN:
+        for p in list(pools):
+            if p:
+                out.append(p.pop())
+            else:
+                pools.remove(p)
+    return out[:CC_PER_RUN]
+
+
 def check(c: httpx.Client, ats: str, slug: str, title_rx: AtsTitle) -> tuple[int, int]:
     """(всего вакансий, подходящих по названию)."""
+    if ats in ATS_FEED:
+        _, jobs = ats_feed(c, ats, slug)
+        return len(jobs), sum(1 for j in jobs if title_rx.search(j["title"]))
     r = c.get(API[ats].format(slug))
     if r.status_code != 200:
         return 0, 0
@@ -121,6 +150,7 @@ def main() -> None:
     cands = json.loads(kv_get(con, "co_pending", "[]") or "[]")
     if not args.no_claude:
         cands += claude_candidates(roles, conditions)
+    cands += cc_candidates(con, have)
     seen, added, rejected, pending = set(), [], [], []
     with httpx.Client(timeout=20, follow_redirects=True) as c:
         for it in cands:

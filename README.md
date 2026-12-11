@@ -6,7 +6,7 @@
 
 ## Что делает
 
-- **Поиск.** hh.ru по вашим запросам; публичные Telegram-каналы с вакансиями (`channels.txt`); карьерные страницы компаний на Greenhouse, Lever и Ashby (`companies.txt`); Hacker News «Who is hiring», getmatch, CryptoJobsList, Remotive, RemoteOK, WeWorkRemotely, Himalayas, Хабр Карьера, LinkedIn. Дополнительные площадки включаются в `config.toml`, раздел `[boards]`.
+- **Поиск.** hh.ru по вашим запросам; публичные Telegram-каналы с вакансиями (`channels.txt`); карьерные страницы компаний на Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio и Teamtailor (`companies.txt`); Hacker News «Who is hiring», getmatch, CryptoJobsList, Remotive, RemoteOK, WeWorkRemotely, Himalayas, Хабр Карьера, LinkedIn. Дополнительные площадки включаются в `config.toml`, раздел `[boards]`.
 - **Оценка.** Claude ставит каждой вакансии score 0-100 по `profile/criteria.md`, слабые отсеивает.
 - **Отклики на hh.** С сопроводительным письмом под вакансию, только по фактам из `profile/facts.md`. Тесты при отклике заполняет сам.
 - **Отклики через сайты.** Формы на сайтах компаний (Greenhouse, Lever, Ashby и любые другие) сервер заполняет и отправляет сам: Claude в headless-браузере. Вопрос, на который нет ответа в профиле, бот присылает вам и запоминает ответ. То, что сервер не может (капча без картинки, Cloudflare, сайт без входа), остаётся для Chrome на вашем компьютере.
@@ -69,7 +69,7 @@
    - `profile/criteria.md`: какие вакансии нужны, формат работы, деньги, что не подходит.
    - `profile/tone.md`: правила писем, подпись.
    - `channels.txt`: Telegram-каналы под вашу профессию (шаблон `channels.example.txt`).
-   - `companies.txt`: компании на Greenhouse, Lever, Ashby. В репозитории лежит пример списка (AI, инструменты для разработчиков, Web3), замените его своим.
+   - `companies.txt`: компании на Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor. В репозитории лежит пример списка (AI, инструменты для разработчиков, Web3), замените его своим.
    - `profile/resume.pdf` и `profile/resume_en.pdf`: PDF-резюме для Telegram и почты (по желанию).
 4. Пробный прогон без отправки (в `config.toml` стоит `live = false`):
    ```bash
@@ -120,6 +120,7 @@ cd /opt/autoapply && git pull && docker compose -f deploy/docker/docker-compose.
 | Ответы HR, напоминания, письма в Telegram и на почту, статусы откликов | `aa-watch.timer`, каждые 15 минут | `*/15 * * * *` |
 | Поиск новых Telegram-каналов, чистка мёртвых | вручную: `scripts/discover_channels.py` | по понедельникам |
 | Поиск новых компаний для `companies.txt` | вручную: `scripts/discover_companies.py` | по понедельникам |
+| Списки компаний пяти систем найма из Common Crawl | вручную: `scripts/discover_ats_cc.py` | 1-го числа |
 | Бот | `aa-bot.service`, всегда | всегда |
 
 ## Команды
@@ -182,7 +183,7 @@ cd /opt/autoapply && git pull && docker compose -f deploy/docker/docker-compose.
 run.py              точка входа: run, collect, watch, bot, stats, incidents, forms, forms-auto
 aa/                 код бота
   hh.py             hh.ru через hh-applicant-tool: поиск, отклики, тесты, переписки (API /negotiations)
-  boards.py         Telegram-каналы, сайты компаний (Greenhouse, Lever, Ashby) и доски вакансий
+  boards.py         Telegram-каналы, сайты компаний (8 систем найма) и доски вакансий
   brain.py          Claude: оценка вакансий, письма, ответы HR, тесты (claude -p)
   webforms.py       отклики через формы на сайтах: Claude + headless-браузер
   owner.py          вопросы владельцу через бот, ответы в profile/answers.md
@@ -211,6 +212,8 @@ examples/           готовые настройки под другие про
 |---|---|
 | [Arbeitnow](https://www.arbeitnow.com) | Бесплатный публичный API, просят не злоупотреблять и ставить ссылку на сайт. Для коммерческого использования автор просит связаться и предложить ежемесячную плату. |
 | [Adzuna](https://developer.adzuna.com) | Платный: 25 тестовых запросов, дальше подписка с картой. |
+| Системы найма компаний (SmartRecruiters, Workable, Recruitee, Personio, Teamtailor) | Публичные выгрузки вакансий без ключа; Workable — через недокументированный адрес виджета. У Recruitee с 10.02.2027 без ключа работодателя вакансии не отдаются. |
+| [Common Crawl](https://commoncrawl.org) | Списки компаний собираются из индекса открытого архива веба, его условия это разрешают. |
 | hh.ru | Работает через неофициальный клиент hh-applicant-tool (как мобильное приложение hh). |
 | Indeed, LinkedIn и подобные | Правила запрещают автоматизировать отклик внутри площадки: такие вакансии бот готовит, отправляете вы. |
 | Курсы валют | [Rates By Exchange Rate API](https://www.exchangerate-api.com), бесплатно со ссылкой на источник; обновляются раз в день, запасные значения в `[salary.rates_to_rub]`. |

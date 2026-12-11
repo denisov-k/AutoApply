@@ -1,6 +1,9 @@
 # Карьерные страницы компаний: <ats>:<slug>  # Название
-# ats: greenhouse | lever | ashby. Slug берётся из адреса страницы вакансий:
-#   job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>
+# ats: greenhouse | lever | ashby | smartrecruiters | workable | recruitee | personio | teamtailor.
+# Slug берётся из адреса страницы вакансий:
+#   job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>,
+#   jobs.smartrecruiters.com/<slug>, apply.workable.com/<slug>, <slug>.recruitee.com,
+#   <slug>.jobs.personio.de, <slug>.teamtailor.com
 # Строку можно закомментировать (#), чтобы временно не читать компанию.
 # Вакансии отсекаются по title_include из config.toml, дальше оценка ИИ как обычно.
 

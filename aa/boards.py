@@ -734,9 +734,10 @@ def cryptojobslist_details(v: Vacancy) -> Vacancy:
     return v
 
 
-# --------------------------------------------------------------- Карьерные страницы компаний (Greenhouse, Lever, Ashby)
+# --------------------------------------------------------------- Карьерные страницы компаний (8 систем найма)
 
-ATS_LINE = re.compile(r"^(greenhouse|lever|ashby):([A-Za-z0-9_.-]+)\s*(?:#\s*(.*))?$")
+ATS_KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "recruitee", "personio", "teamtailor")
+ATS_LINE = re.compile(r"^(" + "|".join(ATS_KINDS) + r"):([A-Za-z0-9_.-]+)\s*(?:#\s*(.*))?$")
 
 
 def ats_companies(cfg: dict) -> list[tuple[str, str, str]]:
@@ -897,14 +898,158 @@ def _ats_raw(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
                             description=desc[:6000], posted_at=j.get("publishedAt") or "",
                             extra={"ats": kind, "slug": slug, "apply_url": j.get("applyUrl") or j.get("jobUrl")},
                         )
+                elif kind in ATS_FEED:
+                    company, jobs = ats_feed(c, kind, slug)
+                    for j in jobs:
+                        if not rx.search(j["title"]) or not _recent(j["posted"], days):
+                            continue
+                        lo, hi, cur, per = j["salary"] or (None, None, None, "month")
+                        extra = {"ats": kind, "slug": slug, "apply_url": j["apply_url"]}
+                        if j.get("needs_details"):
+                            extra.update(needs_details=True, ref=j.get("ref"))
+                        yield Vacancy(
+                            id=f"ats:{kind}:{slug}:{j['id']}", source="ats", url=j["url"], title=j["title"],
+                            company=name if name != slug.replace("-", " ").title() else company,
+                            location=j["location"], remote=j["remote"], salary_from=lo, salary_to=hi,
+                            currency=cur, salary_period=per, description=j["description"][:6000],
+                            posted_at=j["posted"], extra=extra)
             except Exception as e:  # noqa: BLE001
                 log.warning("ats %s:%s: %s", kind, slug, e)
             time.sleep(0.5)
 
 
+# Ещё пять систем найма: публичные выгрузки вакансий компании без ключа (проверено 11.12.2026).
+# Отклик везде через форму на сайте системы, такие формы бот заполняет (aa/webforms.py).
+ATS_FEED = {
+    "smartrecruiters": "https://api.smartrecruiters.com/v1/companies/{}/postings",
+    "workable": "https://apply.workable.com/api/v1/widget/accounts/{}?details=true",
+    # С 10.02.2027 Recruitee требует ключ работодателя для /api/offers/ (XML-выгрузка без ключа, но её адрес
+    # работодатель настраивает под каждую площадку, общего адреса нет). После этой даты ответ 401: см. log.
+    "recruitee": "https://{}.recruitee.com/api/offers/",
+    "personio": "https://{}.jobs.personio.de/xml",
+    "teamtailor": "https://{}.teamtailor.com/jobs.rss",
+}
+
+
+def _rfc822(s: str) -> str:
+    from email.utils import parsedate_to_datetime
+    try:
+        return parsedate_to_datetime(s).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def ats_feed(c: httpx.Client, kind: str, slug: str) -> tuple[str, list[dict]]:
+    """Вакансии компании в одном виде: (название компании, [{id, title, location, remote, url, apply_url,
+    posted, description, salary, needs_details}]). Для discover_companies и сбора."""
+    import xml.etree.ElementTree as ET
+    url = ATS_FEED[kind].format(slug)
+    out: list[dict] = []
+    if kind == "smartrecruiters":
+        name = slug
+        for offset in range(0, 1000, 100):   # у крупных компаний тысячи вакансий: не больше 10 страниц
+            r = c.get(url, params={"limit": 100, "offset": offset})
+            r.raise_for_status()
+            d = r.json()
+            for j in d.get("content") or []:
+                loc = j.get("location") or {}
+                name = (j.get("company") or {}).get("name") or name
+                job_url = f"https://jobs.smartrecruiters.com/{slug}/{j.get('id')}"
+                out.append({"id": j.get("id"), "title": j.get("name") or "",
+                            "location": loc.get("fullLocation") or ", ".join(
+                                x for x in (loc.get("city"), (loc.get("country") or "").upper()) if x),
+                            "remote": bool(loc.get("remote")), "url": job_url, "apply_url": job_url,
+                            "posted": j.get("releasedDate") or "", "description": "", "salary": None,
+                            "ref": j.get("ref"), "needs_details": True})
+            if offset + 100 >= int(d.get("totalFound") or 0):
+                break
+            time.sleep(0.3)
+        return name, out
+    r = c.get(url)
+    if r.status_code == 401 and kind == "recruitee":
+        raise RuntimeError("Recruitee требует ключ работодателя (с 10.02.2027 без ключа не отдаёт вакансии)")
+    r.raise_for_status()
+    if kind == "workable":
+        d = r.json()
+        for j in d.get("jobs") or []:
+            loc = ", ".join(x for x in (j.get("city"), j.get("country")) if x)
+            out.append({"id": j.get("shortcode"), "title": j.get("title") or "", "location": loc,
+                        "remote": bool(j.get("telecommuting")), "url": j.get("url") or "",
+                        "apply_url": j.get("application_url") or j.get("url") or "",
+                        "posted": j.get("published_on") or j.get("created_at") or "",
+                        "description": strip_html(j.get("description") or ""), "salary": None})
+        return d.get("name") or slug, out
+    if kind == "recruitee":
+        d = r.json()
+        name = slug
+        for j in d.get("offers") or []:
+            name = j.get("company_name") or name
+            s = j.get("salary") or {}
+            per = {"year": "year", "month": "month", "hour": "hour"}.get((s.get("period") or "").lower(), "month")
+            sal = (s.get("min"), s.get("max"), s.get("currency"), per) if (s.get("min") or s.get("max")) else None
+            out.append({"id": j.get("id"), "title": j.get("title") or "", "location": j.get("location") or "",
+                        "remote": bool(j.get("remote")), "url": j.get("careers_url") or "",
+                        "apply_url": j.get("careers_apply_url") or j.get("careers_url") or "",
+                        "posted": (j.get("published_at") or "").replace(" UTC", "+00:00").replace(" ", "T"),
+                        "description": strip_html((j.get("description") or "") + (j.get("requirements") or "")),
+                        "salary": sal})
+        return name, out
+    if kind == "personio":
+        root = ET.fromstring(r.content)
+        name = slug
+        for p in root.findall("position"):
+            t = lambda tag: (p.findtext(tag) or "").strip()   # noqa: E731
+            name = t("subcompany") or name
+            desc = t("jobDescriptionCombined") or " ".join(
+                (x.findtext("value") or "") for x in p.findall("jobDescriptions/jobDescription"))
+            offices = [t("office")] + [(o.text or "").strip() for o in p.findall("additionalOffices/office")]
+            job_url = t("applyUrl") or f"https://{slug}.jobs.personio.de/job/{t('id')}"
+            out.append({"id": t("id"), "title": t("name"), "location": "; ".join(o for o in offices if o),
+                        "remote": any("remote" in o.lower() for o in offices), "url": job_url, "apply_url": job_url,
+                        "posted": t("createdAt"), "description": strip_html(desc), "salary": None})
+        return name, out
+    if kind == "teamtailor":
+        root = ET.fromstring(r.content)
+        ch = root.find("channel")
+        name = slug
+        for it in ch.findall("item") if ch is not None else []:
+            vals = {c2.tag.split("}")[-1]: (c2.text or "").strip() for c2 in it}
+            name = vals.get("company_name") or name
+            locs = [" ".join((x.text or "").strip() for x in loc.iter() if x is not loc and (x.text or "").strip())
+                    for loc in it.iter() if loc.tag.split("}")[-1] == "location"]
+            out.append({"id": vals.get("guid") or vals.get("link"), "title": vals.get("title") or "",
+                        "location": "; ".join(x for x in locs if x), "remote": vals.get("remoteStatus") in ("fully", "temporary"),
+                        "url": vals.get("link") or "", "apply_url": vals.get("link") or "",
+                        "posted": _rfc822(vals.get("pubDate") or ""), "description": strip_html(vals.get("description") or ""),
+                        "salary": None})
+        return name, out
+    return slug, out
+
+
+def sr_details(v: Vacancy) -> Vacancy:
+    """SmartRecruiters отдаёт текст вакансии только по одной."""
+    ref = v.extra.pop("ref", None)
+    v.extra.pop("needs_details", None)
+    if not ref:
+        return v
+    with _client() as c:
+        r = c.get(ref)
+        if r.status_code == 200:
+            j = r.json()
+            secs = ((j.get("jobAd") or {}).get("sections") or {})
+            text = "\n\n".join(strip_html((secs.get(k) or {}).get("text") or "")
+                                for k in ("companyDescription", "jobDescription", "qualifications", "additionalInformation"))
+            v.description = text[:6000]
+            if j.get("applyUrl"):
+                v.extra["apply_url"] = j["applyUrl"]
+    return v
+
+
 def ats_details(v: Vacancy) -> Vacancy:
     """Greenhouse отдаёт описание только по одной вакансии."""
     e = v.extra
+    if e.get("ats") == "smartrecruiters":
+        return sr_details(v)
     if e.get("ats") == "greenhouse":
         with _client() as c:
             r = c.get(f"https://boards-api.greenhouse.io/v1/boards/{e['slug']}/jobs/{e['job_id']}", params={"pay_transparency": "true"})
