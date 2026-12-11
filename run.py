@@ -627,8 +627,15 @@ def cmd_run(args) -> None:
                 mail.send_pending(cfg, stats, errors)
             track(stats, errors, hh_tool)
             try:
+                from aa import rates
+                err = rates.update()   # курсы валют раз в сутки (open.er-api.com)
+                if err:
+                    errors.append(err)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"курсы валют: {e}")
+            try:
                 from aa import salary
-                salary.tick(cfg)   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
+                salary.tick(load_config())   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
             except Exception as e:  # noqa: BLE001
                 errors.append(f"пороги зарплаты: {e}")
     except Exception as e:  # noqa: BLE001

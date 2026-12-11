@@ -31,6 +31,8 @@ countries = ["RU"]
 # Запросы для сбора зарплат. Пусто: берутся [hh] queries (для Adzuna только латинские)
 # queries = ["Frontend Developer", "Team Lead"]
 [salary.rates_to_rub]
+# Рублей за единицу валюты. Бот раз в день берёт свежие курсы с open.er-api.com (Rates By Exchange Rate API),
+# эти значения запасные: если сайт недоступен или валюты нет в ответе.
 RUR = 1
 RUB = 1
 USD = 80

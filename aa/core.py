@@ -51,7 +51,15 @@ def set_env(key: str, value: str) -> None:
 
 def load_config() -> dict:
     with open(ROOT / "config.toml", "rb") as f:
-        return tomllib.load(f)
+        cfg = tomllib.load(f)
+    sal = cfg.get("salary")
+    if isinstance(sal, dict):   # свежие курсы валют (aa/rates.py) поверх значений из config.toml
+        try:
+            from .rates import merge
+            sal["rates_to_rub"] = merge(sal.get("rates_to_rub") or {})
+        except Exception:  # noqa: BLE001
+            pass
+    return cfg
 
 
 def setup_logging(name: str = "autoapply") -> logging.Logger:

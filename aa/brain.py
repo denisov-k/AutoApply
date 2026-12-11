@@ -195,7 +195,9 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
     from .salary import all_floors, floors
     cfg = load_config()
     base, strong = floors(cfg)
-    rates = ", ".join(f"{k} = {v} ₽" for k, v in cfg.get("salary", {}).get("rates_to_rub", {}).items() if k not in ("RUR", "RUB"))
+    all_rates = cfg.get("salary", {}).get("rates_to_rub", {})
+    used = {(v.currency or "").upper() for v in batch} | {"USD", "EUR"}   # только валюты этой пачки, не все 160
+    rates = ", ".join(f"{k} = {round(all_rates[k], 4)} ₽" for k in sorted(used) if k in all_rates and k not in ("RUR", "RUB"))
     by_market = "".join(f"; {mk}: {f.get('base')} и {f.get('strong') or f.get('base')}" for mk, f in all_floors(cfg).items())
     salary_rule = (f"Пороги зарплаты, верх вилки в ₽ в месяц (курсы: {rates}), общий минимум и для руководящих ролей "
                    f"(role_family head или lead), по рынку вакансии (поле market): по умолчанию {base} и {strong}{by_market}. "
