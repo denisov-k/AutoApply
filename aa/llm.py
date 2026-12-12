@@ -62,7 +62,7 @@ def health(failed: bool, text: str) -> None:
 
 def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | None = None,
         mcp_config: str | None = None, model: str | None = None, cont: bool = False, cwd: Path | None = None,
-        env: dict | None = None, check: bool = True) -> Result:
+        env: dict | None = None, check: bool = True, health_check: bool = True) -> Result:
     """Один вызов модели. tools: разрешённые инструменты; mcp_config: свои MCP-серверы (только они);
     cont: продолжить прошлый разговор в этой папке; check: бросить LLMError при неудаче."""
     path = exe()
@@ -94,7 +94,8 @@ def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | 
         data = {}
     result = data.get("result", "") if isinstance(data, dict) else ""
     failed = proc.returncode != 0 or bool(isinstance(data, dict) and data.get("is_error"))
-    health(failed, f"{proc.stderr} {result if failed else ''}")
+    if health_check:   # перевод интерфейса не трогает предупреждения: иначе сбой перевода переводил бы сам себя
+        health(failed, f"{proc.stderr} {result if failed else ''}")
     (WORK_DIR / f"last_answer_{tag}.txt").write_text(result or proc.stderr or proc.stdout, encoding="utf-8")
     if failed:
         err = f"claude -p exit {proc.returncode}: {(proc.stderr or str(result))[:500]}"

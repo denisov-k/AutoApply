@@ -64,3 +64,47 @@ class Router(TempEnv):
             bot._handle_callback({"id": "1", "data": "w:prs:основной", "message": {"chat": {"id": 1}, "message_id": 5}})
         on_button.assert_called_once_with("prs", "основной")
         self.assertIn("answerCallbackQuery", self.api)
+
+
+class Language(TempEnv):
+    def setUp(self):
+        super().setUp()
+        self.api = []
+        p = mock.patch.object(bot, "_api", lambda method, **kw: self.api.append((method, kw)) or {"message_id": 1})
+        p.start()
+        self._patches.append(p)
+        self._patches.append(mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}))
+        self._patches[-1].start()
+
+    def test_ru_no_translation(self):
+        from aa import llm
+        with mock.patch.object(llm, "run") as run:
+            bot.send("Привет", [[("Да", "x:1")]])
+        run.assert_not_called()
+        self.assertEqual(self.api[-1][1]["text"], "Привет")
+
+    def test_translate_and_cache(self):
+        from aa import i18n, llm
+        i18n.set_lang("en")
+        ok = llm.Result(True, text='{"text": "Hello", "buttons": ["Yes"]}')
+        with mock.patch.object(llm, "run", return_value=ok) as run:
+            bot.send("Привет", [[("Да", "x:1")]])
+            bot.send("Привет", [[("Да", "x:1")]])
+        self.assertEqual(run.call_count, 1)                     # второй раз из кэша
+        kw = self.api[-1][1]
+        self.assertEqual(kw["text"], "Hello")
+        self.assertEqual(kw["reply_markup"]["inline_keyboard"][0][0], {"text": "Yes", "callback_data": "x:1"})
+
+    def test_failed_translation_sends_original(self):
+        from aa import i18n, llm
+        i18n.set_lang("de")
+        with mock.patch.object(llm, "run", return_value=llm.Result(False, error="limit")):
+            bot.send("Привет")
+        self.assertEqual(self.api[-1][1]["text"], "Привет")
+
+    def test_detect(self):
+        from aa import core, i18n
+        i18n.detect("pl-PL")
+        self.assertEqual(i18n.lang(), "pl")
+        i18n.detect("en")                                        # уже выбран: не меняется
+        self.assertEqual(core.kv_get(core.db(), "ui_lang"), "pl")

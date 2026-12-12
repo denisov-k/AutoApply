@@ -36,9 +36,14 @@ def send(text: str, buttons: list[list[tuple[str, str]]] | None = None) -> int |
     if not cid:
         log.warning("TG_CHAT_ID не задан — напишите боту /start")
         return None
+    from . import i18n
+    labels = [t for row in buttons or [] for t, _ in row]
+    text, labels = i18n.translate(text, labels)   # язык интерфейса (aa/i18n.py); ru: без изменений
+    it = iter(labels)
     params = {"chat_id": cid, "text": text[:4096], "parse_mode": "HTML", "disable_web_page_preview": True}
     if buttons:
-        params["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in buttons]}
+        params["reply_markup"] = {"inline_keyboard": [[{"text": next(it), "callback_data": d} for _, d in row]
+                                                      for row in buttons]}
     try:
         return _api("sendMessage", **params)["message_id"]
     except Exception as e:  # noqa: BLE001
@@ -66,6 +71,8 @@ def send_photo(data: bytes, caption: str = "", html_caption: bool = False) -> in
     token, cid = os.environ["TG_BOT_TOKEN"], chat_id()
     if not cid:
         return None
+    from . import i18n
+    caption = i18n.translate(caption)[0]
     params = {"chat_id": cid, "caption": caption[:1000]}
     if html_caption:
         params["parse_mode"] = "HTML"
@@ -556,6 +563,9 @@ def _handle_callback(cb: dict) -> None:
     note = fn(cb, action, key, db()) if fn else ""
     if note is None:
         return
+    if note:
+        from . import i18n
+        note = i18n.translate(note)[0]
     try:
         _api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190])
         if note and msg and not note.startswith("✏️"):
@@ -690,13 +700,38 @@ def _cmd_setup(m, text, con):
 
 START_TEXT = ("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. "
               "Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), "
-              "/profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /setup. "
+              "/profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /lang (язык), /setup. "
               "Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+
+
+@command("/lang")
+def _cmd_lang(m, text, con):
+    from . import i18n
+    code = text[5:].strip()
+    if code and i18n.set_lang(code, con):
+        send("✅ Язык интерфейса: " + i18n.LANGS[code.lower()[:2]])
+        return
+    rows, row = [], []
+    for c, name in i18n.LANGS.items():
+        row.append(((("✅ " if c == i18n.lang(con) else "") + name), f"l:{c}:"))
+        if len(row) == 3:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    send("🌐 Язык интерфейса бота (письма работодателям пишутся на языке вакансии):", rows)
+
+
+@callback("l")
+def _cb_lang(cb, action, key, con):
+    from . import i18n
+    return "✅ " + i18n.LANGS[action] if i18n.set_lang(action, con) else ""
 
 
 @command("/start")
 def _cmd_start(m, text, con):
-    from . import setup_wizard
+    from . import i18n, setup_wizard
+    i18n.detect((m.get("from") or {}).get("language_code"), con)
     send(START_TEXT)
     setup_wizard.start()
 
