@@ -389,4 +389,10 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     text, buttons = card(row)
     bot.send(f"<b>{bot._e(what[:120])}</b>\n" + text, buttons)
+    if kind == "invite" and vrow:   # приглашение письмом: справка к собеседованию (aa/interview.py)
+        try:
+            from . import interview
+            interview.prepare(vrow["id"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("подготовка к собеседованию: %s", e)
     time.sleep(1)

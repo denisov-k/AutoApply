@@ -497,6 +497,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
     from aa import hh
     con = db()
     changed = {"invitation": 0, "discard": 0}
+    prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/interview.py)
     try:
         for n in hh.negotiations(hh_tool):
             vid = f"hh:{(n.get('vacancy') or {}).get('id')}"
@@ -513,10 +514,17 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
                 changed[key] += 1
             if state in invited:
                 v = n.get("vacancy") or {}
+                prep.append(vid)
                 bot.send(tr("🎉 <b>Приглашение на собеседование!</b>\n<b>{p0}</b> — {p1}\n\n🔗 <a href=\"{p2}\">Вакансия</a> · <a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>", p0=bot._e(v.get('name')), p1=bot._e((v.get('employer') or {}).get('name')), p2=bot._e(v.get('alternate_url'))))
         con.commit()
     except Exception as e:  # noqa: BLE001
         errors.append(f"статусы hh: {e}")
+    for vid in prep:
+        try:
+            from aa import interview
+            interview.prepare(vid)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"подготовка к собеседованию: {e}")
     stats["hh_new_invitations"] = changed["invitation"]
     stats["hh_new_discards"] = changed["discard"]
 
@@ -683,6 +691,12 @@ def cmd_watch(args) -> None:
                 subscribe.tick(cfg)   # подписки на рассылки вакансий, если владелец разрешил (aa/subscribe.py)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"подписки на рассылки: {e}")
+            try:
+                from aa import insights, interview
+                interview.remind()    # напоминания о собеседованиях
+                insights.weekly()     # по понедельникам: что работает
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"собеседования и разбор: {e}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"почта: ответы: {e}")
         from aa import hh

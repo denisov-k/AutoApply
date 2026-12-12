@@ -683,7 +683,8 @@ def _cb_main(cb, action, key, con):
         return ""
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
           "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts,
-          "settings": _cmd_settings, "salary": _cmd_salary, "accounts": _cmd_accounts}.get(action)
+          "settings": _cmd_settings, "salary": _cmd_salary, "accounts": _cmd_accounts,
+          "insights": _cmd_insights, "prep": _cmd_prep}.get(action)
     if fn:
         fn({}, "/" + action, con)
     return ""
@@ -733,7 +734,40 @@ def _cmd_claude(m, text, con):
 @command("/stats")
 def _cmd_stats(m, text, con):
     from .report import stats_text
-    send(stats_text(con))
+    send(stats_text(con), [[(tr("📈 Что работает"), "mn:insights:"), (tr("🎯 Собеседования"), "mn:prep:")]])
+
+
+@command("/insights")
+def _cmd_insights(m, text, con):
+    from . import insights
+    send(tr("⏳ Считаю, что работает, до минуты."))
+    threading.Thread(target=lambda: send(insights.report()), daemon=True).start()
+
+
+@command("/prep")
+def _cmd_prep(m, text, con):
+    """Подготовка к собеседованию: список приглашений, справка по кнопке."""
+    from . import interview
+    rows = interview.invited(con)
+    if not rows:
+        send(tr("🎯 Приглашений пока нет. Когда придёт приглашение (hh или письмо), бот сам пришлёт справку к собеседованию."))
+        return
+    send(tr("🎯 <b>Приглашения</b>: выберите, к какому собеседованию подготовиться."),
+         [[(f"{r['title'][:40]} — {(r['company'] or '')[:20]}", f"ip:go:{r['rowid']}")] for r in rows[:10]])
+
+
+@callback("ip")
+def _cb_prep(cb, action, key, con):
+    from . import interview
+    row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
+    if not row:
+        return tr("не найдено")
+    old = kv_get(con, f"interview_prep:{row['id']}", "")
+    if old and action == "go":
+        send(interview.text(row, json.loads(old)), [[(tr("🔄 Обновить"), f"ip:new:{row['rowid']}")]])
+        return ""
+    threading.Thread(target=interview.prepare, args=(row["id"], True), daemon=True).start()
+    return tr("⏳ готовлю справку, до пары минут")
 
 
 @command("/facts")
