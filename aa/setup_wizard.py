@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -94,6 +95,18 @@ def on_button(action: str, key: str) -> str:
         from . import profile_wizard
         profile_wizard.start()
         return ""
+    if action == "prs":   # переключить профиль (aa/profiles.py)
+        from . import profiles
+        err = profiles.switch(key)
+        if err:
+            return err
+        _send(f"👥 Активный профиль: <b>{html.escape(key)}</b>. Со следующего поиска бот ищет и пишет письма по нему.")
+        return "переключено"
+    if action == "prn":
+        kv_set(db(), "await_edit", "w:pr_name")
+        _send("➕ Название нового профиля, например «сезонная работа». Он начнётся с ваших текущих фактов и стиля писем, "
+              "а критерии и настройки поиска заполнит анкета.")
+        return ""
     if action == "facts":
         from . import facts_wizard
         facts_wizard.start()
@@ -162,6 +175,15 @@ def on_text(step: str, text: str) -> None:
               "откройте этот чат на компьютере (или покажите QR на другом экране).\n"
               "Telegram на телефоне: Настройки → Устройства → Подключить устройство.",
               [[("Показать QR", "w:qr:")]])
+        return None
+    if step == "pr_name":
+        from . import profile_wizard, profiles
+        err = profiles.create(text)
+        if err:
+            _ask("pr_name", err)
+            return None
+        _send(f"👥 Профиль «{html.escape(text.strip())}» создан и активен. Теперь анкета: что ищем в нём.")
+        profile_wizard.start()
         return None
     if step.startswith("key_"):   # ключ бесплатного API (aa/keys.py)
         from . import keys

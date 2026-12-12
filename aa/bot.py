@@ -578,6 +578,16 @@ def _handle_text(m: dict) -> None:
         from . import facts_wizard
         facts_wizard.start()
         return
+    if text.startswith("/profiles"):
+        from . import profiles
+        cur, all_ = profiles.active(con), profiles.names()
+        if cur not in all_:
+            all_ = sorted(set(all_) | {cur})
+        rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}")] for n in all_]
+        rows.append([("➕ Новый профиль", "w:prn:")])
+        send("👥 <b>Профили поиска</b>: у каждого свои критерии, факты, стиль писем и настройки поиска. "
+             f"Активный: <b>{_e(cur)}</b>. Нажмите на профиль, чтобы переключиться.", rows)
+        return
     if text.startswith("/profile"):
         from . import profile_wizard
         profile_wizard.start()
@@ -597,7 +607,7 @@ def _handle_text(m: dict) -> None:
         return
     if text.startswith("/start"):
         from . import setup_wizard
-        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /facts (о себе, из резюме), /alerts (рассылки вакансий), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
         setup_wizard.start()
         return
     if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "")[:2] in ("k:", "w:"):

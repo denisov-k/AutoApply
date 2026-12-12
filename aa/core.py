@@ -52,6 +52,15 @@ def set_env(key: str, value: str) -> None:
 def load_config() -> dict:
     with open(ROOT / "config.toml", "rb") as f:
         cfg = tomllib.load(f)
+    search = PROFILE / "search.toml"   # настройки поиска активного профиля (анкета /profile, aa/profiles.py)
+    if search.exists():
+        try:
+            with open(search, "rb") as f:
+                for table, vals in tomllib.load(f).items():
+                    if isinstance(vals, dict):
+                        cfg.setdefault(table, {}).update(vals)
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            logging.getLogger("aa").warning("profile/search.toml не прочитан: %s", e)
     sal = cfg.get("salary")
     if isinstance(sal, dict):   # свежие курсы валют (aa/rates.py) поверх значений из config.toml
         try:

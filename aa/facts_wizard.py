@@ -142,6 +142,8 @@ def on_button(action: str) -> str:
             p.with_suffix(".md.bak").write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
         p.write_text(draft.rstrip() + "\n", encoding="utf-8")
         kv_set(con, "setup_facts_draft", "")
+        from . import profiles
+        profiles.save_active(con)
         note = _offer_resume(con)
         _send("✅ Факты сохранены: письма работодателям бот пишет только по ним." + note)
         return "сохранено"

@@ -37,7 +37,19 @@ COMPOSE = """Составь файл criteria.md для бота поиска р
 Если пользователь указал гражданство или право на работу, добавь в «Не подходит» вакансии в странах, где у него
 нет права на работу, если работодатель не оформляет разрешение сам. Порядок оценки в образце (score) сохрани.
 
-Ответь только JSON: {{"criteria": "<текст файла markdown>", "countries": ["<коды ISO стран поиска, например NL>"]}}
+Ещё составь настройки поиска под эту профессию и страны (раздел search): по ним бот ищет вакансии и отсекает
+лишнее до оценки, поэтому фильтр по названию должен пропускать ВСЕ подходящие вакансии на всех нужных языках
+(язык стран поиска, английский; русский, если ищет в России или СНГ), а отсекать только явно чужие.
+
+Ответь только JSON:
+{{"criteria": "<текст файла markdown>",
+  "countries": ["<коды ISO стран поиска, например NL>"],
+  "search": {{
+    "queries_ru": ["<до 10 запросов по-русски для hh.ru, SuperJob, «Работы России»; [] если среди стран нет России и СНГ>"],
+    "queries": ["<до 8 запросов на английском и языке стран поиска для зарубежных площадок>"],
+    "title_include": "<регулярное выражение Python (без учёта регистра): корни слов из названий подходящих вакансий на всех нужных языках>",
+    "title_exclude": "<регулярное выражение: названия, которые точно не подходят; '' если нечего>",
+    "examples": ["<5-8 типичных названий подходящих вакансий на разных языках, для проверки фильтра>"]}}}}
 
 ===== Образец =====
 {example}
@@ -110,10 +122,36 @@ def _compose(answers: dict, fix: str) -> None:
         _send(f"❌ Не получилось составить критерии ({type(e).__name__}). Попробуйте ещё раз: /profile")
         return
     kv_set(con, "setup_profile_draft", text)
-    kv_set(con, "setup_profile_countries", json.dumps([c.upper() for c in data.get("countries") or []
-                                                         if isinstance(c, str) and len(c) == 2]))
-    _send("📝 <b>Критерии поиска</b> (profile/criteria.md):\n\n<pre>" + html.escape(text[:3500]) + "</pre>",
+    countries = [c.upper() for c in data.get("countries") or [] if isinstance(c, str) and len(c) == 2]
+    kv_set(con, "setup_profile_countries", json.dumps(countries))
+    search, note = _check_search(data.get("search") or {})
+    kv_set(con, "setup_profile_search", json.dumps(search, ensure_ascii=False))
+    summary = (f"\n\n🔎 <b>Настройки поиска</b> (profile/search.toml)\nСтраны: {', '.join(countries) or '—'}\n"
+               f"Запросы: {html.escape(', '.join((search.get('queries_ru') or []) + (search.get('queries') or []))[:600])}\n"
+               f"Фильтр по названию: <code>{html.escape(search.get('title_include', '.')[:300])}</code>"
+               + (f"\nОтсекать: <code>{html.escape(search['title_exclude'][:200])}</code>" if search.get("title_exclude") else "")
+               + (f"\n⚠️ {note}" if note else ""))
+    _send("📝 <b>Критерии поиска</b> (profile/criteria.md):\n\n<pre>" + html.escape(text[:3000]) + "</pre>" + summary,
           [[("✅ Сохранить", "w:pf_save:"), ("✏️ Поправить", "w:pf_fix:"), ("Отмена", "w:pf_cancel:")]])
+
+
+def _check_search(search: dict) -> tuple[dict, str]:
+    """Регулярки должны компилироваться и пропускать примеры подходящих названий. Иначе фильтр снимается
+    (бот оценит всё, это дороже, но ничего не потеряет)."""
+    import re
+    out = {k: search.get(k) for k in ("queries_ru", "queries", "title_include", "title_exclude")}
+    examples = [x for x in search.get("examples") or [] if isinstance(x, str)]
+    try:
+        inc = re.compile(out.get("title_include") or ".", re.I)
+        exc = re.compile(out["title_exclude"], re.I) if out.get("title_exclude") else None
+    except re.error:
+        out.update(title_include=".", title_exclude="")
+        return out, "фильтр по названию не собрался, бот будет оценивать все вакансии"
+    missed = [e for e in examples if not inc.search(e) or (exc and exc.search(e))]
+    if missed:
+        out.update(title_include=".", title_exclude="")
+        return out, f"фильтр отсекал подходящие названия ({html.escape(', '.join(missed[:3]))}), снял его"
+    return out, ""
 
 
 def on_button(action: str) -> str:
@@ -136,6 +174,11 @@ def on_button(action: str) -> str:
         kv_set(con, "setup_profile_draft", "")
         countries = json.loads(kv_get(con, "setup_profile_countries", "") or "[]")
         kv_set(con, "profile_countries", json.dumps(countries))   # для источников по стране (aa/sources.py)
+        from . import profiles
+        search = json.loads(kv_get(con, "setup_profile_search", "") or "{}")
+        if search:
+            profiles.write_search(search, countries)   # запросы и фильтры под профессию поверх config.toml
+        profiles.save_active(con)
         from .core import load_config
         from .sources import COUNTRY_SOURCES
         extra_src = sorted({s for c in countries for s in COUNTRY_SOURCES.get(c, [])})
@@ -149,7 +192,8 @@ def on_button(action: str) -> str:
                     keys.ask(s)
         hint = (f"\nСтраны поиска: {', '.join(countries)}. Пороги зарплаты по ним: /salary {' '.join(countries)}"
                 if countries else "")
-        _send("✅ Критерии сохранены, со следующего поиска бот оценивает вакансии по ним." + hint,
+        _send("✅ Критерии и настройки поиска сохранены в профиль «" + html.escape(profiles.active(con))
+              + "», со следующего поиска бот ищет и оценивает по ним." + hint,
               [[("🔔 Найти рассылки вакансий", "w:pf_alerts:")]])
         return "сохранено"
     if action == "pf_alerts":

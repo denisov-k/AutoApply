@@ -1,7 +1,7 @@
 """Источники по стране пользователя: какие встроенные источники включаются сами, без правки config.toml.
 
-Страны берутся из анкеты /profile (kv profile_countries), из /salary NL DE (kv salary_countries) и из
-[salary] countries. Для каждой страны включаются бесплатные официальные источники, которые для неё есть
+Страны берутся из [salary] countries (config.toml или profile/search.toml активного профиля, его пишет анкета
+/profile) и из /salary NL DE (kv salary_countries). Для каждой страны включаются бесплатные официальные источники, которые для неё есть
 (COUNTRY_SOURCES). Если источнику нужен ключ, бот попросит его сам (aa/keys.py). Для остальных стран
 остаются общие источники (сайты компаний, доски удалённой работы) и рассылки вакансий (/alerts find).
 Выключить автоподключение: [boards] auto_by_country = false. Явное «источник = false» в [boards] важнее.
@@ -22,7 +22,7 @@ COUNTRY_SOURCES: dict[str, list[str]] = {
 def countries(cfg: dict, con=None) -> list[str]:
     con = con or db()
     out: list[str] = []
-    for raw in (kv_get(con, "profile_countries", ""), kv_get(con, "salary_countries", "")):
+    for raw in (kv_get(con, "salary_countries", ""),):   # страны профиля приходят через search.toml ([salary] countries)
         try:
             out += json.loads(raw or "[]")
         except ValueError:
