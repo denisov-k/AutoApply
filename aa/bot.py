@@ -565,8 +565,28 @@ def _handle_callback(cb: dict) -> None:
 
 # ------------------------------------------------------------------ команды
 
+def run_in_progress() -> str:
+    """Время начала идущего прогона (ЧЧ:ММ по Москве) или "" (тот же lock, что в run.py)."""
+    from datetime import datetime, timedelta, timezone
+    lock = ROOT / "work" / "run.lock"
+    if not lock.exists() or time.time() - lock.stat().st_mtime > 3 * 3600:
+        return ""
+    try:
+        from run import _pid_alive   # noqa: PLC0415
+        if not _pid_alive(lock.read_text().strip()):
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
+    msk = datetime.fromtimestamp(lock.stat().st_mtime, timezone.utc) + timedelta(hours=3)
+    return msk.strftime("%H:%M")
+
+
 @command("/run")
 def _cmd_run(m, text, con):
+    started = run_in_progress()
+    if started:
+        send(tr("⏳ Поиск уже идёт, начат в {p0} МСК. Отчёт придёт по завершении.", p0=started))
+        return
     subprocess.Popen([sys.executable, str(ROOT / "run.py"), "run"], cwd=ROOT,
                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     send(tr("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении."))

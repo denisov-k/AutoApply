@@ -287,6 +287,18 @@ class InstallVsSettings(TempEnv):
         self.assertIn("w:hh:", [d for row in rows for _, d in row])
 
 
+class RunTwice(TempEnv):
+    def test_second_press_says_already_running(self):
+        import os as _os
+        sent = []
+        (self.tmp / "work").mkdir()
+        (self.tmp / "work" / "run.lock").write_text(str(_os.getpid()))   # живой процесс: этот
+        with mock.patch.object(bot, "ROOT", self.tmp), mock.patch.object(bot, "send", lambda t, b=None: sent.append(t)),                 mock.patch.object(bot.subprocess, "Popen") as popen:
+            bot._handle_text({"text": "/run", "chat": {"id": 1}, "message_id": 1})
+        popen.assert_not_called()
+        self.assertIn("уже идёт", sent[-1])
+
+
 class Navigation(TempEnv):
     def test_go_edits_in_place(self):
         (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
