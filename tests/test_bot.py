@@ -135,3 +135,35 @@ class Language(TempEnv):
         for f in (Path(__file__).resolve().parents[1] / "locales").glob("*.json"):
             for src, dst in json.loads(f.read_text(encoding="utf-8")).items():
                 self.assertTrue(self.i18n.placeholders_ok(src, dst), f"{f.name}: {src[:60]}")
+
+
+class LiveMode(TempEnv):
+    def setUp(self):
+        super().setUp()
+        (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())   # live = false
+        for p in (mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),
+                  mock.patch.object(bot, "send", lambda t, b=None: self.sent.append((t, b)))):
+            p.start()
+            self._patches.append(p)
+        self.sent = []
+
+    def live(self):
+        return core.load_config()["mode"]["live"]
+
+    def test_precedence_and_buttons(self):
+        con = core.db()
+        self.assertFalse(self.live())                                   # config.toml
+        bot._handle_callback({"id": "1", "data": "lv:ask:", "message": {}})
+        self.assertIn("lv:on:", str(self.sent[-1][1]))                 # сначала подтверждение
+        self.assertFalse(self.live())
+        with mock.patch.object(bot, "_api"):
+            bot._handle_callback({"id": "1", "data": "lv:on:", "message": {}})
+        self.assertTrue(self.live())                                    # режим из бота поверх config.toml
+        (self.tmp / "profile" / "search.toml").write_text("[mode]\nlive = false\n", encoding="utf-8")
+        self.assertFalse(self.live())                                   # профиль может запретить
+        text, buttons = bot.live_text(con)
+        self.assertEqual(buttons, [])
+        (self.tmp / "profile" / "search.toml").unlink()
+        with mock.patch.object(bot, "_api"):
+            bot._handle_callback({"id": "1", "data": "lv:off:", "message": {}})
+        self.assertFalse(self.live())

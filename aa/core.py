@@ -50,8 +50,16 @@ def set_env(key: str, value: str) -> None:
 
 
 def load_config() -> dict:
+    """config.toml, поверх него режим из бота (/live, kv mode_live), поверх всего search.toml активного профиля
+    (профиль может сам запретить боевой режим: [mode] live = false)."""
     with open(ROOT / "config.toml", "rb") as f:
         cfg = tomllib.load(f)
+    try:
+        live = kv_get(db(), "mode_live", "")
+        if live in ("0", "1"):
+            cfg.setdefault("mode", {})["live"] = live == "1"
+    except Exception:  # noqa: BLE001 — нет базы: как в config.toml
+        pass
     search = PROFILE / "search.toml"   # настройки поиска активного профиля (анкета /profile, aa/profiles.py)
     if search.exists():
         try:

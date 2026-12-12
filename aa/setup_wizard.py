@@ -75,6 +75,13 @@ def start(force: bool = False) -> None:
     if not tg_ready and "tg" not in skipped:
         lines.append(tr("✈️ <b>Ваш аккаунт Telegram</b>: писать рекрутерам из каналов с вакансиями от вашего имени (только по вашей кнопке или с auto_dm в config.toml). Нужны ключи с my.telegram.org и вход по QR."))
         rows.append([(tr("✈️ Подключить Telegram"), "w:tg:"), (tr("Пропустить"), "w:skip:tg")])
+    from .facts_wizard import facts_is_example as _fe
+    from .profile_wizard import criteria_is_example as _ce
+    from .core import load_config
+    if not _fe() and not _ce() and not load_config().get("mode", {}).get("live", False) and "live" not in skipped:
+        lines.append(tr("🧪 <b>Пробный режим</b>: бот ищет, оценивает и пишет письма, но ничего не отправляет. "
+                        "Посмотрите сводки и письма после первых поисков, затем включите боевой режим."))
+        rows.append([(tr("🚀 Включить боевой режим"), "lv:ask:"), (tr("Позже"), "w:skip:live")])
     if not rows:
         _send(tr("⚙️ Всё подключено") + (tr(" (пропущенное можно подключить: /setup all)") if skipped else "") + ".")
         return
