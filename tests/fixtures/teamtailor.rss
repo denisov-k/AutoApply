@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Polestar</title>
+    <description>Our job openings</description>
+    <link>https://polestar.teamtailor.com/jobs</link>
+    <item>
+      <title>Digital Marketing Support | Polestar Belgium</title>
+      <description>&lt;p&gt;Short test description&lt;/p&gt;</description>
+      <pubDate>Wed, 09 Dec 2026 09:25:44 +0100</pubDate>
+      <link>https://polestar.teamtailor.com/jobs/8858937-digital-marketing-support-polestar-belgium</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>207b3743-878f-4f75-96e3-83bb6f958f5d</guid>
+      <company_name>Polestar</company_name>
+      <company_uuid>K5gBpFXnPio</company_uuid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Brussels, Belgium</tt:name>
+          <tt:address/>
+          <tt:zip>1000</tt:zip>
+          <tt:city>Brussels</tt:city>
+          <tt:country>Belgium</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Brand &amp; Marketing</tt:department>
+      <tt:role/>
+    </item>
+<item>
+      <title>Commercial Operation &amp; Administrative Intern  | South Korea</title>
+      <description>&lt;p&gt;Short test description&lt;/p&gt;</description>
+      <pubDate>Wed, 02 Dec 2026 15:21:18 +0100</pubDate>
+      <link>https://polestar.teamtailor.com/jobs/8831550-commercial-operation-administrative-intern-south-korea</link>
+      <remoteStatus>hybrid</remoteStatus>
+      <guid>2c64d74e-314c-42b1-800e-f164bbf0f771</guid>
+      <company_name>Polestar</company_name>
+      <company_uuid>K5gBpFXnPio</company_uuid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Seoul, South Korea</tt:name>
+          <tt:address/>
+          <tt:zip>100-101</tt:zip>
+          <tt:city>Seoul</tt:city>
+          <tt:country>South Korea</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Global Sales</tt:department>
+      <tt:role/>
+    </item>
+</channel>
+</rss>
