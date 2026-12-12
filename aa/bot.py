@@ -407,6 +407,7 @@ class Await:
     handle: Callable                         # (m, key, text, con) -> None
     secret: Callable = lambda key: False     # удалить сообщение пользователя из чата (пароли, ключи, коды)
     exclusive: bool = False                  # не отдавать текст в ответ на вопрос из формы, пока ждём это
+    accepts: Callable = lambda key, text: True   # похоже ли сообщение на ожидаемый ответ (ключ, код); нет: обычное
 
 
 AWAITS: dict[str, Await] = {}
@@ -428,9 +429,10 @@ def callback(kind: str):
     return deco
 
 
-def awaiting(kind: str, secret: Callable = lambda key: False, exclusive: bool = False):
+def awaiting(kind: str, secret: Callable = lambda key: False, exclusive: bool = False,
+             accepts: Callable = lambda key, text: True):
     def deco(fn):
-        AWAITS[kind] = Await(fn, secret, exclusive)
+        AWAITS[kind] = Await(fn, secret, exclusive, accepts)
         return fn
     return deco
 
@@ -793,13 +795,21 @@ def _is_secret_step(key: str) -> bool:
     return key in setup_wizard.SECRET_STEPS or key.startswith("key_")
 
 
-@awaiting("w", secret=_is_secret_step, exclusive=True)
+_KEYLIKE = re.compile(r"[!-~]{16,256}")                         # ключ API: латиница без пробелов
+_KEYPAIR = re.compile(r"\s*[!-~]{4,}\s+[!-~]{8,}\s*")      # «app_id app_key»
+
+
+def _wizard_accepts(key: str, text: str) -> bool:
+    return not key.startswith("key_") or bool(_KEYLIKE.fullmatch(text.strip()))
+
+
+@awaiting("w", secret=_is_secret_step, exclusive=True, accepts=_wizard_accepts)
 def _aw_wizard(m, key, text, con):   # мастер настройки и анкеты: пароли и ключи удаляются из чата, значения в .env
     from . import setup_wizard
     setup_wizard.on_text(key, text)
 
 
-@awaiting("k", secret=lambda key: True, exclusive=True)
+@awaiting("k", secret=lambda key: True, exclusive=True, accepts=lambda key, text: bool(_KEYPAIR.fullmatch(text)))
 def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить в secrets/
     from . import salary
     err = salary.on_key(text)
@@ -882,6 +892,11 @@ def _handle_text(m: dict) -> None:
     pending = kv_get(con, "await_edit") or ""
     kind, _, key = pending.partition(":")
     spec = AWAITS.get(kind)
+    if spec and text and not text.startswith("/") and not spec.accepts(key, text):
+        # ждали ключ, а пришло обычное сообщение: не удалять его и не принимать за ключ
+        kv_set(con, "await_edit", "")
+        send(tr("Это не похоже на ключ, поэтому ждать его перестал. Прислать ключ позже: /setup."))
+        spec, pending = None, ""
     if text and not text.startswith("/") and not (spec and spec.exclusive):
         from . import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
         note = owner.take_reply(con, (m.get("reply_to_message") or {}).get("message_id"), text)

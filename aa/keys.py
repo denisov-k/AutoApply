@@ -51,9 +51,14 @@ def ask(service: str) -> None:
 
 
 def _check(service: str, key: str) -> bool:
+    if not key.isascii():
+        return False
     if service == "superjob":
-        r = httpx.get("https://api.superjob.ru/2.0/vacancies/", params={"count": 1},
-                      headers={"X-Api-App-Id": key}, timeout=30)
+        try:
+            r = httpx.get("https://api.superjob.ru/2.0/vacancies/", params={"count": 1},
+                          headers={"X-Api-App-Id": key}, timeout=30)
+        except (httpx.HTTPError, UnicodeError):
+            return False
         return r.status_code == 200
     return True
 

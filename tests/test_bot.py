@@ -167,3 +167,35 @@ class LiveMode(TempEnv):
         with mock.patch.object(bot, "_api"):
             bot._handle_callback({"id": "1", "data": "lv:off:", "message": {}})
         self.assertFalse(self.live())
+
+
+class KeyAwait(TempEnv):
+    def setUp(self):
+        super().setUp()
+        self.sent, self.api = [], []
+        for p in (mock.patch.object(bot, "send", lambda t, b=None: self.sent.append(t)),
+                  mock.patch.object(bot, "_api", lambda method, **kw: self.api.append(method) or {}),
+                  mock.patch.object(bot, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))):
+            p.start()
+            self._patches.append(p)
+
+    def test_chat_message_is_not_a_key(self):
+        con = core.db()
+        core.kv_set(con, "await_edit", "w:key_superjob")
+        with mock.patch("aa.keys.on_text") as on_text, mock.patch("aa.owner.take_reply", return_value=None):
+            bot._handle_text(msg("как дела?"))
+        on_text.assert_not_called()
+        self.assertNotIn("deleteMessage", self.api)                      # обычное сообщение не удаляется
+        self.assertEqual(core.kv_get(con, "await_edit"), "")
+        self.assertEqual(self.sent[-1], "CLAUDE:как дела?")
+
+    def test_real_key_is_taken_and_deleted(self):
+        core.kv_set(core.db(), "await_edit", "w:key_superjob")
+        with mock.patch("aa.keys.on_text", return_value="ok") as on_text:
+            bot._handle_text(msg("v3.r.137000000.abcdef0123456789abcdef"))
+        on_text.assert_called_once()
+        self.assertIn("deleteMessage", self.api)
+
+    def test_check_rejects_non_ascii(self):
+        from aa import keys
+        self.assertFalse(keys._check("superjob", "как дела?"))
