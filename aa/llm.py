@@ -1,6 +1,7 @@
 """Один клиент языковой модели для всего проекта.
 
-Сейчас провайдер один: Claude Code CLI (`claude -p`), вход по подписке. Все вызовы идут через run(): оценка вакансий
+Провайдер по умолчанию: Claude Code CLI (`claude -p`), вход по подписке. Экспериментально: OpenAI и Gemini через
+их API (aa/providers.py, aa/agent.py), выбор в боте («Настройка» → «ИИ») или [llm] provider в config.toml. Все вызовы идут через run(): оценка вакансий
 и письма (aa/brain.py), формы на сайтах (aa/webforms.py), чат с ботом (aa/bot.py), поиск каналов и компаний
 (scripts/). Здесь же журнал последних запросов и ответов (work/last_prompt_<tag>.txt, last_answer_<tag>.txt) и
 предупреждения владельцу, если слетел вход или кончились лимиты. Другой провайдер добавляется здесь же.
@@ -59,11 +60,75 @@ def health(failed: bool, text: str) -> None:
         log.exception("claude health alert")
 
 
+PROVIDER_NAMES = {"claude": "Claude", "openai": "OpenAI", "gemini": "Gemini"}
+DEFAULT_MODELS = {   # по документации на 12.2026; переопределяются в [llm] config.toml
+    "openai": {"main": "gpt-6.2-sol", "fast": "gpt-6-luna"},
+    "gemini": {"main": "gemini-4-hydrogen", "fast": "gemini-3.5-flash-lite"},
+}
+FAST_ALIASES = {"haiku"}
+
+
+def provider() -> str:
+    """Активный провайдер: выбор в боте (kv llm_provider) > [llm] provider в config.toml > claude."""
+    try:
+        from .core import db, kv_get, load_config
+        p = kv_get(db(), "llm_provider", "") or load_config().get("llm", {}).get("provider", "")
+    except Exception:  # noqa: BLE001
+        p = ""
+    return p if p in PROVIDER_NAMES else "claude"
+
+
+def _model_for(prov: str, model: str | None) -> str:
+    from .core import load_config
+    cfg = load_config().get("llm", {})
+    kind = "fast" if (model or "").lower() in FAST_ALIASES else "main"
+    if model and model.lower() not in FAST_ALIASES and not model.lower().startswith(("claude", "sonnet", "opus")):
+        return model   # явное имя модели этого провайдера
+    return cfg.get(f"{prov}_{kind}_model") or DEFAULT_MODELS[prov][kind]
+
+
+def _run_other(prov: str, prompt: str, tag: str, tools, mcp_config, model, cont, check) -> "Result":
+    """OpenAI или Gemini через aa/agent.py (ЭКСПЕРИМЕНТАЛЬНО)."""
+    from . import agent, keys
+    from .providers import ProviderError
+    if not keys.get(prov):
+        keys.remind(prov)
+        err = f"{PROVIDER_NAMES[prov]}: нет ключа API (бот попросит его в Telegram)"
+        if check:
+            raise LLMError(err)
+        return Result(False, error=err)
+    state_file = WORK_DIR / f"chat_state_{prov}.json"
+    state = json.loads(state_file.read_text(encoding="utf-8")) if cont and state_file.exists() else None
+    (WORK_DIR / f"last_prompt_{tag}.txt").write_text(prompt, encoding="utf-8")
+    try:
+        text, new_state = agent.run(prov, _model_for(prov, model), prompt, tools, mcp_config, state)
+    except Exception as e:  # noqa: BLE001
+        err = f"{PROVIDER_NAMES[prov]}: {type(e).__name__}: {str(e)[:400]}"
+        if isinstance(e, ProviderError) and (" 401" in str(e) or " 403" in str(e)):
+            try:
+                from . import bot
+                bot.alert_once(f"llm_key_{prov}", f"🔑 {PROVIDER_NAMES[prov]} не принимает ключ API. Новый ключ: /accounts")
+            except Exception:  # noqa: BLE001
+                pass
+        (WORK_DIR / f"last_answer_{tag}.txt").write_text(err, encoding="utf-8")
+        if check:
+            raise LLMError(err) from e
+        return Result(False, error=err)
+    if cont or tag == "owner_chat":
+        state_file.write_text(json.dumps(new_state, ensure_ascii=False), encoding="utf-8")
+    (WORK_DIR / f"last_answer_{tag}.txt").write_text(text, encoding="utf-8")
+    return Result(True, text=text)
+
+
 def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | None = None,
         mcp_config: str | None = None, model: str | None = None, cont: bool = False, cwd: Path | None = None,
         env: dict | None = None, check: bool = True, health_check: bool = True) -> Result:
     """Один вызов модели. tools: разрешённые инструменты; mcp_config: свои MCP-серверы (только они);
-    cont: продолжить прошлый разговор в этой папке; check: бросить LLMError при неудаче."""
+    cont: продолжить прошлый разговор в этой папке; check: бросить LLMError при неудаче.
+    Провайдер: provider() — Claude (Claude Code CLI) или, экспериментально, OpenAI / Gemini (aa/agent.py)."""
+    prov = provider()
+    if prov != "claude":
+        return _run_other(prov, prompt, tag, tools, mcp_config, model, cont, check)
     path = exe()
     if not path:
         if check:

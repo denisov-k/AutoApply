@@ -809,6 +809,21 @@ def _cmd_live(m, text, con):
     send(*live_text(con))
 
 
+@callback("ai")
+def _cb_ai(cb, action, key, con):
+    """Выбор языковой модели (aa/screens.py, ai_view)."""
+    from . import keys, llm
+    from .screens import ai_view
+    if action not in llm.PROVIDER_NAMES:
+        return ""
+    kv_set(con, "llm_provider", action)
+    if action != "claude" and not keys.get(action):
+        keys.ask(action)   # ключ спросим сразу; пока его нет, вызовы модели вернут понятную ошибку
+    if cb.get("message"):
+        _menu_edit(cb["message"], *ai_view(con))
+    return tr("🧠 {p0}", p0=llm.PROVIDER_NAMES[action])
+
+
 @callback("lv")
 def _cb_live(cb, action, key, con):
     if action == "ask":

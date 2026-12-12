@@ -145,3 +145,13 @@ timeout = 1500        # секунд на одну форму
 # Для домашнего компьютера: браузер с окном вместо headless и установленный Chrome вместо Chromium
 # headed = true
 # browser = "chrome"
+
+[llm]
+# Языковая модель. claude: Claude Code по подписке (основной, проверенный вариант).
+# openai / gemini: ЭКСПЕРИМЕНТАЛЬНО, через ключ API с оплатой по использованию; ключ бот попросит сам.
+# Переключать удобнее в боте: «Настройка» → «ИИ» (выбор в боте действует поверх этого значения).
+# provider = "claude"
+# openai_main_model = "gpt-6.2-sol"         # оценка, письма, формы
+# openai_fast_model = "gpt-6-luna"          # разбор названий, перевод интерфейса
+# gemini_main_model = "gemini-4-hydrogen"
+# gemini_fast_model = "gemini-3.5-flash-lite"

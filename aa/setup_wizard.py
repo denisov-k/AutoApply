@@ -104,8 +104,9 @@ def settings() -> tuple[str, list]:
               p0=tr("🚀 боевой") if live else tr("🧪 пробный"),
               p1=tr("разрешены") if subscribe.consent() else tr("не разрешены"))
     from .screens import back
+    from . import llm
     rows = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
-            [(tr("🔑 Аккаунты"), "mn:go:accounts")],
+            [(tr("🧠 ИИ: {p0}", p0=llm.PROVIDER_NAMES[llm.provider()]), "mn:go:ai"), (tr("🔑 Аккаунты"), "mn:go:accounts")],
             back()]
     return text, rows
 
@@ -129,6 +130,8 @@ def accounts() -> tuple[str, list]:
          N_("ключи my.telegram.org и QR")),
         ("SuperJob", N_("вакансии SuperJob"), bool(keys.get("superjob")), "w:key:superjob", N_("ключ API")),
         ("Adzuna", N_("вакансии за рубежом, платный"), bool(_adzuna_key()), "w:adzuna:", N_("ключ API")),
+        ("OpenAI", N_("ИИ вместо Claude, экспериментально"), bool(keys.get("openai")), "w:key:openai", N_("ключ API")),
+        ("Gemini", N_("ИИ вместо Claude, экспериментально"), bool(keys.get("gemini")), "w:key:gemini", N_("ключ API")),
         (tr("Хабр Карьера"), N_("вакансии и отклики на Хабре"), site("habr"), "w:cookies:habr", N_("файл cookies")),
         ("getmatch", N_("вакансии и отклики на getmatch"), site("getmatch"), "w:gm_login:", N_("код из почты, бот входит сам")),
     ]

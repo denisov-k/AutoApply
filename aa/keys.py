@@ -21,6 +21,20 @@ SERVICES = {
         "steps": N_("1. Войдите или зарегистрируйтесь на superjob.ru.\n2. Откройте api.superjob.ru, раздел «Регистрация приложения», заполните название (любое) и сайт (можно ссылку на этот проект: https://github.com/denisov-k/AutoApply).\n3. Скопируйте Secret key (начинается с v3.) и пришлите его сюда одним сообщением."),
         "env": "SUPERJOB_KEY",
     },
+    "openai": {
+        "title": "OpenAI",
+        "why": N_("ИИ OpenAI вместо Claude (экспериментально)"),
+        "steps": N_("1. Откройте platform.openai.com → API keys и создайте ключ (нужна оплата по использованию).\n"
+                    "2. Пришлите ключ сюда одним сообщением."),
+        "env": "OPENAI_API_KEY",
+    },
+    "gemini": {
+        "title": "Gemini",
+        "why": N_("ИИ Google Gemini вместо Claude (экспериментально)"),
+        "steps": N_("1. Откройте aistudio.google.com → Get API key и создайте ключ (есть бесплатный уровень с ограничениями).\n"
+                    "2. Пришлите ключ сюда одним сообщением."),
+        "env": "GEMINI_API_KEY",
+    },
 }
 
 
@@ -53,6 +67,18 @@ def ask(service: str) -> None:
 def _check(service: str, key: str) -> bool:
     if not key.isascii():
         return False
+    if service == "openai":
+        try:
+            return httpx.get("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"},
+                             timeout=30).status_code == 200
+        except (httpx.HTTPError, UnicodeError):
+            return False
+    if service == "gemini":
+        try:
+            return httpx.get("https://generativelanguage.googleapis.com/v1beta/models", headers={"x-goog-api-key": key},
+                             timeout=30).status_code == 200
+        except (httpx.HTTPError, UnicodeError):
+            return False
     if service == "superjob":
         try:
             r = httpx.get("https://api.superjob.ru/2.0/vacancies/", params={"count": 1},
@@ -72,4 +98,7 @@ def on_text(service: str, text: str) -> str:
     p = SECRETS / f"{service}.json"
     p.write_text(json.dumps({"key": key}))
     p.chmod(0o600)
+    env = SERVICES[service].get("env")
+    if env:
+        os.environ[env] = key   # адаптеры читают ключ из окружения
     return tr("🔑 Ключ {p0} сохранён, источник заработает со следующего поиска.", p0=SERVICES[service]['title'])

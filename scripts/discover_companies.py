@@ -56,7 +56,7 @@ def known(p: Path) -> set[str]:
 
 def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
     from aa import llm
-    if not llm.exe():
+    if llm.provider() == "claude" and not llm.exe():
         return []
     prompt = (
         "Найди через веб-поиск компании, которые в 2026 году нанимают на такие роли:\n" + roles + "\n\n"

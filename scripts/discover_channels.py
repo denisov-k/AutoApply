@@ -189,7 +189,7 @@ def mentions(data: dict) -> Counter:
 
 def claude_candidates() -> list[str]:
     from aa import llm
-    if not llm.exe():
+    if llm.provider() == "claude" and not llm.exe():
         return []
     crit = (ROOT / "profile" / "criteria.md")
     roles = ""

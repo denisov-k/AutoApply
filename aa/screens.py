@@ -50,6 +50,24 @@ def profiles_view(con) -> tuple[str, list]:
                "вакансий. Активный: <b>{p0}</b>. Нажмите на профиль, чтобы переключиться.", p0=html.escape(cur)), rows)
 
 
+def ai_view(con) -> tuple[str, list]:
+    """Выбор языковой модели: Claude по подписке или, экспериментально, OpenAI / Gemini по ключу API."""
+    from . import keys, llm
+    cur = llm.provider()
+    lines = [tr("🧠 <b>ИИ</b>: сейчас <b>{p0}</b>", p0=llm.PROVIDER_NAMES[cur]),
+             tr("Claude — основной и проверенный вариант (подписка Claude, вход через Claude Code)."),
+             tr("OpenAI и Gemini — экспериментально: работают через свой ключ API и оплачиваются по использованию у "
+                "провайдера, на настоящих ключах ещё не проверялись. Переключение действует на всё: оценку, письма, "
+                "ответы, формы на сайтах, подбор каналов и рассылок.")]
+    rows = []
+    for p, name in llm.PROVIDER_NAMES.items():
+        mark = "✅ " if p == cur else ""
+        key = "" if p == "claude" or keys.get(p) else tr(" (нужен ключ)")
+        rows.append([(f"{mark}{name}{key}", f"ai:{p}:")])
+    rows.append(back("settings"))
+    return "\n".join(lines), rows
+
+
 def view(name: str, con) -> tuple[str, list] | None:
     from . import bot, setup_wizard
     if name == "main":
@@ -62,4 +80,6 @@ def view(name: str, con) -> tuple[str, list] | None:
         return setup_wizard.settings()
     if name == "accounts":
         return setup_wizard.accounts()
+    if name == "ai":
+        return ai_view(con)
     return None
