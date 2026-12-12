@@ -301,6 +301,7 @@
  "⏸ Перейти в пробный": "⏸ Switch to trial",
  "⏸ пробный режим": "⏸ trial mode",
  "⚙️ <b>Настройка</b>\n\n": "⚙️ <b>Setup</b>\n\n",
+ "⚙️ <b>Настройка</b>\nРежим: {p0} · подписки на рассылки ботом: {p1}": "⚙️ <b>Settings</b>\nMode: {p0} · newsletter sign-ups by the bot: {p1}",
  "⚙️ <b>Настройка</b>: всё подключено": "⚙️ <b>Setup</b>: everything is connected",
  "⚙️ Всё подключено": "⚙️ Everything is connected",
  "⚙️ Настройка": "⚙️ Setup",
@@ -336,6 +337,7 @@
  "✅ пороги поставлены": "✅ thresholds set",
  "✅ разрешено": "✅ allowed",
  "✈️ <b>Ваш аккаунт Telegram</b>: писать рекрутерам из каналов с вакансиями от вашего имени (только по вашей кнопке или с auto_dm в config.toml). Нужны ключи с my.telegram.org и вход по QR.": "✈️ <b>Your Telegram account</b>: message recruiters from job channels on your behalf (only when you tap the button or with auto_dm in config.toml). You'll need keys from my.telegram.org and a QR sign-in.",
+ "✈️ Telegram": "✈️ Telegram",
  "✈️ Telegram из сообщения: ": "✈️ Telegram from the message: ",
  "✈️ {p0} @{p1} в Telegram: {p2}": "✈️ {p0} @{p1} on Telegram: {p2}",
  "✈️ Готово: вошли в Telegram как {p0} (@{p1}).": "✈️ Done: signed in to Telegram as {p0} (@{p1}).",
@@ -416,6 +418,7 @@
  "💬 <b>Чат hh: {p0}</b>\n{p1}\n\nЧерновик ответа:\n<pre>{p2}</pre>": "💬 <b>hh chat: {p0}</b>\n{p1}\n\nDraft reply:\n<pre>{p2}</pre>",
  "💬 Ответы HR на подтверждение: {p0}": "💬 HR replies awaiting approval: {p0}",
  "💰 <b>Пороги зарплаты по рынку</b>, ₽ в месяц, верх вилки\nПорог: нижняя четверть вилок вашей профессии, отдельно по странам.\n\nСейчас:\n": "💰 <b>Market salary thresholds</b>, ₽ per month, top of range\nThreshold: the lower quarter of salary ranges for your profession, per country.\n\nCurrent:\n",
+ "💰 Зарплата": "💰 Salary",
  "💰 Ответа не было, поставил пороги зарплаты по рынку:\n": "💰 No reply, so I set market salary thresholds:\n",
  "💰 Пороги совпадают с рынком:\n": "💰 Thresholds match the market:\n",
  "💰 Пороги:\n": "💰 Thresholds:\n",
@@ -447,6 +450,7 @@
  "📧 Отправил письмо на {p0}: {p1}": "📧 Sent an email to {p0}: {p1}",
  "📧 Отправить письмо": "📧 Send email",
  "📧 Подключить почту": "📧 Connect email",
+ "📧 Почта": "📧 Email",
  "📧 Почта подключена, тестовое письмо отправлено на {p0}.": "📧 Email connected, test email sent to {p0}.",
  "📧 Почта сохранена, но тестовое письмо не ушло: {p0}.": "📧 Email saved, but the test email didn't go through: {p0}.",
  "📧 Пришлите адрес почты, с которой отправлять отклики.": "📧 Send the email address to send applications from.",
@@ -521,5 +525,8 @@
  "🧪 пробно: форма заполнена, не отправлена": "🧪 test run: form filled in, not submitted",
  "🧪 пробный": "🧪 test",
  "🧪 у вакансии тест — откликнитесь по ссылке вручную": "🧪 this vacancy has a test, apply manually via the link",
- "🧯 <b>Инциденты за {p0} дн.</b> (всего {p1})": "🧯 <b>Incidents for {p0} days</b> ({p1} total)"
+ "🧯 <b>Инциденты за {p0} дн.</b> (всего {p1})": "🧯 <b>Incidents for {p0} days</b> ({p1} total)",
+ "🧰 <b>Установка завершена</b>: всё подключено. Пропущенное раньше: /setup all. Изменить язык, режим, профиль и входы: «Настройка».": "🧰 <b>Setup complete</b>: everything is connected. Skipped steps: /setup all. To change language, mode, profile and logins, go to \"Settings\".",
+ "🧰 <b>Установка</b>\n\n": "🧰 <b>Setup</b>\n\n",
+ "🧰 Установка: осталось шагов {p0}": "🧰 Setup: {p0} steps left"
 }
