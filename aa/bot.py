@@ -984,7 +984,8 @@ def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить �
     countries = [c for c in salary.targets(load_config(), con) if c in salary.ADZUNA] or [
         c for c in key.split(",") if c in salary.ADZUNA]
     if not countries:
-        send(tr("🔑 Ключ Adzuna сохранён. Страны поиска для Adzuna задаются так: /salary NL DE"))
+        send(tr("🔑 Ключ Adzuna сохранён. У активного профиля нет зарубежных стран поиска, поэтому сейчас он не используется. "
+                "Он включится сам для профиля со странами, где есть Adzuna, или после /salary NL DE."))
         return
     send(tr("🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(countries)))
     threading.Thread(target=salary.set_countries, args=(load_config(), countries), daemon=True).start()

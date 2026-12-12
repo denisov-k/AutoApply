@@ -287,7 +287,9 @@ def ask_key(countries: list[str]) -> None:
     from . import bot
     con = db()
     kv_set(con, "await_edit", "k:" + ",".join(countries))
-    bot.send(tr("🔑 Вакансии и зарплаты по {p0} берутся из Adzuna, нужен ключ.\nAdzuna платный: после регистрации 25 тестовых запросов, дальше подписка с картой (цены видны в кабинете после ввода карты). Один сбор по стране тратит 1-2 запроса на каждый поисковый запрос.\n1. Зарегистрируйтесь на developer.adzuna.com и подтвердите почту.\n2. В Dashboard → API Access Details скопируйте Application ID и Application Key.\n3. Пришлите их сюда одним сообщением через пробел: «app_id app_key».\nКлюч сохраню на сервере в secrets/, а сообщение с ним удалю из чата. Отказаться: /salary без стран (порог по этим странам будет из config.toml).", p0=', '.join(countries)))
+    head = (tr("🔑 Вакансии и зарплаты по {p0} берутся из Adzuna, нужен ключ.", p0=', '.join(countries)) if countries
+            else tr("🔑 Для вакансий и зарплат за рубежом нужен ключ Adzuna."))
+    bot.send(head + "\n" + tr("Adzuna платный: после регистрации 25 тестовых запросов, дальше подписка с картой (цены видны в кабинете после ввода карты). Один сбор по стране тратит 1-2 запроса на каждый поисковый запрос.\n1. Зарегистрируйтесь на developer.adzuna.com и подтвердите почту.\n2. В Dashboard → API Access Details скопируйте Application ID и Application Key.\n3. Пришлите их сюда одним сообщением через пробел: «app_id app_key».\nКлюч сохраню на сервере в secrets/, а сообщение с ним удалю из чата. Отказаться: /salary без стран (порог по этим странам будет из config.toml)."))
 
 
 def on_key(text: str) -> str:
