@@ -51,7 +51,8 @@ class GeminiAdapter(TempEnv):
         ]
 
         def post(url, json, timeout, headers):
-            bodies.append(json)
+            import copy
+            bodies.append(copy.deepcopy(json))   # адаптер дополняет список сообщений после ответа
             assert headers["x-goog-api-key"] == "g" and "gem-x:generateContent" in url
             return httpx.Response(200, content=resp(replies[len(bodies) - 1]), request=httpx.Request("POST", url))
         with mock.patch.object(httpx, "post", post):
