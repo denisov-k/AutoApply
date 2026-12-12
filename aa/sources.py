@@ -37,18 +37,14 @@ def countries(cfg: dict, con=None) -> list[str]:
     return sorted({c.upper() for c in out if isinstance(c, str) and len(c) == 2})
 
 
-HH_COUNTRIES = {"RU", "KZ", "BY", "UZ", "KG", "AZ", "GE", "AM"}   # их покрывает hh.ru
 
 
 def auto(cfg: dict, con=None) -> set[str]:
-    """Источники, которые включаются по странам пользователя. Для стран без своих источников — веб-поиск ИИ."""
+    """Источники, которые включаются по странам пользователя."""
     if not cfg.get("boards", {}).get("auto_by_country", True):
         return set()
     cs = countries(cfg, con)
-    out = {s for c in cs for s in COUNTRY_SOURCES.get(c, [])}
-    if any(c not in COUNTRY_SOURCES and c not in HH_COUNTRIES for c in cs):
-        out.add("websearch")
-    return out
+    return {s for c in cs for s in COUNTRY_SOURCES.get(c, [])}
 
 
 def enabled(cfg: dict, src: str, auto_set: set[str]) -> bool:

@@ -432,7 +432,7 @@ class OwnerChatSession(TempEnv):
         self.assertNotIn("--resume", calls[1])
 
 
-class LinkAndWebSearch(TempEnv):
+class LinkAdd(TempEnv):
     def test_is_link(self):
         from aa.linkadd import is_link, HH_RE
         self.assertEqual(is_link(" https://example.com/jobs/1 "), "https://example.com/jobs/1")
@@ -453,25 +453,6 @@ class LinkAndWebSearch(TempEnv):
         row = core.db().execute("SELECT status, tg_message_id FROM vacancies WHERE id='link:abc'").fetchone()
         self.assertEqual((row["status"], row["tg_message_id"]), ("queued", 42))
         self.assertIn("в очереди", sent[-1][0])
-
-    def test_websearch_auto_for_uncovered_country(self):
-        from aa import sources
-        with mock.patch.object(sources, "kv_get", return_value=""):
-            self.assertIn("websearch", sources.auto({"salary": {"countries": ["NL"]}, "boards": {}}, con=object()))
-            self.assertNotIn("websearch", sources.auto({"salary": {"countries": ["RU", "KZ"]}, "boards": {}}, con=object()))
-
-    def test_websearch_collect_once_per_period(self):
-        from aa import llm
-        from aa.collectors import websearch
-        (self.tmp / "profile" / "criteria.md").write_text("теплицы", encoding="utf-8")
-        ok = llm.Result(True, text='[{"title": "Kasmedewerker", "company": "X", "url": "https://x.nl/v/1"}, {"title": "без ссылки"}]')
-        with mock.patch.object(websearch, "PROFILE", self.tmp / "profile"), mock.patch.object(llm, "run", return_value=ok) as run:
-            cfg = {"salary": {"countries": ["NL"], "queries": ["kasmedewerker", "oogstmedewerker"]}}
-            first = list(websearch.collect(cfg, 3))
-            second = list(websearch.collect(cfg, 3))
-        self.assertEqual([v.title for v in first], ["Kasmedewerker"])   # одна ссылка из двух поисков: склеена
-        self.assertEqual(second, [])
-        self.assertEqual(run.call_count, 2)                            # отдельный поиск по каждому запросу
 
 
 class BlockedSites(TempEnv):
