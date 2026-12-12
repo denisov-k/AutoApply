@@ -189,7 +189,7 @@ cd /opt/autoapply && git pull && docker compose -f deploy/docker/docker-compose.
 run.py              точка входа: run, collect, watch, bot, stats, incidents, forms, forms-auto
 aa/                 код бота
   hh.py             hh.ru через hh-applicant-tool: поиск, отклики, тесты, переписки (API /negotiations)
-  boards.py         Telegram-каналы, сайты компаний (8 систем найма) и доски вакансий
+  collectors/       сборщики вакансий по источникам (registry.py: их описание, boards.py: прослойка)
   brain.py          Claude: оценка вакансий, письма, ответы HR, тесты (claude -p)
   webforms.py       отклики через формы на сайтах: Claude + headless-браузер
   owner.py          вопросы владельцу через бот, ответы в profile/answers.md
