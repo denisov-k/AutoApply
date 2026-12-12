@@ -20,7 +20,7 @@ from .i18n import tr
 
 log = logging.getLogger("aa.linkadd")
 URL_RE = re.compile(r"^\s*(https?://\S+)\s*$")
-HH_RE = re.compile(r"(?:^|\.)hh\.(?:ru|kz|uz|by)/vacancy/(\d+)", re.I)
+HH_RE = re.compile(r"(?:^|[/.])hh\.(?:ru|kz|uz|by)/vacancy/(\d+)", re.I)
 
 
 def is_link(text: str) -> str:
