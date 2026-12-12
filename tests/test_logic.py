@@ -386,8 +386,14 @@ class InsightsAndInterview(TempEnv):
         self._vac(3, "tg", 65)
         res = {x["title"]: x["result"] for x in insights.outcomes(core.db())}
         self.assertEqual(res, {"Роль 1": "invite", "Роль 2": "reject", "Роль 3": "unknown"})
-        text = insights.report(with_advice=True)
-        self.assertIn("рано", text)                 # одно приглашение: без советов и без вызова ИИ
+        from aa.report import stats_text
+        with mock.patch("aa.llm.run") as run:
+            self.assertEqual(insights.advice(core.db()), "")    # одно приглашение: без советов и без вызова ИИ
+            run.assert_not_called()
+        text = stats_text(core.db(), 7)
+        self.assertIn("Пригл", text)
+        self.assertIn("появятся с 3", text)
+        self.assertNotIn("Ответы на hh", text)      # прежний дубль исходов убран
 
     def test_reminders(self):
         from datetime import datetime, timedelta

@@ -688,7 +688,7 @@ def _cb_main(cb, action, key, con):
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
           "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts,
           "settings": _cmd_settings, "salary": _cmd_salary, "accounts": _cmd_accounts,
-          "insights": _cmd_insights, "prep": _cmd_prep}.get(action)
+          "insights": _cmd_stats, "prep": _cmd_prep}.get(action)
     if fn:
         fn({}, "/" + action, con)
     return ""
@@ -735,17 +735,32 @@ def _cmd_claude(m, text, con):
     _start_claude(task, new)
 
 
-@command("/stats")
-def _cmd_stats(m, text, con):
+def stats_view(con, days: int = 7) -> tuple[str, list]:
+    """Общая статистика: воронка и исходы откликов; период переключается кнопками в том же сообщении."""
+    from .insights import MIN_INVITES, outcomes
     from .report import stats_text
-    send(stats_text(con), [[(tr("📈 Что работает"), "mn:insights:"), (tr("🎯 Собеседования"), "mn:prep:")]])
+    rows = [[((("✅ " if d == days else "") + tr("{p0} дней", p0=d)), f"st:{d}:") for d in (7, 30, 60)]]
+    extra = [(tr("🎯 Собеседования"), "mn:prep:")]
+    if sum(x["result"] == "invite" for x in outcomes(con, days)) >= MIN_INVITES:
+        extra.insert(0, (tr("💡 Что поправить"), f"st:advice:{days}"))
+    return stats_text(con, days), rows + [extra]
 
 
-@command("/insights")
-def _cmd_insights(m, text, con):
-    from . import insights
-    send(tr("⏳ Считаю, что работает, до минуты."))
-    threading.Thread(target=lambda: send(insights.report()), daemon=True).start()
+@command("/stats", "/insights")   # /insights: прежняя отдельная команда, теперь та же статистика
+def _cmd_stats(m, text, con):
+    send(*stats_view(con, 60 if text.startswith("/insights") else 7))
+
+
+@callback("st")
+def _cb_stats(cb, action, key, con):
+    if action == "advice":
+        from . import insights
+        threading.Thread(target=lambda: send(insights.advice(con=None, days=int(key or 60)) or
+                                             tr("Советов пока нет: мало приглашений.")), daemon=True).start()
+        return tr("⏳ смотрю, что поправить, до минуты")
+    if action.isdigit() and cb.get("message"):
+        _menu_edit(cb["message"], *stats_view(con, int(action)))
+    return ""
 
 
 @command("/prep")

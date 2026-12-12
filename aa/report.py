@@ -10,8 +10,10 @@ GOOD = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_se
 
 
 def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
-    """Воронка за N дней в том же виде, что отчёт о прогоне: таблица по каналам, что ждёт владельца, ответы."""
-    week = f"found_at > datetime('now','-{int(days)} days')"
+    """Один отчёт за N дней: воронка и исходы откликов по каналам, исходы по оценке ИИ, что ждёт владельца."""
+    from .insights import MIN_INVITES, outcomes
+    since = f"datetime('now','-{int(days)} days')"
+    res = outcomes(con, days)
     rows = []
     for name, src in CHANNELS:
         name = tr(name)
@@ -20,24 +22,43 @@ def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
         def one(extra: str) -> int:
             return con.execute(f"SELECT count(*) FROM vacancies WHERE {cond} AND {extra}", arg).fetchone()[0]
 
-        rows.append((name, one(week), one(f"{week} AND status IN {GOOD}"),
-                     one(f"applied_at > datetime('now','-{int(days)} days') AND status IN ('applied','done')"),
+        mine = [x for x in res if (x["source"] == src if src else x["source"] not in ("hh", "tg"))]
+        rows.append((name, one(f"found_at > {since}"), one(f"found_at > {since} AND status IN {GOOD}"), len(mine),
+                     sum(x["result"] == "invite" for x in mine), sum(x["result"] == "reject" for x in mine),
                      one("status IN ('queued','scored','tg_auto','mail_auto')")))
-    table = [tr("Канал     Найдено Подошло Ушло Ждёт   ")]
-    table += [f"{n:<9}{a:>8}{b:>8}{c:>5}{d:>5}" for n, a, b, c, d in rows]
-    table.append(f"{tr("Итого"):<9}" + "".join(f"{sum(r[i] for r in rows):>{w}}" for i, w in ((1, 8), (2, 8), (3, 5), (4, 5))))
-    st = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
-    inv = st.get("invitation", 0) + st.get("interview", 0)
-    fast = con.execute("SELECT count(*) FROM vacancies WHERE hh_state='discard' "
-                       "AND (julianday(hh_state_at)-julianday(applied_at))*24 < 2").fetchone()[0]
-    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
+    widths = (6, 6, 5, 6, 6, 5)
+    table = [f"{tr('Канал'):<9}" + "".join(f"{h:>{w}}" for h, w in zip(
+        (tr("Найд"), tr("Подош"), tr("Откл"), tr("Пригл"), tr("Отказ"), tr("Ждёт")), widths))]
+    table += [f"{r[0][:8]:<9}" + "".join(f"{v:>{w}}" for v, w in zip(r[1:], widths)) for r in rows]
+    table.append(f"{tr('Итого'):<9}" + "".join(f"{sum(r[i + 1] for r in rows):>{w}}" for i, w in enumerate(widths)))
     lines = [tr("📊 <b>Статистика за {p0} дней</b>", p0=days), "<pre>" + "\n".join(table) + "</pre>",
-             tr("Найдено: все новые вакансии. Подошло: прошли оценку. Ушло: отклик отправлен. Ждёт: в очереди сейчас."),
-             tr("\n<b>Ответы на hh</b>"),
-             tr("Без ответа {p0} · приглашений {p1} · отказов {p2}", p0=st.get('response', 0), p1=inv, p2=st.get('discard', 0))
-             + (tr(" (из них автоотказ в первые 2 часа: {p0})", p0=fast) if fast else "")]
+             tr("Найд: новые вакансии. Подош: прошли оценку. Откл: отклик отправлен. Пригл / Отказ: ответы на эти "
+                "отклики. Ждёт: в очереди сейчас.")]
+    if res:
+        buckets = {}
+        for x in res:
+            b = "80+" if x["score"] >= 80 else ("70-79" if x["score"] >= 70 else "60-69" if x["score"] >= 60 else "<60")
+            g = buckets.setdefault(b, [0, 0, 0])
+            g[0] += 1
+            g[1] += x["result"] == "invite"
+            g[2] += x["result"] == "reject"
+        sc = [f"{tr('Оценка'):<9}{tr('Откл'):>5}{tr('Пригл'):>6}{tr('Отказ'):>6}"]
+        sc += [f"{b:<9}{g[0]:>5}{g[1]:>6}{g[2]:>6}" for b, g in sorted(buckets.items(), reverse=True)]
+        lines += ["", tr("<b>По оценке ИИ</b>"), "<pre>" + "\n".join(sc) + "</pre>"]
+        unknown = sum(x["result"] == "unknown" for x in res)
+        if unknown:
+            lines.append(tr("Исход неизвестен у {p0} откликов: формы и Telegram редко сообщают результат.", p0=unknown))
+        fast = con.execute("SELECT count(*) FROM vacancies WHERE hh_state='discard' AND applied_at > " + since +
+                           " AND (julianday(hh_state_at)-julianday(applied_at))*24 < 2").fetchone()[0]
+        if fast:
+            lines.append(tr("Автоотказ на hh в первые 2 часа: {p0}.", p0=fast))
+        invites = sum(x["result"] == "invite" for x in res)
+        if invites < MIN_INVITES:
+            lines.append(tr("Советы, что поправить в критериях, появятся с {p0} приглашений (сейчас {p1}).",
+                            p0=MIN_INVITES, p1=invites))
+    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
     if drafts:
-        lines.append(tr("Ответов HR ждут вашего подтверждения: {p0}", p0=drafts))
+        lines.append(tr("\nОтветов HR ждут вашего подтверждения: {p0}", p0=drafts))
     return "\n".join(lines)
 
 
