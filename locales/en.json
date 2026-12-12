@@ -560,6 +560,7 @@
  "🔔 Найти рассылки вакансий": "🔔 Find job newsletters",
  "🔗 <a href=\"https://hh.ru/applicant/negotiations\">Открыть отклики на hh</a>": "🔗 <a href=\"https://hh.ru/applicant/negotiations\">Open applications on hh</a>",
  "😕 Не получилось обработать это сообщение. Попробуйте ещё раз; если повторится, ошибка уже записана в журнал. Главное: /menu": "😕 Couldn't process this message. Please try again; if it happens again, the error has already been logged. Home: /menu",
+ "🙋 <b>Анкета работодателя ждёт короткий ответ</b> («Да», «Нет», вариант): ответьте кнопками в приложении hh или пришлите короткий ответ через «Править».": "🙋 <b>An employer questionnaire needs a short answer</b> (\"Yes\", \"No\", or an option): reply with the buttons in the hh app or send a short answer via \"Edit\".",
  "🙋 <b>Нужен ваш ответ</b>: {p0}": "🙋 <b>Your reply is needed</b>: {p0}",
  "🙋 <b>Рекрутер @{p0} — нужен ваш ответ</b>: {p1}\n{p2}\n\n<i>{p3}</i>": "🙋 <b>Recruiter @{p0}: your reply is needed</b>: {p1}\n{p2}\n\n<i>{p3}</i>",
  "🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n": "🙋 Reply yourself in hh chats (https://hh.ru/applicant/negotiations):\n",
