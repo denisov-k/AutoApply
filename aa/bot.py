@@ -589,7 +589,13 @@ def _cmd_main(m, text, con):
     send(*main_view(con))
 
 
-MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("setup", N_("Настройка: язык, режим, входы")),
+@command("/settings")
+def _cmd_settings(m, text, con):
+    from . import setup_wizard
+    send(*setup_wizard.settings())
+
+
+MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("settings", N_("Настройка: язык, режим, входы")),
                  ("profiles", N_("Профили поиска")))
 
 
@@ -629,7 +635,11 @@ def main_view(con) -> tuple[str, list]:
     lines.append(tr("Ждёт вас: <b>{p0}</b>", p0=n) if n else tr("Ждёт вас: ничего"))
     buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:"), (tr("🚀 Поиск сейчас"), "mn:run:")],
                [(tr("👥 Профили"), "mn:profiles:"), (tr("📊 Статистика"), "mn:stats:")],
-               [(tr("⚙️ Настройка"), "mn:setup:")]]
+               [(tr("⚙️ Настройка"), "mn:settings:")]]
+    from . import setup_wizard
+    left = len(setup_wizard.steps()[1])
+    if left:   # установка не закончена: отдельная кнопка, пока есть шаги
+        buttons.insert(0, [(tr("🧰 Установка: осталось шагов {p0}", p0=left), "mn:setup:")])
     return "\n".join(lines), buttons
 
 
@@ -637,7 +647,8 @@ def main_view(con) -> tuple[str, list]:
 def _cb_main(cb, action, key, con):
     """Кнопки главного экрана: открывают то же, что команды."""
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
-          "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts}.get(action)
+          "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts,
+          "settings": _cmd_settings, "salary": _cmd_salary}.get(action)
     if fn:
         fn({}, "/" + action, con)
     return ""

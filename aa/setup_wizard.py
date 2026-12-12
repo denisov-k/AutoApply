@@ -44,8 +44,8 @@ def _skipped(con) -> set:
     return set(json.loads(kv_get(con, "setup_skipped", "") or "[]"))
 
 
-def start(force: bool = False) -> None:
-    """Что ещё не подключено, с кнопками. force: показать и пропущенное раньше."""
+def steps(force: bool = False) -> tuple[list[str], list]:
+    """Шаги установки, которые ещё не сделаны: (описания, кнопки). force: и пропущенные раньше."""
     con = db()
     skipped = set() if force else _skipped(con)
     rows, lines = [], []
@@ -82,13 +82,32 @@ def start(force: bool = False) -> None:
         lines.append(tr("🧪 <b>Пробный режим</b>: бот ищет, оценивает и пишет письма, но ничего не отправляет. "
                         "Посмотрите сводки и письма после первых поисков, затем включите боевой режим."))
         rows.append([(tr("🚀 Включить боевой режим"), "lv:ask:"), (tr("Позже"), "w:skip:live")])
-    general = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
-               [(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:"), (tr("📬 Рассылки"), "mn:alerts:")]]
+    return lines, rows
+
+
+def start(force: bool = False) -> None:
+    """Установка: что ещё не подключено, по шагам."""
+    lines, rows = steps(force)
     if not rows:
-        _send(tr("⚙️ <b>Настройка</b>: всё подключено") + (tr(" (пропущенное можно подключить: /setup all)") if skipped else "")
-              + tr(".\n\nИзменить:"), general)
+        _send(tr("🧰 <b>Установка завершена</b>: всё подключено. Пропущенное раньше: /setup all. Изменить язык, режим, "
+                 "профиль и входы: «Настройка»."), [[(tr("⚙️ Настройка"), "mn:settings:")]])
         return
-    _send(tr("⚙️ <b>Настройка</b>\n\n") + "\n\n".join(lines) + tr("\n\nИзменить:"), rows + general)
+    _send(tr("🧰 <b>Установка</b>\n\n") + "\n\n".join(lines), rows)
+
+
+def settings() -> tuple[str, list]:
+    """Настройка: то, что меняют после установки."""
+    from . import subscribe
+    from .core import load_config
+    live = bool(load_config().get("mode", {}).get("live", False))
+    text = tr("⚙️ <b>Настройка</b>\nРежим: {p0} · подписки на рассылки ботом: {p1}",
+              p0=tr("🚀 боевой") if live else tr("🧪 пробный"),
+              p1=tr("разрешены") if subscribe.consent() else tr("не разрешены"))
+    rows = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
+            [(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:")],
+            [(tr("📬 Рассылки"), "mn:alerts:"), (tr("💰 Зарплата"), "mn:salary:")],
+            [(tr("🔑 Войти в hh"), "w:hh:"), (tr("📧 Почта"), "w:mail:"), (tr("✈️ Telegram"), "w:tg:")]]
+    return text, rows
 
 
 def _hh_ok() -> bool:

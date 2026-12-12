@@ -229,7 +229,7 @@ class MainMenu(TempEnv):
         bot.set_commands()
         method, kw = self.api[-1]
         self.assertEqual(method, "setMyCommands")
-        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "setup", "profiles"])
+        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "settings", "profiles"])
 
     def test_friendly_error(self):
         upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "from": {"id": 1}, "message_id": 1}}]
@@ -239,3 +239,31 @@ class MainMenu(TempEnv):
             bot.process_updates()
         self.assertIn("Не получилось обработать", self.sent[-1][0])
         self.assertNotIn("ascii", self.sent[-1][0])
+
+
+class InstallVsSettings(TempEnv):
+    def setUp(self):
+        super().setUp()
+        (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
+        self.sent = []
+        for p in (mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),
+                  mock.patch.object(bot, "send", lambda t, b=None: self.sent.append((t, b)))):
+            p.start()
+            self._patches.append(p)
+
+    def test_install_button_only_while_steps_left(self):
+        from aa import setup_wizard
+        with mock.patch.object(setup_wizard, "steps", return_value=(["x"], [[("a", "w:hh:")]])):
+            datas = [d for row in bot.main_view(core.db())[1] for _, d in row]
+        self.assertIn("mn:setup:", datas)
+        with mock.patch.object(setup_wizard, "steps", return_value=([], [])):
+            datas = [d for row in bot.main_view(core.db())[1] for _, d in row]
+        self.assertNotIn("mn:setup:", datas)
+        self.assertIn("mn:settings:", datas)
+
+    def test_settings_screen(self):
+        from aa import setup_wizard
+        text, rows = setup_wizard.settings()
+        datas = [d for row in rows for _, d in row]
+        for d in ("mn:lang:", "mn:live:", "w:facts:", "w:profile:", "mn:alerts:", "w:hh:"):
+            self.assertIn(d, datas)
