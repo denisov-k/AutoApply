@@ -392,98 +392,170 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
             log.warning("menu edit: %s", e)
 
 
-# ------------------------------------------------------------------ обработка нажатий
+# ------------------------------------------------------------------ маршрутизация: команды, ожидания ответа, кнопки
+#
+# COMMANDS: префикс команды -> обработчик (m, text, con). Порядок важен: длинные префиксы раньше (/profiles до /profile).
+# AWAITS: вид ожидания ответа (первая часть kv await_edit «вид:ключ») -> Await(обработчик(m, key, text, con), ...).
+# CALLBACKS: вид кнопки (первая часть callback_data «вид:действие:ключ») -> обработчик(cb, action, key, con) -> заметка.
+# Новая команда, анкета или кнопка: функция и одна запись в таблице, без правки _handle_text/_handle_callback.
+
+from dataclasses import dataclass  # noqa: E402
+from typing import Callable  # noqa: E402
+
+COMMANDS: list[tuple[str, Callable]] = []
+CALLBACKS: dict[str, Callable] = {}
+
+
+@dataclass
+class Await:
+    handle: Callable                         # (m, key, text, con) -> None
+    secret: Callable = lambda key: False     # удалить сообщение пользователя из чата (пароли, ключи, коды)
+    exclusive: bool = False                  # не отдавать текст в ответ на вопрос из формы, пока ждём это
+
+
+AWAITS: dict[str, Await] = {}
+
+
+def command(*prefixes: str):
+    def deco(fn):
+        for p in prefixes:
+            COMMANDS.append((p, fn))
+        COMMANDS.sort(key=lambda x: -len(x[0]))
+        return fn
+    return deco
+
+
+def callback(kind: str):
+    def deco(fn):
+        CALLBACKS[kind] = fn
+        return fn
+    return deco
+
+
+def awaiting(kind: str, secret: Callable = lambda key: False, exclusive: bool = False):
+    def deco(fn):
+        AWAITS[kind] = Await(fn, secret, exclusive)
+        return fn
+    return deco
+
+
+def _delete_message(m: dict) -> None:
+    try:
+        _api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+    except Exception:  # noqa: BLE001
+        send("Не смог удалить сообщение с секретом, удалите его сами.")
+
+
+# ------------------------------------------------------------------ кнопки
+
+@callback("m")
+def _cb_menu(cb, action, key, con):
+    _menu_callback(cb, action, key)
+    return None   # меню отвечает само
+
+
+@callback("v")
+def _cb_vacancy(cb, action, key, con):
+    row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
+    if not row:
+        return "не найдено"
+    if action == "skip":
+        set_status(con, row["id"], "skipped", "пропущено вручную")
+        return "⏭ пропущено"
+    if action == "done":
+        set_status(con, row["id"], "done", "отправлено вручную", applied_at=now_iso())
+        return "✅ отмечено как отправленное"
+    if action == "edit":
+        kv_set(con, "await_edit", f"v:{key}")
+        return "✏️ пришлите новый текст письма следующим сообщением"
+    if action == "send":
+        from . import hh
+        t = hh.tool()
+        resumes = hh.resume_map(t, load_config())
+        res = hh.apply(t, row["id"].split(":", 1)[1], resumes.get(row["resume_variant"] or "B"), row["letter"] or "")
+        if res == "ok":
+            set_status(con, row["id"], "applied", "отклик по кнопке", applied_at=now_iso())
+            return "✅ отклик отправлен"
+        return "🧪 у вакансии тест — откликнитесь по ссылке вручную" if res == "test" else f"❌ {res}"
+    return ""
+
+
+@callback("w")
+def _cb_wizard(cb, action, key, con):   # мастер настройки, анкеты, профили (aa/setup_wizard.py)
+    from . import setup_wizard
+    return setup_wizard.on_button(action, key)
+
+
+@callback("s")
+def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/salary.py)
+    from . import salary
+    return salary.on_button(con, action)
+
+
+@callback("e")
+def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/inbox.py)
+    from . import inbox
+    con.execute(inbox.SCHEMA)
+    row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
+    if not row:
+        return "не найдено"
+    if action == "skip":
+        con.execute("UPDATE mail_replies SET status='skipped' WHERE key=?", (key,))
+        con.commit()
+        return "⏭ пропущено"
+    if action == "edit":
+        kv_set(con, "await_edit", f"e:{key}")
+        return "✏️ пришлите текст ответа следующим сообщением"
+    if action == "send" and row["status"] != "sent":
+        inbox.reply(row)
+        con.execute("UPDATE mail_replies SET status='sent' WHERE key=?", (key,))
+        con.commit()
+        return f"✅ ответ отправлен на {row['from_addr']}"
+    return "уже отправлено"
+
+
+@callback("c")
+def _cb_chat(cb, action, key, con):   # ответ работодателю в чате hh
+    chat_s, msg_s = key.split(":")
+    where = (chat_s, msg_s)
+    row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", where).fetchone()
+    if not row:
+        return "не найдено"
+    if action == "skip":
+        con.execute("UPDATE chat_replies SET status='skipped' WHERE chat_id=? AND message_id=?", where)
+        con.commit()
+        return "⏭ пропущено"
+    if action == "edit":
+        kv_set(con, "await_edit", f"c:{key}")
+        return "✏️ пришлите новый текст ответа следующим сообщением"
+    if action == "draft":
+        from . import brain
+        vac, _, comp = (row["vacancy"] or "").partition(" — ")
+        res = brain.answer_chats([{"chat_id": int(chat_s), "message_id": int(msg_s), "is_bot": False,
+                                   "vacancy": vac, "company": comp, "history": row["question"]}])
+        answer = ((res or [{}])[0].get("answer") or "").strip()
+        con.execute("UPDATE chat_replies SET answer=?, status='pending' WHERE chat_id=? AND message_id=?", (answer,) + where)
+        con.commit()
+        body, buttons = chat_card(con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", where).fetchone())
+        send(body, buttons)
+        return "✍️ черновик готов"
+    if action == "send":
+        from . import hh
+        hh.send_chat(hh.tool(), chat_s if str(chat_s).startswith("n") else int(chat_s), row["answer"])
+        con.execute("UPDATE chat_replies SET status='sent' WHERE chat_id=? AND message_id=?", where)
+        con.commit()
+        return "✅ ответ отправлен в чат hh"
+    return ""
+
 
 def _handle_callback(cb: dict) -> None:
     data = cb.get("data", "")
     msg = cb.get("message") or {}
-    con = db()
     kind, action, key = (data.split(":", 2) + ["", ""])[:3]
-    note = ""
-    if kind == "m":
-        _menu_callback(cb, action, key)
+    fn = CALLBACKS.get(kind)
+    note = fn(cb, action, key, db()) if fn else ""
+    if note is None:
         return
-    if kind == "v":
-        row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
-        if not row:
-            note = "не найдено"
-        elif action == "skip":
-            set_status(con, row["id"], "skipped", "пропущено вручную")
-            note = "⏭ пропущено"
-        elif action == "done":
-            set_status(con, row["id"], "done", "отправлено вручную", applied_at=now_iso())
-            note = "✅ отмечено как отправленное"
-        elif action == "edit":
-            kv_set(con, "await_edit", f"v:{key}")
-            note = "✏️ пришлите новый текст письма следующим сообщением"
-        elif action == "send":
-            from . import hh
-            t = hh.tool()
-            resumes = hh.resume_map(t, load_config())
-            res = hh.apply(t, row["id"].split(":", 1)[1], resumes.get(row["resume_variant"] or "B"), row["letter"] or "")
-            if res == "ok":
-                set_status(con, row["id"], "applied", "отклик по кнопке", applied_at=now_iso())
-                note = "✅ отклик отправлен"
-            elif res == "test":
-                note = "🧪 у вакансии тест — откликнитесь по ссылке вручную"
-            else:
-                note = f"❌ {res}"
-    elif kind == "w":   # мастер настройки (aa/setup_wizard.py)
-        from . import setup_wizard
-        note = setup_wizard.on_button(action, key)
-    elif kind == "s":   # пороги зарплаты (aa/salary.py)
-        from . import salary
-        note = salary.on_button(con, action)
-    elif kind == "e":   # ответ работодателю на почту (aa/inbox.py)
-        from . import inbox
-        con.execute(inbox.SCHEMA)
-        row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
-        if not row:
-            note = "не найдено"
-        elif action == "skip":
-            con.execute("UPDATE mail_replies SET status='skipped' WHERE key=?", (key,))
-            con.commit()
-            note = "⏭ пропущено"
-        elif action == "edit":
-            kv_set(con, "await_edit", f"e:{key}")
-            note = "✏️ пришлите текст ответа следующим сообщением"
-        elif action == "send" and row["status"] != "sent":
-            inbox.reply(row)
-            con.execute("UPDATE mail_replies SET status='sent' WHERE key=?", (key,))
-            con.commit()
-            note = f"✅ ответ отправлен на {row['from_addr']}"
-        else:
-            note = "уже отправлено"
-    elif kind == "c":
-        chat_s, msg_s = key.split(":")
-        row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", (chat_s, msg_s)).fetchone()
-        if not row:
-            note = "не найдено"
-        elif action == "skip":
-            con.execute("UPDATE chat_replies SET status='skipped' WHERE chat_id=? AND message_id=?", (chat_s, msg_s))
-            con.commit()
-            note = "⏭ пропущено"
-        elif action == "edit":
-            kv_set(con, "await_edit", f"c:{key}")
-            note = "✏️ пришлите новый текст ответа следующим сообщением"
-        elif action == "draft":
-            from . import brain
-            vac, _, comp = (row["vacancy"] or "").partition(" — ")
-            res = brain.answer_chats([{"chat_id": int(chat_s), "message_id": int(msg_s), "is_bot": False,
-                                       "vacancy": vac, "company": comp, "history": row["question"]}])
-            answer = ((res or [{}])[0].get("answer") or "").strip()
-            con.execute("UPDATE chat_replies SET answer=?, status='pending' WHERE chat_id=? AND message_id=?", (answer, chat_s, msg_s))
-            con.commit()
-            row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", (chat_s, msg_s)).fetchone()
-            body, buttons = chat_card(row)
-            send(body, buttons)
-            note = "✍️ черновик готов"
-        elif action == "send":
-            from . import hh
-            hh.send_chat(hh.tool(), chat_s if str(chat_s).startswith("n") else int(chat_s), row["answer"])
-            con.execute("UPDATE chat_replies SET status='sent' WHERE chat_id=? AND message_id=?", (chat_s, msg_s))
-            con.commit()
-            note = "✅ ответ отправлен в чат hh"
     try:
         _api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190])
         if note and msg and not note.startswith("✏️"):
@@ -493,75 +565,223 @@ def _handle_callback(cb: dict) -> None:
         log.warning("callback reply: %s", e)
 
 
+# ------------------------------------------------------------------ команды
+
+@command("/run")
+def _cmd_run(m, text, con):
+    subprocess.Popen([sys.executable, str(ROOT / "run.py"), "run"], cwd=ROOT,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    send("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении.")
+
+
+@command("/queue", "/menu")
+def _cmd_menu(m, text, con):
+    send_menu()
+
+
+@command("/forms")
+def _cmd_forms(m, text, con):
+    rows = _menu_rows(con, "f")
+    q = ROOT / "work" / "forms_queue.json"
+    n_hr = sum(1 for x in json.loads(q.read_text(encoding="utf-8")) if not x.get("done")) if q.exists() else 0
+    if not rows and not n_hr:
+        send("Очередь форм пуста.")
+        return
+    lines = [f"📝 <b>Очередь форм</b>: откликов через сайты {len(rows)}, анкет от HR {n_hr}"]
+    for r in rows[:15]:
+        lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:60])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
+    lines.append("\n" + forms_howto())
+    send("\n".join(lines))
+
+
+@command("/salary")
+def _cmd_salary(m, text, con):
+    # /salary: пороги сейчас и по рынку; /salary NL DE: страны поиска, сбор вакансий по ним и предложение
+    from . import salary
+    codes = [c.upper() for c in re.findall(r"\b[A-Za-z]{2}\b", text[7:])]
+    if codes:
+        send(f"💰 Собираю вакансии с вилкой по {', '.join(codes)}, это пара минут.")
+        threading.Thread(target=salary.set_countries, args=(load_config(), codes), daemon=True).start()
+        return
+    if (kv_get(con, "await_edit") or "").startswith("k:"):
+        kv_set(con, "await_edit", "")
+    txt = salary.propose(load_config(), con, force=True)
+    if not kv_get(con, "salary_pending"):
+        send(txt)
+
+
+@command("/manual")
+def _cmd_manual(m, text, con):
+    rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC LIMIT 30").fetchall()
+    if not rows:
+        send("Список пуст.")
+        return
+    lines = ["🌍 <b>Откликнуться вручную</b> (Telegram и сайты; письмо по ссылке /letter_N)"]
+    for r in rows:
+        lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:70])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
+    send("\n".join(lines))
+
+
+@command("/letter_")
+def _cmd_letter(m, text, con):
+    rid = text.split("_", 1)[1].split("@")[0]
+    row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rid,)).fetchone()
+    if row:
+        body, buttons = vacancy_card(row)
+        send(body, buttons)
+
+
+@command("/claude", "/new")
+def _cmd_claude(m, text, con):
+    task = text.split(maxsplit=1)[1] if " " in text else ""
+    new = text.startswith("/claude_new") or text.startswith("/new")
+    if not task:
+        send("Напишите задачу: <code>/claude обнови список каналов</code>. Новый разговор — /claude_new &lt;задача&gt;.")
+        return
+    _start_claude(task, new)
+
+
+@command("/stats")
+def _cmd_stats(m, text, con):
+    from .report import stats_text
+    send(stats_text(con))
+
+
+@command("/facts")
+def _cmd_facts(m, text, con):
+    from . import facts_wizard
+    facts_wizard.start()
+
+
+@command("/profiles")
+def _cmd_profiles(m, text, con):
+    from . import profiles
+    cur, all_ = profiles.active(con), profiles.names()
+    if cur not in all_:
+        all_ = sorted(set(all_) | {cur})
+    rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}")] for n in all_]
+    rows.append([("➕ Новый профиль", "w:prn:")])
+    send("👥 <b>Профили поиска</b>: у каждого свои критерии, факты, стиль писем и настройки поиска. "
+         f"Активный: <b>{_e(cur)}</b>. Нажмите на профиль, чтобы переключиться.", rows)
+
+
+@command("/profile")
+def _cmd_profile(m, text, con):
+    from . import profile_wizard
+    profile_wizard.start()
+
+
+@command("/alerts")
+def _cmd_alerts(m, text, con):
+    from . import profile_wizard
+    if "find" in text:
+        threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
+    else:
+        send(profile_wizard.status())
+
+
+@command("/setup")
+def _cmd_setup(m, text, con):
+    from . import setup_wizard
+    if (kv_get(con, "await_edit") or "").startswith("w:"):
+        kv_set(con, "await_edit", "")
+    setup_wizard.start(force="all" in text)
+
+
+START_TEXT = ("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. "
+              "Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), "
+              "/profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /setup. "
+              "Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
+
+
+@command("/start")
+def _cmd_start(m, text, con):
+    from . import setup_wizard
+    send(START_TEXT)
+    setup_wizard.start()
+
+
+# ------------------------------------------------------------------ ожидания ответа
+
+def _is_secret_step(key: str) -> bool:
+    from . import setup_wizard
+    return key in setup_wizard.SECRET_STEPS or key.startswith("key_")
+
+
+@awaiting("w", secret=_is_secret_step, exclusive=True)
+def _aw_wizard(m, key, text, con):   # мастер настройки и анкеты: пароли и ключи удаляются из чата, значения в .env
+    from . import setup_wizard
+    setup_wizard.on_text(key, text)
+
+
+@awaiting("k", secret=lambda key: True, exclusive=True)
+def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить в secrets/
+    from . import salary
+    err = salary.on_key(text)
+    if err:
+        kv_set(con, "await_edit", f"k:{key}")
+        send(err)
+        return
+    countries = [c for c in salary.targets(load_config(), con) if c in salary.ADZUNA] or [
+        c for c in key.split(",") if c in salary.ADZUNA]
+    if not countries:
+        send("🔑 Ключ Adzuna сохранён. Страны поиска для Adzuna задаются так: /salary NL DE")
+        return
+    send(f"🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {', '.join(countries)}, это пара минут.")
+    threading.Thread(target=salary.set_countries, args=(load_config(), countries), daemon=True).start()
+
+
+@awaiting("f")
+def _aw_form_answer(m, key, text, con):   # правка ответа в черновике анкеты: «7: новый ответ»
+    mm = re.match(r"\s*№?\s*(\d+)\s*[:.)]\s*(.+)", text, re.S)
+    if not mm:
+        send("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ».")
+        return
+    from . import forms
+    kv_set(con, "await_edit", f"f:{key}")   # режим остаётся: можно прислать следующую правку
+    send(forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
+         + ". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету».")
+
+
+@awaiting("s")
+def _aw_salary(m, key, text, con):
+    from . import salary
+    send(salary.on_text(con, text))
+
+
+@awaiting("v")
+def _aw_letter(m, key, text, con):
+    con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, key))
+    con.commit()
+    body, buttons = vacancy_card(con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone())
+    send("Текст обновлён:\n\n" + body, buttons)
+
+
+@awaiting("e")
+def _aw_mail(m, key, text, con):
+    from . import inbox
+    con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
+    con.commit()
+    body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
+    send("Текст обновлён:\n\n" + body, buttons)
+
+
+@awaiting("c")
+def _aw_chat(m, key, text, con):
+    chat_s, msg_s = key.split(":")
+    con.execute("UPDATE chat_replies SET answer=? WHERE chat_id=? AND message_id=?", (text, chat_s, msg_s))
+    con.commit()
+    body, buttons = chat_card(con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
+                                          (chat_s, msg_s)).fetchone())
+    send("Текст обновлён:\n\n" + body, buttons)
+
+
+# ------------------------------------------------------------------ входящее сообщение
+
 def _handle_text(m: dict) -> None:
+    """Порядок: файл → команда → ответ на вопрос из формы → капча → ожидаемый ответ → задача для Claude."""
     text = (m.get("text") or "").strip()
     con = db()
-    if text.startswith("/run"):
-        subprocess.Popen([sys.executable, str(ROOT / "run.py"), "run"], cwd=ROOT,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        send("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении.")
-        return
-    if text.startswith("/queue") or text.startswith("/menu"):
-        send_menu()
-        return
-    if text.startswith("/forms"):
-        rows = _menu_rows(con, "f")
-        n_hr = 0
-        q = ROOT / "work" / "forms_queue.json"
-        if q.exists():
-            n_hr = sum(1 for x in json.loads(q.read_text(encoding="utf-8")) if not x.get("done"))
-        if not rows and not n_hr:
-            send("Очередь форм пуста.")
-            return
-        lines = [f"📝 <b>Очередь форм</b>: откликов через сайты {len(rows)}, анкет от HR {n_hr}"]
-        for r in rows[:15]:
-            lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:60])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
-        lines.append("\n" + forms_howto())
-        send("\n".join(lines))
-        return
-    if text.startswith("/salary"):
-        # /salary: пороги сейчас и по рынку; /salary NL DE: страны поиска, сбор вакансий по ним и предложение
-        from . import salary
-        codes = [c.upper() for c in re.findall(r"\b[A-Za-z]{2}\b", text[7:])]
-        if codes:
-            send(f"💰 Собираю вакансии с вилкой по {', '.join(codes)}, это пара минут.")
-            threading.Thread(target=salary.set_countries, args=(load_config(), codes), daemon=True).start()
-            return
-        if (kv_get(con, "await_edit") or "").startswith("k:"):
-            kv_set(con, "await_edit", "")
-        txt = salary.propose(load_config(), con, force=True)
-        if not kv_get(con, "salary_pending"):
-            send(txt)
-        return
-    if text.startswith("/manual"):
-        rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC LIMIT 30").fetchall()
-        if not rows:
-            send("Список пуст.")
-            return
-        lines = ["🌍 <b>Откликнуться вручную</b> (Telegram и сайты; письмо по ссылке /letter_N)"]
-        for r in rows:
-            lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:70])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
-        send("\n".join(lines))
-        return
-    if text.startswith("/letter_"):
-        rid = text.split("_", 1)[1].split("@")[0]
-        row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rid,)).fetchone()
-        if row:
-            body, buttons = vacancy_card(row)
-            send(body, buttons)
-        return
-    if text.startswith("/claude") or text.startswith("/new"):
-        task = text.split(maxsplit=1)[1] if " " in text else ""
-        new = text.startswith("/claude_new") or text.startswith("/new")
-        if not task:
-            send("Напишите задачу: <code>/claude обнови список каналов</code>. Новый разговор — /claude_new &lt;задача&gt;.")
-            return
-        _start_claude(task, new)
-        return
-    if text.startswith("/stats"):
-        from .report import stats_text
-        send(stats_text(con))
-        return
     if m.get("document"):   # файл: сейчас бот ждёт только резюме (/facts)
         if (kv_get(con, "await_edit") or "") == "w:fx_cv":
             from . import facts_wizard
@@ -570,46 +790,16 @@ def _handle_text(m: dict) -> None:
         else:
             send("Файлы бот принимает, когда ждёт резюме: /facts")
         return
-    if text.startswith("/facts"):
-        from . import facts_wizard
-        facts_wizard.start()
-        return
-    if text.startswith("/profiles"):
-        from . import profiles
-        cur, all_ = profiles.active(con), profiles.names()
-        if cur not in all_:
-            all_ = sorted(set(all_) | {cur})
-        rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}")] for n in all_]
-        rows.append([("➕ Новый профиль", "w:prn:")])
-        send("👥 <b>Профили поиска</b>: у каждого свои критерии, факты, стиль писем и настройки поиска. "
-             f"Активный: <b>{_e(cur)}</b>. Нажмите на профиль, чтобы переключиться.", rows)
-        return
-    if text.startswith("/profile"):
-        from . import profile_wizard
-        profile_wizard.start()
-        return
-    if text.startswith("/alerts"):
-        from . import profile_wizard
-        if "find" in text:
-            threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
-        else:
-            send(profile_wizard.status())
-        return
-    if text.startswith("/setup"):
-        from . import setup_wizard
-        if (kv_get(con, "await_edit") or "").startswith("w:"):
-            kv_set(con, "await_edit", "")
-        setup_wizard.start(force="all" in text)
-        return
-    if text.startswith("/start"):
-        from . import setup_wizard
-        send("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор.")
-        setup_wizard.start()
-        return
-    if text and not text.startswith("/") and not (kv_get(con, "await_edit") or "")[:2] in ("k:", "w:"):
-        from . import owner   # вопрос из формы на сайте (если бот не ждёт ключ: он не должен уйти в форму): ответ реплаем или пока сервер ждёт
-        reply_to = (m.get("reply_to_message") or {}).get("message_id")
-        note = owner.take_reply(con, reply_to, text)
+    for prefix, fn in COMMANDS:
+        if text.startswith(prefix):
+            fn(m, text, con)
+            return
+    pending = kv_get(con, "await_edit") or ""
+    kind, _, key = pending.partition(":")
+    spec = AWAITS.get(kind)
+    if text and not text.startswith("/") and not (spec and spec.exclusive):
+        from . import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
+        note = owner.take_reply(con, (m.get("reply_to_message") or {}).get("message_id"), text)
         if note:
             send(note)
             return
@@ -618,70 +808,14 @@ def _handle_text(m: dict) -> None:
         kv_set(con, "captcha_answer", text)
         send("Принял, отправляю капчу.")
         return
-    pending = kv_get(con, "await_edit")
-    if pending:
+    if spec:
         kv_set(con, "await_edit", "")
-        kind, key = pending.split(":", 1)
-        if kind == "w":   # мастер настройки: пароли и ключи удаляются из чата, значения уходят в .env
-            from . import setup_wizard
-            if key in setup_wizard.SECRET_STEPS or key.startswith("key_"):
-                try:
-                    _api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
-                except Exception:  # noqa: BLE001
-                    send("Не смог удалить сообщение с секретом, удалите его сами.")
-            setup_wizard.on_text(key, text)
-            return
-        if kind == "k":   # ключ Adzuna для зарплат по странам: сохранить в secrets/, сообщение удалить из чата
-            from . import salary
-            try:
-                _api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
-            except Exception:  # noqa: BLE001
-                send("Не смог удалить сообщение с ключом, удалите его сами.")
-            err = salary.on_key(text)
-            if err:
-                kv_set(con, "await_edit", pending)
-                send(err)
-                return
-            countries = [c for c in salary.targets(load_config(), con) if c in salary.ADZUNA] or [
-                c for c in key.split(",") if c in salary.ADZUNA]
-            if not countries:
-                send("🔑 Ключ Adzuna сохранён. Страны поиска для Adzuna задаются так: /salary NL DE")
-                return
-            send(f"🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {', '.join(countries)}, это пара минут.")
-            threading.Thread(target=salary.set_countries, args=(load_config(), countries), daemon=True).start()
-            return
-        if kind == "f":   # правка ответа в черновике анкеты: «7: новый ответ»
-            m = re.match(r"\s*№?\s*(\d+)\s*[:.)]\s*(.+)", text, re.S)
-            if not m:
-                send("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ».")
-                return
-            from . import forms
-            kv_set(con, "await_edit", pending)   # режим остаётся: можно прислать следующую правку
-            send(forms.set_answer(con, key, int(m.group(1)), m.group(2))
-                 + ". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету».")
-            return
-        if kind == "s":
-            from . import salary
-            send(salary.on_text(con, text))
-            return
-        if kind == "v":
-            con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, key))
-            con.commit()
-            row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
-            body, buttons = vacancy_card(row)
-        elif kind == "e":
-            from . import inbox
-            con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
-            con.commit()
-            body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
-        else:
-            chat_s, msg_s = key.split(":")
-            con.execute("UPDATE chat_replies SET answer=? WHERE chat_id=? AND message_id=?", (text, chat_s, msg_s))
-            con.commit()
-            row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", (chat_s, msg_s)).fetchone()
-            body, buttons = chat_card(row)
-        send("Текст обновлён:\n\n" + body, buttons)
+        if spec.secret(key):
+            _delete_message(m)
+        spec.handle(m, key, text, con)
         return
+    if pending:
+        kv_set(con, "await_edit", "")   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
     if text and not text.startswith("/"):
         # обычное сообщение = задача для Claude на сервере (продолжаем текущий разговор)
         _start_claude(text, False)
