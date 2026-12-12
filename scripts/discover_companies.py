@@ -66,7 +66,8 @@ def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
         "(jobs.ashbyhq.com/<slug>), SmartRecruiters (jobs.smartrecruiters.com/<slug>), Workable "
         "(apply.workable.com/<slug>), Recruitee (<slug>.recruitee.com), Personio (<slug>.jobs.personio.de) "
         "или Teamtailor (<slug>.teamtailor.com).\n"
-        "Ответь ТОЛЬКО JSON-массивом до 30 объектов: "
+        "Ищи и работодателей, и кадровые агентства в странах кандидата, на языке этих стран и на английском.\n"
+        "Ответь ТОЛЬКО JSON-массивом до 40 объектов: "
         '[{"ats": "ashby", "slug": "examplecorp", "name": "Example Corp"}]. '
         "Slug бери только из адресов, которые реально видел в результатах поиска, ничего не выдумывай."
     )
@@ -82,12 +83,12 @@ def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
         return []
     res = []
     for it in items:
-        if isinstance(it, dict) and it.get("ats") in API and re.fullmatch(r"[A-Za-z0-9_.-]+", str(it.get("slug", ""))):
+        if isinstance(it, dict) and (it.get("ats") in API or it.get("ats") in ATS_FEED) and re.fullmatch(r"[A-Za-z0-9_.-]+", str(it.get("slug", ""))):
             res.append({"ats": it["ats"], "slug": it["slug"], "name": str(it.get("name") or it["slug"])[:60]})
     return res
 
 
-def cc_candidates(con, have: set[str]) -> list[dict]:
+def cc_candidates(con, have: set[str], limit: int = CC_PER_RUN) -> list[dict]:
     """Компании из списков Common Crawl (work/ats_cc/<система>.json), ещё не проверенные. Поровну с каждой системы."""
     import random
     d = ROOT / "work" / "ats_cc"
@@ -99,13 +100,13 @@ def cc_candidates(con, have: set[str]) -> list[dict]:
         random.shuffle(slugs)
         pools.append([{"ats": ats, "slug": s, "name": s.replace("-", " ").title()} for s in slugs])
     out = []
-    while pools and len(out) < CC_PER_RUN:
+    while pools and len(out) < limit:
         for p in list(pools):
             if p:
                 out.append(p.pop())
             else:
                 pools.remove(p)
-    return out[:CC_PER_RUN]
+    return out[:limit]
 
 
 def check(c: httpx.Client, ats: str, slug: str, title_rx: AtsTitle) -> tuple[int, int]:
@@ -147,7 +148,8 @@ def main() -> None:
     cands = json.loads(kv_get(con, "co_pending", "[]") or "[]")
     if not args.no_claude:
         cands += claude_candidates(roles, conditions)
-    cands += cc_candidates(con, have)
+    # новый профиль (мало своих компаний): архив проверяем шире, иначе узкие роли почти не попадаются
+    cands += cc_candidates(con, have, CC_PER_RUN * 5 if len(have) < 5 else CC_PER_RUN)
     seen, added, rejected, pending = set(), [], [], []
     with httpx.Client(timeout=20, follow_redirects=True) as c:
         for it in cands:

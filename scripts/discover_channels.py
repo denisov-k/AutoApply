@@ -59,7 +59,12 @@ NOT_CHANNELS = {"joinchat", "share", "addstickers", "addemoji", "proxy", "socks"
                 "addlist", "contact", "setlanguage", "confirmphone", "bg", "s"}
 JOB_RE = re.compile(r"ваканси|vacanc|hiring|we.?re looking|ищем|требуется|требования|requirements|обязанност|"
                     r"зарплат|з/п|salary|вилка|\$\d|\d\s?(?:000|к|k)\b|₽|оклад|удал[её]нн|remote|релокац|relocat|"
-                    r"откликнуться|резюме|#job|#ваканси|#vacancy", re.I)
+                    r"откликнуться|резюме|#job|#ваканси|#vacancy|"
+                    # другие языки: вакансия, зарплата, жильё, в час (uk, pl, ro, nl, de, fr, es, pt, it, lt, lv, cs)
+                    r"вакансі|робот[аи]|зарплат|житло|прожив|praca|ofert|wynagrodz|zakwater|stawk|loc de munc|salariu|cazare|"
+                    r"vacature|salaris|huisvest|uurloon|stelle|gehalt|unterkunft|stundenlohn|emploi|salaire|logement|"
+                    r"empleo|salario|alojamiento|emprego|alojamento|lavoro|stipendio|alloggio|darbas|atlyginim|darbs|alga|"
+                    r"práce|mzda|ubytov|€\s?\d|\d\s?€|/\s?(?:h|hr|hour|час|godz|uur|std)", re.I)
 # Канал подходит, если в вакансиях есть ваши ключевые слова. Задаётся в config.toml: [telegram] fit_regex.
 # По умолчанию: любые вакансии разработчиков («AI» и «lead» сами по себе встречаются и в маркетинге/медиа).
 FIT_DEFAULT = ("разработчик|программист|developer|engineer|инженер|team.?lead|tech.?lead|тимлид|техлид|\\bcto\\b|head of (?:dev|engineering)|руководител\\w* разработ")
@@ -205,7 +210,10 @@ def claude_candidates() -> list[str]:
         "Найди через веб-поиск публичные Telegram-каналы (не чаты и не боты), где регулярно публикуют вакансии "
         "для таких ролей:\n" + roles + "\n\nНужны каналы, активные в последние месяцы, на языках кандидата и стран, "
         "где он ищет работу:\n" + langs + "\n"
-        "Ответь ТОЛЬКО JSON-массивом юзернеймов каналов без @, до 40 штук, например [\"channel_one\", \"channel_two\"]. "
+        "Если кандидат ищет работу за границей, ищи и каналы на языках людей, которые часто едут работать в эти страны "
+        "(например, каналы о работе в стране для иностранцев на украинском, польском, румынском, русском), "
+        "и каналы кадровых агентств, которые нанимают иностранцев.\n"
+        "Ответь ТОЛЬКО JSON-массивом юзернеймов каналов без @, до 60 штук, например [\"channel_one\", \"channel_two\"]. "
         "Только юзернеймы, которые ты реально видел в результатах поиска, ничего не выдумывай."
     )
     r = llm.run(prompt, "channels_search", timeout=900, tools="WebSearch", check=False)
