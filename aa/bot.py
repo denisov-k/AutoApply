@@ -589,6 +589,12 @@ def _cmd_main(m, text, con):
     send(*main_view(con))
 
 
+@command("/accounts")
+def _cmd_accounts(m, text, con):
+    from . import setup_wizard
+    send(*setup_wizard.accounts())
+
+
 @command("/settings")
 def _cmd_settings(m, text, con):
     from . import setup_wizard
@@ -648,7 +654,7 @@ def _cb_main(cb, action, key, con):
     """Кнопки главного экрана: открывают то же, что команды."""
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
           "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts,
-          "settings": _cmd_settings, "salary": _cmd_salary}.get(action)
+          "settings": _cmd_settings, "salary": _cmd_salary, "accounts": _cmd_accounts}.get(action)
     if fn:
         fn({}, "/" + action, con)
     return ""

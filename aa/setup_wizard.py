@@ -106,8 +106,33 @@ def settings() -> tuple[str, list]:
     rows = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
             [(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:")],
             [(tr("📬 Рассылки"), "mn:alerts:"), (tr("💰 Зарплата"), "mn:salary:")],
-            [(tr("🔑 Войти в hh"), "w:hh:"), (tr("📧 Почта"), "w:mail:"), (tr("✈️ Telegram"), "w:tg:")]]
+            [(tr("🔑 Аккаунты"), "mn:accounts:")]]
     return text, rows
+
+
+def accounts() -> tuple[str, list]:
+    """Аккаунты и ключи: что подключено, кнопки подключить или войти заново."""
+    from . import keys, mail
+    from .salary import _adzuna_key
+    ok, no = "✅", "—"
+    hh_ok = _hh_ok()
+    mail_ok = mail.configured()
+    tg_ok = (SECRETS / "tg_user.session").exists()
+    sj_ok = bool(keys.get("superjob"))
+    az_ok = bool(_adzuna_key())
+    lines = [tr("🔑 <b>Аккаунты</b>"),
+             tr("{p0} hh.ru: отклики и ответы работодателей", p0=ok if hh_ok else no),
+             tr("{p0} Почта: письма работодателям, ответы, рассылки вакансий{p1}", p0=ok if mail_ok else no,
+                p1=f" ({html.escape(os.environ.get('SMTP_USER', ''))})" if mail_ok else ""),
+             tr("{p0} Telegram: сообщения рекрутёрам с вашего аккаунта", p0=ok if tg_ok else no),
+             tr("{p0} SuperJob: ключ API", p0=ok if sj_ok else no),
+             tr("{p0} Adzuna: ключ API (платный)", p0=ok if az_ok else no)]
+    rows = [[(tr("🔑 Войти в hh заново") if hh_ok else tr("🔑 Войти в hh"), "w:hh:")],
+            [(tr("📧 Почта: заменить") if mail_ok else tr("📧 Подключить почту"), "w:mail:")],
+            [(tr("✈️ Telegram: войти заново") if tg_ok else tr("✈️ Подключить Telegram"), "w:tg:")],
+            [(tr("SuperJob: новый ключ") if sj_ok else tr("SuperJob: ключ"), "w:key:superjob")]]
+    return "\n".join(lines), rows
+
 
 
 def _hh_ok() -> bool:
@@ -157,6 +182,10 @@ def on_button(action: str, key: str) -> str:
     if action.startswith("pf_"):
         from . import profile_wizard
         return profile_wizard.on_button(action)
+    if action == "key":   # новый ключ API (aa/keys.py)
+        from . import keys
+        keys.ask(key)
+        return ""
     if action == "hh":
         _ask("hh_phone", tr("🔑 Пришлите номер телефона от аккаунта hh.ru (или почту, если входите по ней). hh пришлёт код, я попрошу его следующим сообщением."))
         return ""

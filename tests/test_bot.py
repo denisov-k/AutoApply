@@ -265,5 +265,9 @@ class InstallVsSettings(TempEnv):
         from aa import setup_wizard
         text, rows = setup_wizard.settings()
         datas = [d for row in rows for _, d in row]
-        for d in ("mn:lang:", "mn:live:", "w:facts:", "w:profile:", "mn:alerts:", "w:hh:"):
+        for d in ("mn:lang:", "mn:live:", "w:facts:", "w:profile:", "mn:alerts:", "mn:accounts:"):
             self.assertIn(d, datas)
+        with mock.patch.object(setup_wizard, "_hh_ok", return_value=True):
+            text, rows = setup_wizard.accounts()
+        self.assertIn("✅ hh.ru", text)
+        self.assertIn("w:hh:", [d for row in rows for _, d in row])
