@@ -142,6 +142,7 @@ class ExtractJson(TempEnv):
     def test_variants(self):
         self.assertEqual(brain._extract_json('```json\n[{"a": 1}]\n```'), [{"a": 1}])
         self.assertEqual(brain._extract_json('Вот ответ: {"x": "y"} готово'), {"x": "y"})
+        self.assertEqual(brain._extract_json('[{"a": "x } y"}\n}\n]'), [{"a": "x } y"}])   # лишняя скобка от модели
 
 
 class ResumeByLanguage(TempEnv):
