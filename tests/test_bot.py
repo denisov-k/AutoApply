@@ -229,7 +229,7 @@ class MainMenu(TempEnv):
         bot.set_commands()
         method, kw = self.api[-1]
         self.assertEqual(method, "setMyCommands")
-        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "setup", "profiles", "lang"])
+        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "setup", "profiles"])
 
     def test_friendly_error(self):
         upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "from": {"id": 1}, "message_id": 1}}]

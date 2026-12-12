@@ -589,8 +589,8 @@ def _cmd_main(m, text, con):
     send(*main_view(con))
 
 
-MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("setup", N_("Настройка")),
-                 ("profiles", N_("Профили поиска")), ("lang", N_("Язык")))
+MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("setup", N_("Настройка: язык, режим, входы")),
+                 ("profiles", N_("Профили поиска")))
 
 
 def set_commands() -> None:
@@ -628,9 +628,8 @@ def main_view(con) -> tuple[str, list]:
     n = _waiting(con)
     lines.append(tr("Ждёт вас: <b>{p0}</b>", p0=n) if n else tr("Ждёт вас: ничего"))
     buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:"), (tr("🚀 Поиск сейчас"), "mn:run:")],
-               [(tr("⚙️ Настройка"), "mn:setup:"), (tr("👥 Профили"), "mn:profiles:")],
-               [(tr("📊 Статистика"), "mn:stats:"), (tr("🌐 Язык"), "mn:lang:"),
-                (tr("🧪 Режим") if not live else tr("🚀 Режим"), "mn:live:")]]
+               [(tr("👥 Профили"), "mn:profiles:"), (tr("📊 Статистика"), "mn:stats:")],
+               [(tr("⚙️ Настройка"), "mn:setup:")]]
     return "\n".join(lines), buttons
 
 
@@ -638,7 +637,7 @@ def main_view(con) -> tuple[str, list]:
 def _cb_main(cb, action, key, con):
     """Кнопки главного экрана: открывают то же, что команды."""
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
-          "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live}.get(action)
+          "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts}.get(action)
     if fn:
         fn({}, "/" + action, con)
     return ""

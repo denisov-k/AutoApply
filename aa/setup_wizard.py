@@ -82,10 +82,13 @@ def start(force: bool = False) -> None:
         lines.append(tr("🧪 <b>Пробный режим</b>: бот ищет, оценивает и пишет письма, но ничего не отправляет. "
                         "Посмотрите сводки и письма после первых поисков, затем включите боевой режим."))
         rows.append([(tr("🚀 Включить боевой режим"), "lv:ask:"), (tr("Позже"), "w:skip:live")])
+    general = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
+               [(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:"), (tr("📬 Рассылки"), "mn:alerts:")]]
     if not rows:
-        _send(tr("⚙️ Всё подключено") + (tr(" (пропущенное можно подключить: /setup all)") if skipped else "") + ".")
+        _send(tr("⚙️ <b>Настройка</b>: всё подключено") + (tr(" (пропущенное можно подключить: /setup all)") if skipped else "")
+              + tr(".\n\nИзменить:"), general)
         return
-    _send(tr("⚙️ <b>Настройка</b>\n\n") + "\n\n".join(lines), rows)
+    _send(tr("⚙️ <b>Настройка</b>\n\n") + "\n\n".join(lines) + tr("\n\nИзменить:"), rows + general)
 
 
 def _hh_ok() -> bool:
