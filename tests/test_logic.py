@@ -256,3 +256,47 @@ class Triage(TempEnv):
         st = dict(core.db().execute("SELECT id, status FROM vacancies").fetchall())
         self.assertEqual((st[a.id], st[b.id]), ("ready", "filtered"))
         self.assertIn("регулярка", stats["triage"])
+
+
+class ProfileEvals(TempEnv):
+    def setUp(self):
+        super().setUp()
+        prof = self.tmp / "profile"
+        (prof / "criteria.md").write_text("IT", encoding="utf-8")
+        for p in (mock.patch.object(profiles, "PROFILE", prof), mock.patch.object(profiles, "STORE", prof / "profiles"),
+                  mock.patch.object(profiles, "ROOT", self.tmp)):
+            p.start()
+            self._patches.append(p)
+        con = core.db()
+        for i, (st, score) in enumerate((("rejected", 20), ("queued", 75), ("applied", 80), ("filtered", None))):
+            core.upsert_vacancy(con, Vacancy(id=f"v:{i}", source="ats", url="u", title=f"t{i}"))
+            con.execute("UPDATE vacancies SET status=?, score=?, letter=? WHERE id=?", (st, score, f"письмо {i}", f"v:{i}"))
+        con.commit()
+
+    def state(self):
+        return {r["id"]: (r["status"], r["score"]) for r in core.db().execute("SELECT id, status, score FROM vacancies")}
+
+    def test_each_profile_keeps_its_evaluation(self):
+        con = core.db()
+        core.kv_set(con, "alert_suggestions", '[{"url": "https://it.example"}]')
+        self.assertEqual(profiles.create("сезонная"), "")
+        st = self.state()
+        self.assertEqual(st["v:0"], ("new", None))      # отсеянное IT-профилем ждёт оценки новым
+        self.assertEqual(st["v:1"], ("new", None))      # очередь IT-профиля тоже
+        self.assertEqual(st["v:2"], ("applied", 80))    # действие общее, не трогается
+        self.assertEqual(core.kv_get(con, "profile_requeued"), "3")
+        self.assertEqual(core.kv_get(con, "alert_suggestions"), "")   # рассылки свои у профиля
+        con.execute("UPDATE vacancies SET status='rejected', score=10 WHERE id='v:1'")   # новый профиль оценил
+        con.commit()
+        self.assertEqual(profiles.switch("основной"), "")
+        st = self.state()
+        self.assertEqual(st["v:1"], ("queued", 75))     # у основного вернулась его оценка
+        self.assertEqual(st["v:0"], ("rejected", 20))
+        self.assertIn("it.example", core.kv_get(con, "alert_suggestions"))
+        self.assertEqual(profiles.switch("сезонная"), "")
+        self.assertEqual(self.state()["v:1"], ("rejected", 10))
+
+    def test_no_switch_during_run(self):
+        (self.tmp / "work").mkdir(exist_ok=True)
+        (self.tmp / "work" / "run.lock").write_text("1")
+        self.assertIn("идёт поиск", profiles.create("другой"))

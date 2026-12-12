@@ -100,7 +100,9 @@ def on_button(action: str, key: str) -> str:
         err = profiles.switch(key)
         if err:
             return err
-        _send(f"👥 Активный профиль: <b>{html.escape(key)}</b>. Со следующего поиска бот ищет и пишет письма по нему.")
+        n = kv_get(db(), "profile_requeued", "0") or "0"
+        _send(f"👥 Активный профиль: <b>{html.escape(key)}</b>. Со следующего поиска бот ищет и пишет письма по нему."
+              + (f" Вакансий за 30 дней, которые этот профиль ещё не оценивал: {n}, их оценит ближайший запуск." if n != "0" else ""))
         return "переключено"
     if action == "prn":
         kv_set(db(), "await_edit", "w:pr_name")
