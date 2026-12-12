@@ -229,8 +229,15 @@ def suggest_alerts() -> None:
         acc = tr(" (нужен аккаунт)") if x.get("account") else ""
         lines.append(f"• <a href=\"{html.escape(x['url'])}\">{html.escape(str(x.get('name') or x['url']))}</a>"
                      f"{acc}: {html.escape(str(x.get('why') or ''))}")
-    lines.append(tr("\nКакие рассылки уже приходят: /alerts"))
+    from . import subscribe
+    if subscribe.consent():
+        lines.append(tr("\nВы разрешили боту подписываться: начинаю по очереди, о каждой площадке напишу."))
+    else:
+        lines.append(tr("\nБот может подписаться сам там, где не нужен аккаунт: разрешите в /setup или /alerts on."))
+    lines.append(tr("Какие рассылки уже приходят: /alerts"))
     _send("\n".join(lines))
+    if subscribe.consent():
+        subscribe.tick()
 
 
 def status() -> str:
@@ -264,7 +271,13 @@ def status() -> str:
         if missing:
             lines.append(tr("\nЕщё не приходят (из подобранных): ") + ", ".join(
                 f"<a href=\"{html.escape(x['url'])}\">{html.escape(str(x.get('name') or x['url']))}</a>" for x in missing))
-    lines.append(tr("\nПодобрать рассылки под ваши критерии: /alerts find"))
+    from . import subscribe
+    sub = subscribe.status_lines(con)
+    if sub:
+        lines.append(tr("\n<b>Подписки бота</b>")); lines += sub
+    lines.append(tr("\nПодписки ботом: {p0}. Включить: /alerts on, выключить: /alerts off.",
+                    p0=tr("разрешены") if subscribe.consent(con) else tr("не разрешены")))
+    lines.append(tr("Подобрать рассылки под ваши критерии: /alerts find"))
     return "\n".join(lines)
 
 

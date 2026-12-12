@@ -668,9 +668,16 @@ def _cmd_profile(m, text, con):
 
 @command("/alerts")
 def _cmd_alerts(m, text, con):
-    from . import profile_wizard
-    if "find" in text:
+    from . import profile_wizard, subscribe
+    arg = text[7:].strip().lower()
+    if arg == "find":
         threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
+    elif arg in ("on", "off"):
+        subscribe.set_consent(arg == "on", con)
+        send(tr("📬 Подписки на рассылки вакансий ботом разрешены: оформлю на подобранных площадках, где не нужен аккаунт.")
+             if arg == "on" else tr("📬 Подписки ботом выключены. Оформленные рассылки остаются, отписаться можно по ссылке в письме."))
+        if arg == "on":
+            threading.Thread(target=subscribe.tick, daemon=True).start()
     else:
         send(profile_wizard.status())
 

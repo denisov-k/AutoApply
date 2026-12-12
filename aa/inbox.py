@@ -341,6 +341,12 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         return
     subject = mail.hdr(msg, "Subject")
     domain = sender.rsplit("@", 1)[-1]
+    from . import subscribe
+    if subscribe.subs(con) and subscribe.confirm_from_mail(con, domain, subject, _links(msg)[0]):
+        con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (key, msg.get("Message-ID", ""), sender, subject, "", "alert_confirm", "", "", "", "seen", now_iso(), ""))
+        con.commit()
+        return
     src = _alert_domain(con, domain) if alerts else ""
     if src == "suggested" or (src == "known" and ALERT_RE.search(subject)):
         _alert(con, msg, domain, subject, stats, calls)

@@ -54,6 +54,13 @@ def start(force: bool = False) -> None:
     if facts_is_example() and "facts" not in skipped:
         lines.append(tr("👤 <b>О себе</b>: пришлите резюме (PDF или текстом), бот составит из него факты для писем работодателям. Без этого письма писать не из чего."))
         rows.append([(tr("👤 Прислать резюме"), "w:facts:"), (tr("Пропустить"), "w:skip:facts")])
+    from . import subscribe
+    if not subscribe.consent() and "subs" not in skipped and os.environ.get("SMTP_PASSWORD"):
+        lines.append(tr("📬 <b>Подписки на рассылки вакансий</b>: разрешите боту оформлять рассылки вакансий на ваш адрес на "
+                        "подобранных площадках (/alerts find). Бот не создаёт аккаунты и пароли, не проходит капчу, не "
+                        "отмечает маркетинг и передачу данных партнёрам; политику конфиденциальности принимает, если без "
+                        "неё рассылку не оформить; подтверждает подписку по ссылке из письма. Выключить: /alerts off."))
+        rows.append([(tr("✅ Разрешаю"), "w:subs_on:"), (tr("Пропустить"), "w:skip:subs")])
     if criteria_is_example() and "profile" not in skipped:
         lines.append(tr("📝 <b>Что ищем</b>: шесть вопросов о работе, которую ищете. Из ответов бот составит критерии, по которым оценивает вакансии, и подскажет, где подписаться на рассылки вакансий."))
         rows.append([(tr("📝 Заполнить"), "w:profile:"), (tr("Пропустить"), "w:skip:profile")])
@@ -87,6 +94,12 @@ def on_button(action: str, key: str) -> str:
         kv_set(con, "setup_skipped", json.dumps(sorted(_skipped(con) | {key})))
         start()
         return tr("пропущено, подключить позже: /setup all")
+    if action == "subs_on":
+        import threading
+        from . import subscribe
+        subscribe.set_consent(True)
+        threading.Thread(target=subscribe.tick, daemon=True).start()
+        return tr("✅ разрешено")
     if action == "profile":
         from . import profile_wizard
         profile_wizard.start()

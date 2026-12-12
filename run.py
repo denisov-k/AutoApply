@@ -660,6 +660,11 @@ def cmd_watch(args) -> None:
         try:
             from aa import inbox
             inbox.poll(cfg, stats, errors)   # ответы работодателей на почту (не зависит от входа в hh)
+            try:
+                from aa import subscribe
+                subscribe.tick(cfg)   # подписки на рассылки вакансий, если владелец разрешил (aa/subscribe.py)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"подписки на рассылки: {e}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"почта: ответы: {e}")
         from aa import hh

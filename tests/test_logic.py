@@ -306,3 +306,35 @@ class NoTokenInLogs(TempEnv):
     def test_httpx_quiet(self):
         import logging
         self.assertGreaterEqual(logging.getLogger("httpx").level, logging.WARNING)   # адреса с токеном бота не в журнал
+
+
+class Subscribe(TempEnv):
+    def test_flow_without_consent_and_with(self):
+        from aa import subscribe
+        con = core.db()
+        core.kv_set(con, "alert_suggestions", json.dumps([{"name": "Uitzendbureau.nl", "url": "https://www.uitzendbureau.nl"},
+                                                           {"name": "Indeed", "url": "https://nl.indeed.com/x"}]))
+        with mock.patch.dict(os.environ, {"SMTP_USER": "me@example.com"}), \
+                mock.patch.object(subscribe, "subscribe_one", side_effect=[{"status": "confirm_pending", "sender_hint": "uitzendbureau.nl"},
+                                                                            {"status": "account", "reason": "вход"}]) as one, \
+                mock.patch("aa.bot.send"), mock.patch("aa.webforms.LOCK", self.tmp / "forms.lock"):
+            self.assertEqual(subscribe.tick({"mode": {"live": False}}), [])   # без согласия ничего
+            one.assert_not_called()
+            subscribe.set_consent(True, con)
+            res = subscribe.tick({"mode": {"live": False}})
+        self.assertEqual([r["status"] for r in res], ["confirm_pending", "account"])
+        self.assertEqual(subscribe.pending(con), [])                        # повторно не пробует
+        data = subscribe.subs(con)
+        self.assertEqual(data["uitzendbureau.nl"]["status"], "confirm_pending")
+
+    def test_confirm_link(self):
+        from aa import subscribe
+        import httpx
+        con = core.db()
+        core.kv_set(con, "alert_subs", json.dumps({"uitzendbureau.nl": {"status": "confirm_pending", "sender": "uitzendbureau.nl"}}))
+        links = [("Bevestig je e-mailadres", "https://www.uitzendbureau.nl/alert/confirm?t=1"), ("Afmelden", "https://x/unsub")]
+        with mock.patch.object(httpx, "get", return_value=httpx.Response(200)) as get, mock.patch("aa.bot.send"):
+            self.assertTrue(subscribe.confirm_from_mail(con, "mail.uitzendbureau.nl", "Bevestig je vacature alert", links))
+        self.assertIn("confirm", get.call_args[0][0])
+        self.assertEqual(subscribe.subs(con)["uitzendbureau.nl"]["status"], "confirmed")
+        self.assertFalse(subscribe.confirm_from_mail(con, "other.nl", "Bevestig", links))   # не ждём от этого сайта
