@@ -37,6 +37,18 @@ EVAL_SCHEMA = ("CREATE TABLE IF NOT EXISTS vacancy_eval (profile TEXT, id TEXT, 
 NAME = re.compile(r"^[\w .-]{1,20}$")   # имя попадает в кнопку Telegram: не больше 64 байт
 
 
+def kv_all(key: str, con=None) -> list[str]:
+    """Значение ключа из PROFILE_KV у всех профилей: у активного и сохранённые у остальных."""
+    con = con or db()
+    out = [kv_get(con, key, "") or ""]
+    for r in con.execute("SELECT v FROM kv WHERE k LIKE 'profile_kv:%'"):
+        try:
+            out.append(json.loads(r[0] or "{}").get(key) or "")
+        except ValueError:
+            pass
+    return [x for x in out if x]
+
+
 def active(con=None) -> str:
     return kv_get(con or db(), "profile_active", "") or DEFAULT
 
@@ -140,6 +152,8 @@ def write_search(search: dict, countries: list[str]) -> None:
     text = (
         tr("# Настройки поиска этого профиля. Составлены анкетой /profile, действуют поверх config.toml.\n# Править можно вручную или заново через /profile.\n\n[filters]\ntitle_include = {p0}\ntitle_exclude = {p1}\nats_role_include = {p2}   # сайты компаний и Arbeitnow: тот же фильтр\nats_role_exclude = {p3}\n\n[hh]\nqueries = {p4}\nkz_queries = {p5}\n\n[boards]\nru_queries = {p6}\nadzuna_queries = {p7}\n\n[salary]\ncountries = {p8}\nqueries = {p9}\n\n[telegram]\nfit_regex = {p10}\nchannels_file = \"profile/channels.txt\"   # свои каналы у профиля\n", p0=s(inc), p1=s(exc), p2=s(inc), p3=s(exc), p4=q(ru), p5=q(ru if 'KZ' in countries else []), p6=q(ru), p7=q(intl), p8=q(countries), p9=q(intl), p10=s(inc))
     )
+    if search.get("only_countries") is True and countries:   # вакансии из других стран отсекаются до оценки (aa/geo.py)
+        text = text.replace("[filters]\n", "[filters]\nonly_countries = true\n", 1)
     text = text.replace("adzuna_queries = ", 'companies_file = "profile/companies.txt"   # свои компании у профиля\nadzuna_queries = ', 1)
     (PROFILE / "search.toml").write_text(text, encoding="utf-8")
     for name, header in LISTS.items():   # пустые списки: их заполнит подбор под этот профиль

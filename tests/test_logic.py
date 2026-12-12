@@ -491,3 +491,30 @@ class AlertsFolder(TempEnv):
         self.assertEqual([c.args[0] for c in im2.uid.call_args_list], ["COPY", "STORE", "EXPUNGE"])
         self.assertEqual(inbox.move_alerts(im2, "INBOX", [], "Job alerts"), 0)
         self.assertEqual(inbox.move_alerts(im2, "INBOX", [b"5"], ""), 0)   # перенос выключен
+
+
+class Geo(TempEnv):
+    def test_countries_in(self):
+        from aa import geo
+        self.assertEqual(geo.countries_in("Venlo, Netherlands"), {"NL"})
+        self.assertEqual(geo.countries_in("Den Haag / Westland, Nederland"), {"NL"})
+        self.assertEqual(geo.countries_in("Columbus, OH"), {"US"})
+        self.assertEqual(geo.countries_in("Newark, New Jersey"), {"US"})        # не остров Джерси
+        self.assertEqual(geo.countries_in("San Jose, CA"), {"US", "CA"})        # двузначный код: оба варианта
+        self.assertEqual(geo.countries_in("Rotterdam"), set())                  # страны нет: не отсекаем
+
+    def test_location_ok(self):
+        from aa import geo
+        self.assertTrue(geo.location_ok("Rotterdam", False, ["NL"]))
+        self.assertTrue(geo.location_ok("Paris, France; Amsterdam, Netherlands", False, ["NL"]))
+        self.assertFalse(geo.location_ok("Thessaloniki, Greece", False, ["NL"]))
+        self.assertTrue(geo.location_ok("Thessaloniki, Greece", True, ["NL"]))  # удалённая
+        self.assertTrue(geo.location_ok("Columbus, OH", False, []))             # фильтр выключен
+        self.assertEqual(geo.targets({"filters": {}}), [])
+
+    def test_alert_suggestions_of_all_profiles(self):
+        from aa import inbox
+        con = core.db()
+        core.kv_set(con, "profile_kv:грядки NL", json.dumps({"alert_suggestions": json.dumps([{"url": "https://www.youngcapital.nl/x"}])}))
+        self.assertEqual(inbox._alert_domain(con, "mail.youngcapital.nl"), "suggested")
+        self.assertEqual(inbox._alert_domain(con, "example.org"), "")

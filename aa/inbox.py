@@ -273,7 +273,9 @@ def _alert_domain(con, domain: str) -> str:
     if ALERT_SENDERS.search(domain):
         return "known"
     from urllib.parse import urlparse
-    for x in json.loads(kv_get(con, "alert_suggestions", "") or "[]"):
+    from . import profiles
+    sugg = [x for raw in profiles.kv_all("alert_suggestions", con) for x in json.loads(raw or "[]")]
+    for x in sugg:   # рассылки всех профилей: письмо придёт, какой бы профиль ни был активен
         host = (urlparse(x.get("url") or "").hostname or "").lower().removeprefix("www.")
         base = ".".join(host.split(".")[-2:]) if host else ""
         if base and (domain == base or domain.endswith("." + base)):

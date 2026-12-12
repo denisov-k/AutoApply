@@ -109,18 +109,23 @@ def cc_candidates(con, have: set[str], limit: int = CC_PER_RUN) -> list[dict]:
     return out[:limit]
 
 
-def check(c: httpx.Client, ats: str, slug: str, title_rx: AtsTitle) -> tuple[int, int]:
-    """(всего вакансий, подходящих по названию)."""
+def check(c: httpx.Client, ats: str, slug: str, title_rx: AtsTitle, where: list[str] | None = None) -> tuple[int, int]:
+    """(всего вакансий, подходящих по названию и, если у профиля «только эти страны», по стране)."""
+    from aa import geo
     if ats in ATS_FEED:
         _, jobs = ats_feed(c, ats, slug)
-        return len(jobs), sum(1 for j in jobs if title_rx.search(j["title"]))
+        return len(jobs), sum(1 for j in jobs if title_rx.search(j["title"])
+                              and geo.location_ok(str(j.get("location") or ""), bool(j.get("remote")), where or []))
     r = c.get(API[ats].format(slug))
     if r.status_code != 200:
         return 0, 0
     d = r.json()
     jobs = d if isinstance(d, list) else d.get("jobs", [])
-    titles = [j.get("title") or j.get("text") or "" for j in jobs]
-    return len(jobs), sum(1 for t in titles if title_rx.search(t))
+    def loc(j) -> str:
+        x = j.get("location") or (j.get("categories") or {}).get("location") or ""
+        return str(x.get("name") or "") if isinstance(x, dict) else str(x)
+    return len(jobs), sum(1 for j in jobs if title_rx.search(j.get("title") or j.get("text") or "")
+                          and geo.location_ok(loc(j), False, where or []))
 
 
 def main() -> None:
@@ -135,6 +140,8 @@ def main() -> None:
     p = companies_path(cfg)
     have = known(p)
     title_rx = AtsTitle(cfg)
+    from aa import geo
+    where = geo.targets(cfg, con)
     roles = ""
     crit = ROOT / "profile" / "criteria.md"
     if crit.exists():
@@ -158,7 +165,7 @@ def main() -> None:
                 continue
             seen.add(key)
             try:
-                total, fit = check(c, it["ats"], it["slug"], title_rx)
+                total, fit = check(c, it["ats"], it["slug"], title_rx, where)
             except Exception as e:  # noqa: BLE001
                 log.warning("%s:%s: %s", it["ats"], it["slug"], e)
                 continue

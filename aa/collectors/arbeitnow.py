@@ -18,6 +18,8 @@ def arbeitnow(cfg: dict, days: int, visa: bool = False) -> Iterator[Vacancy]:
     фильтруется так же строго, как у сайтов компаний: ats_role_include / ats_role_exclude (AtsTitle)."""
     since = time.time() - days * 86400
     role = AtsTitle(cfg)
+    from .. import geo
+    where = geo.targets(cfg)
     with httpx.Client(timeout=30, headers={"User-Agent": "AutoApply (+https://github.com/denisov-k/AutoApply)"}) as c:
         for page in range(1, 8):   # 300 на странице, лента обновляется раз в час
             params = {"page": page}
@@ -29,6 +31,8 @@ def arbeitnow(cfg: dict, days: int, visa: bool = False) -> Iterator[Vacancy]:
             for j in data:
                 ts = float(j.get("created_at") or 0)
                 if (ts and ts < since) or not role.search(j.get("title") or ""):
+                    continue
+                if not geo.location_ok(j.get("location") or "", bool(j.get("remote")), where):
                     continue
                 yield Vacancy(
                     id=f"arbeitnow:{j.get('slug')}", source="arbeitnow", url=j.get("url") or "",

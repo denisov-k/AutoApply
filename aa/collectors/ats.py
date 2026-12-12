@@ -100,8 +100,12 @@ def _locations_note(v: Vacancy) -> str:
 def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
     """Вакансии с карьерных страниц; одинаковые вакансии одной компании по разным странам склеиваются в одну.
     Представитель группы: вакансия с наименьшим id, чтобы от прогона к прогону он не менялся."""
+    from .. import geo
+    where = geo.targets(cfg)   # профиль «только эти страны»: вакансии из других стран не оцениваем
     groups: dict[str, list[Vacancy]] = {}
     for v in _ats_raw(cfg, days, title_re):
+        if not geo.location_ok(v.location, v.remote, where):
+            continue
         groups.setdefault(ats_title_key(v.company, v.title), []).append(v)
     for vs in groups.values():
         vs.sort(key=lambda x: x.id)
