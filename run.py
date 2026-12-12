@@ -400,6 +400,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     # Отвечаем сами и живым HR, и HR-ботам: владельцу уведомление, что ответили.
     # Человеку передаём только оффер, документы, большое тестовое (needs_human). Пишем только в рабочие часы.
     todo = fresh if in_work_hours(load_config(), "chat_hours_msk") else []
+    form_chats: list[dict] = []   # чаты со ссылкой на анкету: черновик ответов готовим заранее
     stats["chats_human"] = len([c for c in fresh if not c["is_bot"]])
     if not todo:
         return
@@ -419,6 +420,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             continue
         if a.get("form_url"):
             queue_form(a["form_url"], f"{c['vacancy']} — {c['company']}")
+            form_chats.append(c)
         if bool(a.get("needs_human")) or dry:
             save(c, answer, "alerted")
             alert_chat(hh_tool, c, tr("🙋 <b>Нужен ваш ответ</b>: {p0}", p0=bot._e(a.get('why') or '')))
@@ -455,6 +457,16 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             save(c, answer, "alerted")
             errors.append(f"отправка в чат {c['chat_id']}: {e}")
     stats["chats_auto"] = auto
+    for c in form_chats:   # черновик ответов на анкету заранее, чтобы кнопка в очереди открывала его сразу
+        row = con.execute("SELECT rowid,* FROM chat_replies WHERE chat_id=? AND message_id=?",
+                          (c["chat_id"], c["message_id"])).fetchone()
+        if row:
+            try:
+                from aa import forms
+                d = forms.draft(con, row)
+                stats["forms_drafted"] = stats.get("forms_drafted", 0) + (0 if d.get("error") else 1)
+            except Exception as e:  # noqa: BLE001
+                log.warning("черновик анкеты %s: %s", c["chat_id"], e)
 
 
 def queue_form(url: str, title: str) -> None:

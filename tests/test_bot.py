@@ -309,3 +309,24 @@ class Navigation(TempEnv):
         edit = [kw for m, kw in calls if m == "editMessageText"][0]
         self.assertEqual(edit["message_id"], 7)
         self.assertIn("Профиль", edit["text"])
+
+
+class FormDraftButton(TempEnv):
+    def test_slow_draft_runs_in_background(self):
+        from aa import forms
+        calls = []
+        started = []
+        with mock.patch.object(forms, "get", return_value=None), mock.patch.object(bot, "_api", lambda m, **kw: calls.append(m) or {}), \
+                mock.patch.object(bot, "form_view", return_value=("т", [])) as fv, \
+                mock.patch.object(bot.threading, "Thread", lambda target, daemon: started.append(target) or mock.Mock()):
+            bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
+        self.assertIn("answerCallbackQuery", calls)          # ответ на нажатие сразу
+        fv.assert_not_called()                               # черновик не в основном потоке
+        self.assertEqual(len(started), 1)
+
+    def test_cached_draft_opens_at_once(self):
+        from aa import forms
+        with mock.patch.object(forms, "get", return_value={"items": []}), mock.patch.object(bot, "_api", return_value={}), \
+                mock.patch.object(bot, "form_view", return_value=("т", [])) as fv:
+            bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
+        fv.assert_called_once()

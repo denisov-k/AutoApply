@@ -334,14 +334,18 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
         if action == "fedit":
             kv_set(con, "await_edit", f"f:{rid}")
             note = tr("✏️ Пришлите сообщение вида «7: новый ответ». Для вариантов: текст варианта, несколько через точку с запятой.")
-        elif action == "fnew" or forms.get(con, rid) is None:
-            note = tr("📝 Читаю анкету и пишу ответы, это около минуты.")
+        slow = action == "fnew" or (action == "form" and forms.get(con, rid) is None)
+        if slow:
+            note = tr("📝 Читаю анкету и пишу ответы, это около минуты. Черновик появится в этом сообщении.")
         try:
             _api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=bool(note))
         except Exception as e:  # noqa: BLE001
             log.warning("menu answer: %s", e)
-        if msg:
-            _menu_edit(msg, *form_view(rid, flt, pos, page, fresh=action == "fnew"))
+        if msg and slow:   # минута работы Claude: в фоне, чтобы бот отвечал на другие сообщения
+            threading.Thread(target=lambda: _menu_edit(msg, *form_view(rid, flt, pos, page, fresh=action == "fnew")),
+                             daemon=True).start()
+        elif msg:
+            _menu_edit(msg, *form_view(rid, flt, pos, page))
         return
     if action == "go":
         flt, pos = parts[0], int(parts[1] or 0)
