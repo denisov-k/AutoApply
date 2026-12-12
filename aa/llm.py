@@ -68,6 +68,18 @@ DEFAULT_MODELS = {   # по документации на 12.2026; переоп�
 FAST_ALIASES = {"haiku"}
 
 
+def _kv(key: str, value: str | None = None) -> str:
+    """Чтение или запись kv; без базы (скрипты, тесты) молча ничего."""
+    try:
+        from .core import db, kv_get, kv_set
+        if value is None:
+            return kv_get(db(), key, "") or ""
+        kv_set(db(), key, value)
+    except Exception:  # noqa: BLE001
+        pass
+    return value or ""
+
+
 def provider() -> str:
     """Активный провайдер: выбор в боте (kv llm_provider) > [llm] provider в config.toml > claude."""
     try:
@@ -135,8 +147,13 @@ def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | 
             raise LLMError("claude CLI не найден в PATH")
         return Result(False, error=tr("claude CLI не найден в PATH"))
     cmd = [path, "-p", "--output-format", "json"]
+    session_key = f"llm_session:{tag}"
     if cont:
-        cmd.append("--continue")
+        # продолжаем СВОЙ разговор по номеру сессии: --continue взял бы последний разговор в папке проекта,
+        # а это обычно автоматический вызов бота (оценка, разбор названий), и вопрос владельца попал бы в чужой контекст
+        sid = _kv(session_key)
+        if sid:
+            cmd += ["--resume", sid]
     if mcp_config:
         cmd += ["--mcp-config", mcp_config, "--strict-mcp-config"]
     if tools:
@@ -166,5 +183,7 @@ def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | 
         if check:
             raise LLMError(err)
         return Result(False, text=result, error=err, raw=data if isinstance(data, dict) else {})
+    if isinstance(data, dict) and data.get("session_id") and (cont or tag == "owner_chat"):
+        _kv(session_key, data["session_id"])   # следующий cont продолжит именно этот разговор
     return Result(True, text=result or proc.stdout, cost=data.get("total_cost_usd") if isinstance(data, dict) else None,
                   raw=data if isinstance(data, dict) else {})

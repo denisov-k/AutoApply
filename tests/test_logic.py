@@ -409,3 +409,23 @@ class InsightsAndInterview(TempEnv):
         self.assertIn("через час", sent[0])
         interview._schedule(con, "hh:2", "не дата", {"title": "x", "company": ""})
         self.assertEqual(len(json.loads(core.kv_get(con, "interview_reminders"))), 1)
+
+
+class OwnerChatSession(TempEnv):
+    def test_resume_own_session(self):
+        from aa import llm
+        import subprocess as sp
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            return sp.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "ок", "session_id": f"s{len(calls)}"}), stderr="")
+        with mock.patch.object(llm, "exe", return_value="claude"), mock.patch.object(llm.subprocess, "run", fake), \
+                mock.patch.object(llm, "health"), mock.patch.object(llm, "WORK_DIR", self.tmp), \
+                mock.patch.object(llm, "provider", return_value="claude"):
+            llm.run("первый вопрос", "owner_chat", cont=False)        # новый разговор владельца
+            llm.run("разбор названий", "triage0")                     # автоматический вызов бота
+            llm.run("второй вопрос", "owner_chat", cont=True)
+        self.assertNotIn("--continue", calls[2])
+        self.assertEqual(calls[2][calls[2].index("--resume") + 1], "s1")   # свой разговор, а не разбор названий
+        self.assertNotIn("--resume", calls[1])
