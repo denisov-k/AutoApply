@@ -17,11 +17,11 @@ def prefilter(v: Vacancy, cfg: dict, include: bool = True) -> tuple[bool, str]:
     f = cfg["filters"]
     title = v.title or ""
     haystack = title if v.source != "tg" else v.description[:1500]
-    if re.search(f["exclude_employers"], f"{v.company} {v.description[:300] if v.source == 'tg' else ''}", re.I):
+    if f.get("exclude_employers") and re.search(f["exclude_employers"], f"{v.company} {v.description[:300] if v.source == 'tg' else ''}", re.I):
         return False, "текущий работодатель"
-    if v.source != "tg" and re.search(f["title_exclude"], title, re.I):
+    if v.source != "tg" and f.get("title_exclude") and re.search(f["title_exclude"], title, re.I):
         return False, "роль не подходит (стоп-слово в названии)"
-    if include and not re.search(f["title_include"], haystack, re.I):
+    if include and f.get("title_include") and not re.search(f["title_include"], haystack, re.I):
         return False, "роль не подходит (нет ключевых слов)"
     if v.source == "hh" and "got_response" in (v.extra.get("relations") or []):
         return False, "уже откликались"

@@ -532,3 +532,13 @@ class AdzunaAuto(TempEnv):
             self.assertFalse(registry.enabled(s, ctx({"adzuna": False}, ["NL"])))   # явно выключен
         with mock.patch.object(salary, "_adzuna_key", return_value=None):
             self.assertFalse(registry.enabled(s, ctx({}, ["NL"])))
+
+
+class EmptyFilters(TempEnv):
+    def test_empty_exclude_does_not_match_everything(self):
+        from aa import filters
+        cfg = core.load_config()
+        cfg["filters"].update(title_include=".", title_exclude="", exclude_employers="")
+        v = core.Vacancy(id="x:1", source="ats", url="https://x", title="Senior Backend Engineer", company="X")
+        ok, why = filters.prefilter(v, cfg)
+        self.assertNotIn("стоп-слово", why)
