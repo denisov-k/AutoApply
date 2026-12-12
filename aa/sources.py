@@ -13,10 +13,16 @@ import json
 
 from .core import db, kv_get
 
-COUNTRY_SOURCES: dict[str, list[str]] = {
-    "RU": ["superjob", "trudvsem"],
-    "DE": ["arbeitnow"], "AT": ["arbeitnow"], "CH": ["arbeitnow"],
-}
+def _country_sources() -> dict[str, list[str]]:
+    from .registry import SOURCES
+    out: dict[str, list[str]] = {}
+    for s in SOURCES:
+        for c in s.countries:
+            out.setdefault(c, []).append(s.name)
+    return out
+
+
+COUNTRY_SOURCES = _country_sources()   # страны источников задаются в aa/registry.py (Source.countries)
 
 
 def countries(cfg: dict, con=None) -> list[str]:

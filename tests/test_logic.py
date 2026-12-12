@@ -149,3 +149,19 @@ class ResumeByLanguage(TempEnv):
             self.assertEqual(tg_dm.resume_for("ru")[1], "Иван Петров.pdf")
             self.assertEqual(tg_dm.resume_for("nl")[0].name, "resume_nl.pdf")
             self.assertEqual(tg_dm.resume_for("de")[0].name, "resume_en.pdf")
+
+
+class Registry(TempEnv):
+    def test_registry(self):
+        from aa import registry, sources
+        names = [s.name for s in registry.SOURCES]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(registry.NAMES[0], "hh")
+        self.assertNotIn("alert", registry.NAMES)          # рассылки собираются из почты, не в run
+        self.assertEqual(sorted(sources.COUNTRY_SOURCES["RU"]), ["superjob", "trudvsem"])
+        ctx = registry.Ctx(cfg={"telegram": {}}, days=3, b={"weworkremotely": True, "remotive": False})
+        self.assertTrue(registry.enabled(registry.get("wwr"), ctx))      # флаг с другим именем
+        self.assertFalse(registry.enabled(registry.get("remotive"), ctx))
+        self.assertTrue(registry.enabled(registry.get("hh"), ctx))
+        v = Vacancy(id="x", source="remotive", url="", title="t", extra={"needs_details": True})
+        self.assertIs(registry.details(v, ctx), v)          # у remotive нет деталей: вакансия как есть

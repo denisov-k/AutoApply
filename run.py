@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from aa import boards, bot, brain, filters  # noqa: E402
+from aa import bot, brain, filters  # noqa: E402
 from aa.core import (ROOT, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, load_env, log_incident, now_iso,  # noqa: E402
                      set_status, setup_logging, upsert_vacancy)
 from aa.report import incidents_text, stats_text  # noqa: E402
@@ -48,7 +48,7 @@ def _pid_alive(pid: str) -> bool:
         return True
     except OSError:
         return False
-ALL_SOURCES = ["hh", "remotive", "remoteok", "wwr", "himalayas", "habr", "linkedin", "hn", "getmatch", "cryptojobslist", "ats", "adzuna", "arbeitnow", "superjob", "trudvsem", "tg"]
+from aa.registry import NAMES as ALL_SOURCES  # noqa: E402 — порядок сбора из реестра источников
 
 
 def row_to_vac(r) -> Vacancy:
@@ -62,63 +62,43 @@ def row_to_vac(r) -> Vacancy:
 # ---------------------------------------------------------------- 1. сбор
 
 def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_tool) -> None:
+    """Сбор по реестру источников (aa/registry.py)."""
+    from aa import registry
+    from aa import sources as by_country
     con = db()
-    days = cfg["limits"]["lookback_days"]
     b = dict(cfg["boards"])
-    from aa import sources
-    for src in sources.auto(cfg, con):   # источники по стране пользователя (aa/sources.py), если не выключены явно
+    for src in by_country.auto(cfg, con):   # источники по стране пользователя, если не выключены явно
         b.setdefault(src, True)
-    gens = {
-        "remotive": lambda: boards.remotive(days, b.get("remotive_category")) if b.get("remotive") else iter(()),
-        "remoteok": lambda: boards.remoteok(days) if b.get("remoteok") else iter(()),
-        "wwr": lambda: boards.weworkremotely(days, b.get("weworkremotely_feeds")) if b.get("weworkremotely") else iter(()),
-        "himalayas": lambda: boards.himalayas(days) if b.get("himalayas") else iter(()),
-        "habr": lambda: boards.habr(b.get("habr_queries", []), days) if b.get("habr") else iter(()),
-        "linkedin": lambda: boards.linkedin(b.get("linkedin_queries", []), min(days, 2)) if b.get("linkedin") else iter(()),
-        "hn": lambda: boards.hn_hiring(days) if b.get("hn") else iter(()),
-        "getmatch": lambda: boards.getmatch(max(days, 7)) if b.get("getmatch") else iter(()),
-        "cryptojobslist": lambda: boards.cryptojobslist(days) if b.get("cryptojobslist") else iter(()),
-        "adzuna": lambda: boards.adzuna(cfg, max(days, 3)) if b.get("adzuna") else iter(()),
-        "arbeitnow": lambda: boards.arbeitnow(cfg, days, bool(b.get("arbeitnow_visa"))) if b.get("arbeitnow") else iter(()),
-        "superjob": lambda: boards.superjob(cfg, days) if b.get("superjob") else iter(()),
-        "trudvsem": lambda: boards.trudvsem(cfg, days) if b.get("trudvsem") else iter(()),
-        "ats": lambda: boards.ats(cfg, max(days, 14), cfg["filters"]["title_include"]) if b.get("ats") else iter(()),
-        "tg": lambda: boards.telegram(boards.tg_channels(cfg), cfg["telegram"].get("lookback_days", days), cfg["telegram"]["max_posts_per_channel"]),
-    }
-    if "hh" in sources:
-        from aa import hh
-        if hh_tool is None:
-            errors.append("hh: нет авторизации — выполните вход (см. README)")
-        else:
-            gens["hh"] = lambda: (hh.to_vacancy(it) for it in hh.search(hh_tool, cfg))
-    from aa.salary import _adzuna_key
-    for src in sources:
-        enabled = {"hh": True, "tg": bool(boards.tg_channels(cfg)), "wwr": b.get("weworkremotely"),
-                   "adzuna": b.get("adzuna")}.get(src, b.get(src))
-        if src not in gens or not enabled:
-            continue   # выключенные источники не попадают в отчёт (раньше там были нули, будто источник сломался)
+    ctx = registry.Ctx(cfg=cfg, days=cfg["limits"]["lookback_days"], b=b, hh_tool=hh_tool)
+    for name in sources:
+        s = registry.get(name)
+        if not s or not s.collect or not registry.enabled(s, ctx):
+            continue   # выключенные источники не попадают в отчёт
+        if name == "hh" and hh_tool is None:
+            errors.append("hh: нет авторизации — войдите заново: /setup → «Войти в hh»")
+            continue
         fetched = new = 0
         try:
-            for v in gens[src]():
+            for v in s.collect(ctx):
                 fetched += 1
                 if upsert_vacancy(con, v):
                     new += 1
             con.commit()
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{src}: {type(e).__name__}: {str(e)[:200]}")
-            log.exception("collect %s", src)
-        stats.setdefault("fetched", {})[src] = fetched
-        stats.setdefault("new", {})[src] = new
-        from aa import keys as _keys
-        no_key = (src == "adzuna" and not _adzuna_key()) or (src == "superjob" and not _keys.get("superjob"))
-        if fetched == 0 and not no_key:   # без ключа бот сам просит ключ, это не поломка
-            errors.append(f"{src}: 0 вакансий — возможно, источник сломался")
+            errors.append(f"{name}: {type(e).__name__}: {str(e)[:200]}")
+            log.exception("collect %s", name)
+        stats.setdefault("fetched", {})[name] = fetched
+        stats.setdefault("new", {})[name] = new
+        if fetched == 0 and registry.has_key(s):   # без ключа источник сам просит его, это не поломка
+            errors.append(f"{name}: 0 вакансий — возможно, источник сломался")
 
 
 # ---------------------------------------------------------------- 2. предфильтр + детали
 
 def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
+    from aa import registry
     con = db()
+    ctx = registry.Ctx(cfg=cfg, days=cfg["limits"]["lookback_days"], b=cfg.get("boards", {}), hh_tool=hh_tool)
     rows = con.execute("SELECT * FROM vacancies WHERE status='new' ORDER BY found_at DESC").fetchall()
     passed = 0
     for r in rows:
@@ -128,27 +108,14 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
             set_status(con, v.id, "filtered", reason)
             continue
         try:
-            if v.source == "hh" and hh_tool is not None:
-                from aa import hh
-                v = hh.enrich(hh_tool, v)
+            v = registry.details(v, ctx)   # дочитать вакансию (aa/registry.py)
+            if v.source == "hh":
                 if v.extra.get("archived"):
                     set_status(con, v.id, "filtered", "архивная")
                     continue
                 if "got_response" in (v.extra.get("relations") or []):
                     set_status(con, v.id, "filtered", "уже откликались")
                     continue
-            elif v.source == "linkedin" and v.extra.get("needs_details"):
-                v = boards.linkedin_details(v)
-            elif v.source == "habr" and v.extra.get("needs_details"):
-                v = boards.habr_details(v)
-            elif v.source == "ats" and v.extra.get("needs_details"):
-                v = boards.ats_details(v)
-            elif v.source == "cryptojobslist" and v.extra.get("needs_details"):
-                v = boards.cryptojobslist_details(v)
-            elif v.source == "tg" and v.extra.get("needs_details"):
-                v = boards.tg_details(v)
-            elif v.source in ("adzuna", "alert") and v.extra.get("needs_details"):
-                v = boards.click_details(v)
         except Exception as e:  # noqa: BLE001
             log.warning("enrich %s: %s", v.id, e)
         ok, reason = filters.prefilter(v, cfg)  # вилка могла появиться в деталях
