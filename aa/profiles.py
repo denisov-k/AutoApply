@@ -154,6 +154,8 @@ def write_search(search: dict, countries: list[str]) -> None:
     )
     if search.get("only_countries") is True and countries:   # вакансии из других стран отсекаются до оценки (aa/geo.py)
         text = text.replace("[filters]\n", "[filters]\nonly_countries = true\n", 1)
+    if search.get("needs_visa") is True:   # Arbeitnow: только вакансии со спонсорством визы
+        text = text.replace("[boards]\n", "[boards]\narbeitnow_visa = true\n", 1)
     text = text.replace("adzuna_queries = ", 'companies_file = "profile/companies.txt"   # свои компании у профиля\nadzuna_queries = ', 1)
     (PROFILE / "search.toml").write_text(text, encoding="utf-8")
     for name, header in LISTS.items():   # пустые списки: их заполнит подбор под этот профиль
