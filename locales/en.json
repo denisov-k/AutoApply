@@ -320,6 +320,7 @@
  "⏭ убрано": "⏭ removed",
  "⏳ <b>Кончились лимиты Claude</b>. Прогоны продолжатся, когда лимиты обновятся. Если повторяется, можно перевести оценку вакансий на Sonnet.": "⏳ <b>Claude limits ran out</b>. Runs will resume when the limits reset. If this keeps happening, you can switch vacancy evaluation to Sonnet.",
  "⏳ Claude занят прошлой задачей, эта следующая в очереди.": "⏳ Claude is busy with the previous task, this one is next in line.",
+ "⏳ Поиск уже идёт, начат в {p0} МСК. Отчёт придёт по завершении.": "⏳ A search is already running, started at {p0} MSK. You'll get the report when it's done.",
  "⏳ Составляю критерии поиска, это до минуты.": "⏳ Putting together search criteria, this takes up to a minute.",
  "⏳ Читаю и составляю факты, это до двух минут.": "⏳ Reading and compiling facts, this takes up to two minutes.",
  "⏳ проверяю, до пары минут": "⏳ checking, up to a couple of minutes",
