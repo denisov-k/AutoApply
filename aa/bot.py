@@ -572,24 +572,76 @@ def _cmd_run(m, text, con):
     send(tr("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении."))
 
 
-@command("/queue", "/menu")
-def _cmd_menu(m, text, con):
+@command("/queue")
+def _cmd_queue(m, text, con):
     send_menu()
 
 
 @command("/forms")
 def _cmd_forms(m, text, con):
-    rows = _menu_rows(con, "f")
-    q = ROOT / "work" / "forms_queue.json"
-    n_hr = sum(1 for x in json.loads(q.read_text(encoding="utf-8")) if not x.get("done")) if q.exists() else 0
-    if not rows and not n_hr:
-        send(tr("Очередь форм пуста."))
-        return
-    lines = [tr("📝 <b>Очередь форм</b>: откликов через сайты {p0}, анкет от HR {p1}", p0=len(rows), p1=n_hr)]
-    for r in rows[:15]:
-        lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:60])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
-    lines.append("\n" + forms_howto())
-    send("\n".join(lines))
+    """Формы на сайтах: та же очередь с фильтром «Формы» и подсказкой, как заполнить их в Chrome."""
+    text, buttons = menu_view("f", 0, tr("{p0}\n\n", p0=forms_howto()))
+    send(text, buttons)
+
+
+@command("/menu")
+def _cmd_main(m, text, con):
+    send(*main_view(con))
+
+
+MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("setup", N_("Настройка")),
+                 ("profiles", N_("Профили поиска")), ("lang", N_("Язык")))
+
+
+def set_commands() -> None:
+    """Список команд в меню Telegram (кнопка «Меню» и подсказки при наборе /). Остальные команды работают."""
+    try:
+        _api("setMyCommands", commands=[{"command": c, "description": tr(d)} for c, d in MAIN_COMMANDS])
+    except Exception as e:  # noqa: BLE001
+        log.warning("setMyCommands: %s", e)
+
+
+def _waiting(con) -> int:
+    return len(_menu_items(con, "a"))
+
+
+def main_view(con) -> tuple[str, list]:
+    """Главный экран: режим, профиль, последний поиск, что ждёт владельца, основные действия."""
+    from datetime import datetime, timezone
+
+    from . import profiles
+    live = bool(load_config().get("mode", {}).get("live", False))
+    lines = ["🏠 <b>AutoApply</b>",
+             tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=_e(profiles.active(con)),
+                p1=tr("🚀 боевой") if live else tr("🧪 пробный"))]
+    run = con.execute("SELECT started_at, stats, errors FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    if run:
+        st = json.loads(run["stats"] or "{}")
+        new = sum((st.get("new") or {}).values())
+        when = datetime.fromisoformat(run["started_at"]).astimezone(timezone.utc)
+        msk = when.timestamp() + 3 * 3600
+        lines.append(tr("Последний поиск: {p0} МСК · новых вакансий {p1} · откликов {p2}",
+                        p0=datetime.fromtimestamp(msk, timezone.utc).strftime("%d.%m %H:%M"), p1=new,
+                        p2=st.get("applied", 0)))
+    else:
+        lines.append(tr("Поиска ещё не было."))
+    n = _waiting(con)
+    lines.append(tr("Ждёт вас: <b>{p0}</b>", p0=n) if n else tr("Ждёт вас: ничего"))
+    buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:"), (tr("🚀 Поиск сейчас"), "mn:run:")],
+               [(tr("⚙️ Настройка"), "mn:setup:"), (tr("👥 Профили"), "mn:profiles:")],
+               [(tr("📊 Статистика"), "mn:stats:"), (tr("🌐 Язык"), "mn:lang:"),
+                (tr("🧪 Режим") if not live else tr("🚀 Режим"), "mn:live:")]]
+    return "\n".join(lines), buttons
+
+
+@callback("mn")
+def _cb_main(cb, action, key, con):
+    """Кнопки главного экрана: открывают то же, что команды."""
+    fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
+          "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live}.get(action)
+    if fn:
+        fn({}, "/" + action, con)
+    return ""
 
 
 @command("/salary")
@@ -610,14 +662,8 @@ def _cmd_salary(m, text, con):
 
 @command("/manual")
 def _cmd_manual(m, text, con):
-    rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC LIMIT 30").fetchall()
-    if not rows:
-        send(tr("Список пуст."))
-        return
-    lines = [tr("🌍 <b>Откликнуться вручную</b> (Telegram и сайты; письмо по ссылке /letter_N)")]
-    for r in rows:
-        lines.append(f"• {r['score']} · <a href=\"{_e(r['url'])}\">{_e(r['title'][:70])}</a> — {_e(r['company'])} · /letter_{r['rowid']}")
-    send("\n".join(lines))
+    """Ручные отклики: та же очередь (раньше отдельный список)."""
+    send_menu()
 
 
 @command("/letter_")
@@ -692,7 +738,7 @@ def _cmd_setup(m, text, con):
     setup_wizard.start(force="all" in text)
 
 
-START_TEXT = (N_("Бот autoapply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /live (боевой или пробный режим), /lang (язык), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор."))
+START_TEXT = (N_("Бот AutoApply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /live (боевой или пробный режим), /lang (язык), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор."))
 
 
 LIVE_WARNING = N_("🚀 <b>Боевой режим</b>: отклики начнут уходить по-настоящему.\n"
@@ -769,12 +815,14 @@ def _lang_ready(code: str) -> None:
     from . import i18n
     n = i18n.missing(code)
     if not n:
+        set_commands()
         send(tr("✅ Язык интерфейса: {p0}", p0=i18n.LANGS[code]))
         return
     send(tr("🌐 Готовлю перевод интерфейса: {p0} строк, это несколько минут. Пока сообщения будут по-русски.", p0=n))
 
     def job():
         done, failed = i18n.build(code)
+        set_commands()
         send(tr("✅ Интерфейс переведён: {p0}. Строк: {p1}{p2}.", p0=i18n.LANGS[code], p1=done,
                 p2=tr(", не удалось {p0} (останутся по-русски)", p0=failed) if failed else ""))
     threading.Thread(target=job, daemon=True).start()
@@ -784,7 +832,9 @@ def _lang_ready(code: str) -> None:
 def _cmd_start(m, text, con):
     from . import i18n, setup_wizard
     i18n.detect((m.get("from") or {}).get("language_code"), con)
+    set_commands()
     send(tr(START_TEXT))
+    send(*main_view(con))
     setup_wizard.start()
 
 
@@ -972,13 +1022,20 @@ def process_updates(timeout: int = 0) -> int:
                 _handle_text(m)
         except Exception as e:  # noqa: BLE001
             log.exception("update: %s", e)
-            send(tr("❌ ошибка обработки: {p0}", p0=_e(e)))
+            try:
+                from .core import log_incident
+                log_incident(con, f"бот: {type(e).__name__}: {e}")
+            except Exception:  # noqa: BLE001
+                pass
+            send(tr("😕 Не получилось обработать это сообщение. Попробуйте ещё раз; если повторится, ошибка уже "
+                    "записана в журнал. Главное: /menu"))
     return len(updates)
 
 
 def serve_forever() -> None:
     load_env()
     log.info("бот запущен")
+    set_commands()
     while True:
         try:
             process_updates(timeout=50)

@@ -199,3 +199,41 @@ class KeyAwait(TempEnv):
     def test_check_rejects_non_ascii(self):
         from aa import keys
         self.assertFalse(keys._check("superjob", "как дела?"))
+
+
+class MainMenu(TempEnv):
+    def setUp(self):
+        super().setUp()
+        self.sent, self.api = [], []
+        for p in (mock.patch.object(bot, "send", lambda t, b=None: self.sent.append((t, b))),
+                  mock.patch.object(bot, "_api", lambda method, **kw: self.api.append((method, kw)) or {})):
+            p.start()
+            self._patches.append(p)
+
+    def test_main_view(self):
+        text, buttons = bot.main_view(core.db())
+        self.assertIn("AutoApply", text)
+        self.assertIn("Поиска ещё не было", text)
+        datas = [d for row in buttons for _, d in row]
+        self.assertIn("mn:queue:", datas)
+        self.assertIn("mn:run:", datas)
+
+    def test_main_button_opens_command(self):
+        with mock.patch("aa.report.stats_text", return_value="СТАТ"):
+            bot._handle_callback({"id": "1", "data": "mn:stats:", "message": {}})
+        self.assertEqual(self.sent[-1][0], "СТАТ")
+
+    def test_set_commands(self):
+        bot.set_commands()
+        method, kw = self.api[-1]
+        self.assertEqual(method, "setMyCommands")
+        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "setup", "profiles", "lang"])
+
+    def test_friendly_error(self):
+        upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "message_id": 1}}]
+        with mock.patch.object(bot, "_api", side_effect=lambda method, **kw: upd if method == "getUpdates" else {}), \
+                mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}), \
+                mock.patch.object(bot, "_handle_text", side_effect=UnicodeEncodeError("ascii", "х", 0, 1, "x")):
+            bot.process_updates()
+        self.assertIn("Не получилось обработать", self.sent[-1][0])
+        self.assertNotIn("ascii", self.sent[-1][0])
