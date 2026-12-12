@@ -150,32 +150,20 @@ def _mcp_config() -> str:
 
 
 def _claude(prompt: str, tag: str, timeout: int) -> dict:
-    from . import brain
-    exe = os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude") or "claude"
-    (ROOT / "work" / f"last_prompt_form_{tag}.txt").write_text(prompt, encoding="utf-8")
-    cmd = [exe, "-p", "--output-format", "json", "--mcp-config", _mcp_config(),
-           "--strict-mcp-config", "--allowedTools", "mcp__browser__*,Bash(python scripts/ask_owner.py:*)"]
-    if _cfg().get("model"):
-        cmd += ["--model", _cfg()["model"]]
-    env = {**os.environ, "BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"}
-    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
-                          timeout=timeout, cwd=ROOT, env=env)
+    from . import brain, llm
+    r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=_mcp_config(), model=_cfg().get("model"),
+                tools=["mcp__browser__*,Bash(python scripts/ask_owner.py:*)"], check=False,
+                env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"})
+    if not r.ok:
+        return {"status": "error", "reason": f"claude: {r.error[:200]}"}
     try:
-        data = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        data = {}
-    result = data.get("result", "") if isinstance(data, dict) else ""
-    failed = proc.returncode != 0 or data.get("is_error")
-    brain._claude_health(bool(failed), f"{proc.stderr} {result if failed else ''}")
-    (ROOT / "work" / f"last_answer_form_{tag}.txt").write_text(result or proc.stderr or proc.stdout, encoding="utf-8")
-    if failed:
-        return {"status": "error", "reason": f"claude: {(proc.stderr or result)[:200]}"}
-    try:
-        res = brain._extract_json(result)
+        res = brain._extract_json(r.text)
     except Exception:  # noqa: BLE001
         return {"status": "error", "reason": "в ответе Claude нет JSON"}
-    res["cost"] = data.get("total_cost_usd")
-    return res if isinstance(res, dict) else {"status": "error", "reason": "ответ не объект"}
+    if not isinstance(res, dict):
+        return {"status": "error", "reason": "ответ не объект"}
+    res["cost"] = r.cost
+    return res
 
 
 def _items(only: str = "") -> list:

@@ -842,22 +842,10 @@ def _claude_locked(task: str, new: bool) -> None:
 def _claude_task(task: str, new: bool) -> None:
     """/claude <задача>: Claude Code в папке проекта, разговор продолжается (--continue), пока не /claude_new.
     Права — AA_CLAUDE_TOOLS из .env (на сервере полный набор, на ноутбуке по умолчанию только чтение)."""
-    import shutil
-    exe = shutil.which("claude") or shutil.which("claude.cmd") or "/usr/bin/claude"
-    tools = os.environ.get("AA_CLAUDE_TOOLS", "Read Grep Glob").split()
-    cmd = [exe, "-p", "--output-format", "json", "--allowedTools", *tools]
-    if not new:
-        cmd.insert(2, "--continue")
-    try:
-        proc = subprocess.run(cmd, input=task, capture_output=True, text=True, encoding="utf-8",
-                              cwd=ROOT, timeout=60 * 60)
-        try:
-            out = json.loads(proc.stdout).get("result") or proc.stdout
-        except json.JSONDecodeError:
-            out = proc.stdout or proc.stderr
-    except Exception as e:  # noqa: BLE001
-        out = f"ошибка: {e}"
-    out = out.strip() or "(пустой ответ)"
+    from . import llm
+    r = llm.run(task, "owner_chat", timeout=60 * 60, cont=not new, check=False,
+                tools=os.environ.get("AA_CLAUDE_TOOLS", "Read Grep Glob").split())
+    out = (r.text if r.ok else f"ошибка: {r.error}").strip() or "(пустой ответ)"
     for i in range(0, min(len(out), 16000), 3900):
         send(_e(out[i:i + 3900]))
 

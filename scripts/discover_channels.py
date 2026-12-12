@@ -21,7 +21,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from collections import Counter
@@ -189,8 +188,8 @@ def mentions(data: dict) -> Counter:
 # ------------------------------------------------------------------------------------------ Claude WebSearch
 
 def claude_candidates() -> list[str]:
-    exe = os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude")
-    if not exe:
+    from aa import llm
+    if not llm.exe():
         return []
     crit = (ROOT / "profile" / "criteria.md")
     roles = ""
@@ -203,13 +202,11 @@ def claude_candidates() -> list[str]:
         "Ответь ТОЛЬКО JSON-массивом юзернеймов каналов без @, до 40 штук, например [\"channel_one\", \"channel_two\"]. "
         "Только юзернеймы, которые ты реально видел в результатах поиска, ничего не выдумывай."
     )
-    try:
-        proc = subprocess.run([exe, "-p", "--output-format", "json", "--allowedTools", "WebSearch"],
-                              input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=900, cwd=ROOT)
-        out = json.loads(proc.stdout).get("result", "") if proc.returncode == 0 else ""
-    except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as e:
-        log.warning("claude websearch: %s", e)
+    r = llm.run(prompt, "channels_search", timeout=900, tools="WebSearch", check=False)
+    if not r.ok:
+        log.warning("claude websearch: %s", r.error)
         return []
+    out = r.text
     m = re.search(r"\[.*?\]", out, re.S)
     try:
         names = json.loads(m.group(0)) if m else []

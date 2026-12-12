@@ -4,10 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-import shutil
-import subprocess
 
-from .core import PROFILE, ROOT, WORK_DIR, Vacancy
+from .core import PROFILE, ROOT, Vacancy
 
 log = logging.getLogger("aa.brain")
 
@@ -32,52 +30,18 @@ def _profile() -> str:
     return "\n\n".join(parts)
 
 
-_AUTH_RE = re.compile(r"/login|log ?in|logged out|not authenticated|authenticat|unauthori[sz]ed|\b401\b|invalid api key|oauth|token.{0,20}expired", re.I)
-_LIMIT_RE = re.compile(r"usage limit|rate limit|limit reached|quota|\b429\b|out of (credits|usage)", re.I)
-
-
 def _claude_health(failed: bool, text: str) -> None:
-    """Слетел вход в Claude или кончились лимиты → предупреждение владельцу в бот."""
-    try:
-        from . import bot
-        if not failed:
-            bot.alert_clear("claude_login")
-            bot.alert_clear("claude_limit")
-        elif _AUTH_RE.search(text):
-            bot.alert_once("claude_login", "🔑 <b>Слетел вход в Claude на сервере</b>. Оценка вакансий, письма и ответы HR "
-                                           "остановлены. Нужно войти заново через SSO: напишите Claude в терминале.")
-        elif _LIMIT_RE.search(text):
-            bot.alert_once("claude_limit", "⏳ <b>Кончились лимиты Claude</b>. Прогоны продолжатся, когда лимиты обновятся. "
-                                           "Если повторяется, можно перевести оценку вакансий на Sonnet.", hours=12)
-    except Exception:  # noqa: BLE001
-        log.exception("claude health alert")
+    from . import llm
+    llm.health(failed, text)
 
 
 def _claude(prompt: str, tag: str, timeout: int = 1200, tools: str = "") -> str:
-    import os
-    from pathlib import Path
-    exe = (os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude") or shutil.which("claude.cmd")
-           or next((str(p) for p in (Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd",
-                                     Path.home() / ".local" / "bin" / "claude", Path("/usr/bin/claude"))
-                    if p.exists()), None))
-    if not exe:
-        raise BrainError("claude CLI не найден в PATH")
-    (WORK_DIR / f"last_prompt_{tag}.txt").write_text(prompt, encoding="utf-8")
-    proc = subprocess.run(
-        [exe, "-p", "--output-format", "json"] + (["--allowedTools", tools] if tools else []),
-        input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
-    )
-    try:
-        data = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        data = None
-    result = data.get("result", "") if isinstance(data, dict) else proc.stdout
-    failed = proc.returncode != 0 or (isinstance(data, dict) and data.get("is_error"))
-    _claude_health(failed, f"{proc.stderr} {result if failed else ''}")
-    if failed:
-        raise BrainError(f"claude -p exit {proc.returncode}: {(proc.stderr or str(result))[:500]}")
-    (WORK_DIR / f"last_answer_{tag}.txt").write_text(result, encoding="utf-8")
-    return result
+    """Вызов модели через aa/llm.py; при неудаче BrainError (как раньше)."""
+    from . import llm
+    r = llm.run(prompt, tag, timeout=timeout, tools=tools or None, check=False)
+    if not r.ok:
+        raise BrainError(r.error)
+    return r.text
 
 
 def _extract_json(text: str):

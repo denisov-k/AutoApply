@@ -12,10 +12,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import re
 import shutil
-import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -56,8 +54,8 @@ def known(p: Path) -> set[str]:
 
 
 def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
-    exe = os.environ.get("AA_CLAUDE_EXE") or shutil.which("claude")
-    if not exe:
+    from aa import llm
+    if not llm.exe():
         return []
     prompt = (
         "Найди через веб-поиск компании, которые в 2026 году нанимают на такие роли:\n" + roles + "\n\n"
@@ -71,13 +69,11 @@ def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
         '[{"ats": "ashby", "slug": "examplecorp", "name": "Example Corp"}]. '
         "Slug бери только из адресов, которые реально видел в результатах поиска, ничего не выдумывай."
     )
-    try:
-        proc = subprocess.run([exe, "-p", "--output-format", "json", "--allowedTools", "WebSearch"],
-                              input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=900, cwd=ROOT)
-        out = json.loads(proc.stdout).get("result", "") if proc.returncode == 0 else ""
-    except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as e:
-        log.warning("claude websearch: %s", e)
+    r = llm.run(prompt, "companies_search", timeout=900, tools="WebSearch", check=False)
+    if not r.ok:
+        log.warning("claude websearch: %s", r.error)
         return []
+    out = r.text
     m = re.search(r"\[.*\]", out, re.S)
     try:
         items = json.loads(m.group(0)) if m else []

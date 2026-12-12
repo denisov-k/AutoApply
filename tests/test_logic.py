@@ -165,3 +165,35 @@ class Registry(TempEnv):
         self.assertTrue(registry.enabled(registry.get("hh"), ctx))
         v = Vacancy(id="x", source="remotive", url="", title="t", extra={"needs_details": True})
         self.assertIs(registry.details(v, ctx), v)          # у remotive нет деталей: вакансия как есть
+
+
+class LLM(TempEnv):
+    def test_command_and_result(self):
+        from aa import llm
+        import subprocess as sp
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return sp.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "ок", "total_cost_usd": 0.01}), stderr="")
+        with mock.patch.object(llm, "exe", return_value="claude"), mock.patch.object(llm.subprocess, "run", fake_run), \
+                mock.patch.object(llm, "health"), mock.patch.object(llm, "WORK_DIR", self.tmp):
+            r = llm.run("привет", "t", tools="Read Grep", cont=True, mcp_config="m.json", model="sonnet")
+        self.assertTrue(r.ok)
+        self.assertEqual((r.text, r.cost), ("ок", 0.01))
+        cmd = calls[0]
+        self.assertIn("--continue", cmd)
+        self.assertEqual(cmd[cmd.index("--allowedTools") + 1:cmd.index("--allowedTools") + 3], ["Read", "Grep"])
+        self.assertIn("--strict-mcp-config", cmd)
+
+    def test_failure(self):
+        from aa import llm
+        import subprocess as sp
+        fail = lambda cmd, **kw: sp.CompletedProcess(cmd, 1, stdout="", stderr="usage limit reached")   # noqa: E731
+        with mock.patch.object(llm, "exe", return_value="claude"), mock.patch.object(llm.subprocess, "run", fail), \
+                mock.patch.object(llm, "health") as health, mock.patch.object(llm, "WORK_DIR", self.tmp):
+            r = llm.run("x", "t", check=False)
+            self.assertFalse(r.ok)
+            health.assert_called_once()
+            with self.assertRaises(llm.LLMError):
+                llm.run("x", "t")
