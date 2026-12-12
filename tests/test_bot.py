@@ -230,7 +230,7 @@ class MainMenu(TempEnv):
         self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "setup", "profiles", "lang"])
 
     def test_friendly_error(self):
-        upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "message_id": 1}}]
+        upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "from": {"id": 1}, "message_id": 1}}]
         with mock.patch.object(bot, "_api", side_effect=lambda method, **kw: upd if method == "getUpdates" else {}), \
                 mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}), \
                 mock.patch.object(bot, "_handle_text", side_effect=UnicodeEncodeError("ascii", "х", 0, 1, "x")):
