@@ -86,7 +86,8 @@ def run(provider: str, model: str, prompt: str, tools: str | list | None = None,
     decl: list = []
     files: list[Path] = []
     mcp = None
-    if "Read" in spec or "Grep" in spec or "Glob" in spec:
+    browser = bool(mcp_config and "mcp__browser" in spec)
+    if "Read" in spec or "Grep" in spec or "Glob" in spec or browser:   # браузер кладёт снимки страниц в файлы
         for name, (fn, desc, props) in FILE_TOOLS.items():
             funcs[name] = lambda a, fn=fn: fn(**a)
             decl.append({"name": name, "description": desc, "parameters": _schema(props, ["path"] if name != "grep" else ["pattern"])})
