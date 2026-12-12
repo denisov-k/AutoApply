@@ -366,3 +366,37 @@ class BotQuestionnaire(TempEnv):
                 mock.patch("aa.bot.send"):
             run.chats({}, [], object(), False)
         send_chat.assert_called_once_with(mock.ANY, "n1", "Да")
+
+
+class InsightsAndInterview(TempEnv):
+    def _vac(self, n, source, score, hh_state=None, status="applied"):
+        con = core.db()
+        core.upsert_vacancy(con, Vacancy(id=f"{source}:{n}", source=source, url="u", title=f"Роль {n}", company="К"))
+        con.execute("UPDATE vacancies SET status=?, score=?, hh_state=?, applied_at=datetime('now') WHERE id=?",
+                    (status, score, hh_state, f"{source}:{n}"))
+        con.commit()
+
+    def test_outcomes(self):
+        from aa import insights
+        self._vac(1, "hh", 78, "interview")
+        self._vac(2, "hh", 72, "discard")
+        self._vac(3, "tg", 65)
+        res = {x["title"]: x["result"] for x in insights.outcomes(core.db())}
+        self.assertEqual(res, {"Роль 1": "invite", "Роль 2": "reject", "Роль 3": "unknown"})
+        text = insights.report(with_advice=True)
+        self.assertIn("рано", text)                 # одно приглашение: без советов и без вызова ИИ
+
+    def test_reminders(self):
+        from datetime import datetime, timedelta
+        from aa import interview
+        con = core.db()
+        at = (datetime.now(interview.MSK) + timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M")
+        interview._schedule(con, "hh:1", at, {"title": "Тимлид", "company": "К"})
+        sent = []
+        with mock.patch("aa.bot.send", lambda t, b=None: sent.append(t)):
+            interview.remind()
+            interview.remind()                       # повторно не напоминает
+        self.assertEqual(len(sent), 1)
+        self.assertIn("через час", sent[0])
+        interview._schedule(con, "hh:2", "не дата", {"title": "x", "company": ""})
+        self.assertEqual(len(json.loads(core.kv_get(con, "interview_reminders"))), 1)
