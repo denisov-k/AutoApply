@@ -34,7 +34,7 @@ def profile_view(con) -> tuple[str, list]:
     rows = [[(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:")],
             [(tr("📬 Рассылки"), "mn:alerts:"), (tr("🔎 Каналы и компании"), "w:pf_lists:")],
             [(tr("💰 Зарплата"), "mn:salary:")],
-            [(tr("🔁 Переключить профиль"), "mn:go:profiles"), (tr("➕ Новый"), "w:prn:")],
+            [(tr("🔁 Переключить профиль"), "mn:go:profiles")],
             back()]
     return "\n".join(lines), rows
 

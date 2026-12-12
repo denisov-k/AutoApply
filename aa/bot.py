@@ -209,7 +209,11 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
         tail = f"c{row['rowid']}:{flt}:{pos}"
         first = (tr("✅ Отправить"), f"m:send:{tail}") if row["answer"] else (tr("✍️ Черновик"), f"m:draft:{tail}")
         from . import forms
-        form = [[(tr("📝 Ответы на анкету"), f"m:form:{tail}")]] if forms.form_url(row["question"]) else []
+        locked = forms.blocked(con, row["rowid"])
+        if locked:   # анкета закрыта входом в Google: черновик не сделать, сразу говорим, что делать
+            text = (text + tr("\n\n🔒 <b>Анкета требует входа в Google</b>: бот её прочитать не может. Заполните в своём "
+                              "браузере или через Claude in Chrome: {p0}", p0=_e(locked)))[:4090]
+        form = [[(tr("📝 Ответы на анкету"), f"m:form:{tail}")]] if forms.form_url(row["question"]) and not locked else []
         return text[:4090], [nav, *form, [first, (tr("✏️ Править"), f"m:edit:{tail}")],
                              [(tr("👌 Сделал сам"), f"m:done:{tail}"), (tr("⏭ Убрать"), f"m:skip:{tail}")], *filters]
     body, _ = vacancy_card(row)

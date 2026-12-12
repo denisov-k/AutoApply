@@ -330,3 +330,27 @@ class FormDraftButton(TempEnv):
                 mock.patch.object(bot, "form_view", return_value=("т", [])) as fv:
             bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
         fv.assert_called_once()
+
+
+class LockedForm(TempEnv):
+    def test_card_shows_lock_instead_of_button(self):
+        from aa import forms
+        con = core.db()
+        con.execute("INSERT INTO chat_replies VALUES (?,?,?,?,?,?,?,NULL)",
+                    ("n1", 1, "ML Engineer — Х", "Работодатель: заполните https://forms.gle/abc", "Спасибо", "pending", "2026"))
+        con.commit()
+        rid = con.execute("SELECT rowid FROM chat_replies").fetchone()[0]
+        text, buttons = bot.menu_view("a", 0)
+        self.assertIn("m:form:", str(buttons))                       # анкету ещё не проверяли: кнопка есть
+        core.kv_set(con, f"form_blocked:{rid}", "https://forms.gle/abc")
+        text, buttons = bot.menu_view("a", 0)
+        self.assertNotIn("m:form:", str(buttons))
+        self.assertIn("входа в Google", text)
+        self.assertEqual(forms.blocked(con, rid), "https://forms.gle/abc")
+
+    def test_profile_screen_has_no_duplicate_new(self):
+        from aa.screens import profile_view
+        (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
+        with mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"):
+            _, rows = profile_view(core.db())
+        self.assertNotIn("w:prn:", [d for row in rows for _, d in row])

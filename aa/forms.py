@@ -54,6 +54,11 @@ def _key(rid) -> str:
     return f"form_draft:{rid}"
 
 
+def blocked(con, rid) -> str:
+    """Ссылка на анкету, если она закрыта входом в Google (запоминается при первой попытке прочитать), иначе ""."""
+    return kv_get(con, f"form_blocked:{rid}", "") or ""
+
+
 def get(con, rid) -> dict | None:
     raw = kv_get(con, _key(rid), "")
     return json.loads(raw) if raw else None
@@ -74,7 +79,9 @@ def draft(con, row, fresh: bool = False) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"error": tr("анкета не открылась: {p0}", p0=type(e).__name__), "url": url}
     if not form or not form["items"]:
+        kv_set(con, f"form_blocked:{rid}", url)   # карточка в очереди сразу покажет, что нужен вход
         return {"error": tr("анкета требует входа в Google, бот её прочитать не может. Заполните в Chrome."), "url": url}
+    kv_set(con, f"form_blocked:{rid}", "")
     from . import brain
     ask = [{k: i[k] for k in ("n", "kind", "title", "hint", "section", "options", "required")} for i in form["items"]]
     prompt = (
