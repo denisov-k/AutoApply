@@ -115,8 +115,7 @@ def add(url: str) -> None:
     if good:
         head = tr("📥 <b>Вакансия по ссылке в очереди</b> · оценка {p0}\n", p0=s)
     else:
-        head = tr("🤔 <b>Вакансия по ссылке не подошла</b> · оценка {p0}: {p1}\n",
-                  p0=s, p1=html.escape((res.get("reason") or "")[:300]))
+        head = tr("🤔 <b>Вакансия по ссылке не подошла</b> · оценка {p0}\n", p0=s)   # причина есть в карточке
         buttons = [[(tr("📥 В очередь всё равно"), f"lk:queue:{row['rowid']}")]] + (buttons or [])
     mid = bot.send(head + body, buttons)
     if mid:   # очередь не пришлёт эту карточку второй раз

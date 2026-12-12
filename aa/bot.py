@@ -103,7 +103,7 @@ def vacancy_card(row) -> tuple[str, list]:
     lines.append(f"🧭 {_e(b.get('reason'))}")
     if b.get("uncovered"):
         lines.append(tr("⚠️ не покрыто: {p0}", p0=_e(', '.join(b['uncovered'][:4]))))
-    if row["status_reason"]:
+    if row["status_reason"] and row["status_reason"] != (b.get("reason") or "")[:300]:   # не повторять причину оценки
         lines.append(f"ℹ️ {_e(row['status_reason'])}")
     contact = b.get("contact") or row["contact"]
     extra = json.loads(row["extra"] or "{}")
