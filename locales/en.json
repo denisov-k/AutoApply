@@ -496,6 +496,7 @@
  "📝 Отклик: форма на сайте, в очереди для Chrome (/forms)": "📝 Application: form on a website, queued for Chrome (/forms)",
  "📝 Ссылки из сообщения: ": "📝 Links from the message: ",
  "📝 Читаю анкету и пишу ответы, это около минуты.": "📝 Reading the questionnaire and writing answers, takes about a minute.",
+ "📝 Читаю анкету и пишу ответы, это около минуты. Черновик появится в этом сообщении.": "📝 Reading the questionnaire and writing answers, this takes about a minute. The draft will appear in this message.",
  "📝 Что ищем": "📝 What to look for",
  "📝 просит больше данных: подпишитесь сами": "📝 asks for more details: subscribe yourself",
  "📥 <b>Очередь</b> · {p0}: пусто.": "📥 <b>Queue</b> · {p0}: empty.",
