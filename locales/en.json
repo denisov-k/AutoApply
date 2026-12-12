@@ -10,6 +10,7 @@
  "\n\nПо рынку:\n": "\n\nMarket rates:\n",
  "\n\nЧерновик ответа:\n<pre>{p0}</pre>": "\n\nDraft reply:\n<pre>{p0}</pre>",
  "\n\n🔎 <b>Настройки поиска</b> (profile/search.toml)\nСтраны: {p0}\nЗапросы: {p1}\nФильтр по названию: <code>{p2}</code>": "\n\n🔎 <b>Search settings</b> (profile/search.toml)\nCountries: {p0}\nQueries: {p1}\nTitle filter: <code>{p2}</code>",
+ "\n\n🔒 <b>Анкета требует входа в Google</b>: бот её прочитать не может. Заполните в своём браузере или через Claude in Chrome: {p0}": "\n\n🔒 <b>This form requires a Google sign-in</b>, so the bot can't read it. Fill it out in your browser or with Claude in Chrome: {p0}",
  "\n\n🔗 {p0}\nФорму отправляете вы. Правка: кнопка ниже, затем сообщение вида «7: новый ответ».": "\n\n🔗 {p0}\nYou submit the form yourself. To edit: tap the button below, then send a message like \"7: new answer\".",
  "\n   обычно платят {p0}": "\n   usually pays {p0}",
  "\n(--dry-run: channels.txt не изменён)": "\n(--dry-run: channels.txt not changed)",
