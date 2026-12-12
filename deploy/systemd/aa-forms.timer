@@ -1,0 +1,9 @@
+[Unit]
+Description=autoapply: формы каждый час 11:40-18:40 МСК
+
+[Timer]
+OnCalendar=*-*-* 08..15:40:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target

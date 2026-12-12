@@ -1,0 +1,12 @@
+[Unit]
+Description=autoapply: подбор Telegram-каналов и компаний
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP__
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=__APP__/.venv/bin/python scripts/discover_channels.py
+ExecStart=__APP__/.venv/bin/python scripts/discover_companies.py
+TimeoutStartSec=2h

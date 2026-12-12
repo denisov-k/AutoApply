@@ -720,12 +720,12 @@ def _cmd_letter(m, text, con):
         send(body, buttons)
 
 
-@command("/claude", "/new")
+@command("/ai", "/claude", "/new")   # /claude: прежнее имя, работает как синоним
 def _cmd_claude(m, text, con):
     task = text.split(maxsplit=1)[1] if " " in text else ""
-    new = text.startswith("/claude_new") or text.startswith("/new")
+    new = text.startswith(("/claude_new", "/ai_new", "/new"))
     if not task:
-        send(tr("Напишите задачу: <code>/claude обнови список каналов</code>. Новый разговор — /claude_new &lt;задача&gt;."))
+        send(tr("Напишите задачу: <code>/ai обнови список каналов</code>. Новый разговор — /new &lt;задача&gt;."))
         return
     _start_claude(task, new)
 
@@ -778,7 +778,7 @@ def _cmd_setup(m, text, con):
     setup_wizard.start(force="all" in text)
 
 
-START_TEXT = (N_("Бот AutoApply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /live (боевой или пробный режим), /lang (язык), /setup. Любое обычное сообщение уходит Claude на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор."))
+START_TEXT = (N_("Бот AutoApply подключён. Сюда приходят сводки, вакансии из Telegram и с сайтов, ответы HR на подтверждение. Команды: /queue (очередь вакансий, листается кнопками), /run, /stats, /forms, /profile (что ищем), /profiles (переключить профиль), /facts (о себе, из резюме), /alerts (рассылки вакансий), /live (боевой или пробный режим), /lang (язык), /setup. Любое обычное сообщение уходит ИИ на сервере (разговор продолжается), /new &lt;задача&gt; начинает новый разговор."))
 
 
 LIVE_WARNING = N_("🚀 <b>Боевой режим</b>: отклики начнут уходить по-настоящему.\n"
@@ -1050,7 +1050,7 @@ def _claude_locked(task: str, new: bool) -> None:
 
 
 def _claude_task(task: str, new: bool) -> None:
-    """/claude <задача>: Claude Code в папке проекта, разговор продолжается (--continue), пока не /claude_new.
+    """/ai <задача> (или /claude): ИИ в папке проекта (Claude Code или провайдер из «Настройка» → «ИИ»), разговор продолжается (--continue), пока не /claude_new.
     Права — AA_CLAUDE_TOOLS из .env (на сервере полный набор, на ноутбуке по умолчанию только чтение)."""
     from . import llm
     r = llm.run(task, "owner_chat", timeout=60 * 60, cont=not new, check=False,

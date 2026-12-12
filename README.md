@@ -60,11 +60,19 @@ $C up -d
 
 ### Без Docker (systemd)
 
-`sudo bash deploy/systemd/setup.sh` создаст пользователя `autoapply`, поставит Python, Claude Code и таймеры. Затем `sudo -iu autoapply claude` → `/login`, `cd ~/autoapply && .venv/bin/python run.py setup` и `sudo systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer`. Дальше так же через бота.
+`sudo bash deploy/systemd/setup.sh` создаст пользователя `autoapply`, поставит Python, Claude Code, браузер для форм (Playwright MCP и Chromium, те же версии, что в Docker) и юниты systemd. Затем:
+
+```bash
+sudo -iu autoapply claude                          # /login в Claude
+cd /home/autoapply/autoapply && sudo -u autoapply .venv/bin/python run.py setup
+sudo systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer aa-forms.timer aa-discover.timer aa-cc.timer
+```
+
+Дальше так же через бота: `/start` → «Установка».
 
 ### С Claude Code
 
-Запустите `claude` в папке проекта и вставьте стартовый промпт из [`START_PROMPT.md`](START_PROMPT.md): Claude сам расспросит вас, заполнит профиль и настройки и сделает пробный прогон.
+Запустите `claude` в папке проекта и вставьте стартовый промпт из [`START_PROMPT.md`](START_PROMPT.md): Claude поможет поставить бота, проверит журнал, сделает пробный прогон и разберёт с вами первые оценки и письма. Профиль и поиск при этом настраиваются анкетами в боте.
 
 ### Домашний компьютер вместо сервера
 
@@ -97,7 +105,7 @@ $C up -d
 - **ИИ** — Claude (основной, проверенный) или экспериментально OpenAI / Gemini по ключу API: переключается всё, включая формы на сайтах. Подробности и что проверить: [docs/roadmap.md](docs/roadmap.md).
 - **Аккаунты** — что подключено и кнопка «подключить» или «войти заново» у каждого. Вход в Хабр Карьеру: войдите в своём Chrome, выгрузите cookies сайта (например, расширением «Get cookies.txt LOCALLY») и пришлите файл боту; он удалит сообщение, перенесёт вход и удалит файл.
 
-Команды, которые открывают то же самое: `/menu`, `/queue`, `/profiles`, `/settings`, `/accounts`, `/setup` (`/setup all`: и пропущенное), `/facts`, `/profile`, `/alerts` (`find`: подобрать рассылки, `on` / `off`: подписки ботом), `/salary` (`/salary NL DE`: страны поиска), `/live`, `/lang`, `/run`, `/stats`, `/claude <задача>` (`/new`: новый разговор).
+Команды, которые открывают то же самое: `/menu`, `/queue`, `/profiles`, `/settings`, `/accounts`, `/setup` (`/setup all`: и пропущенное), `/facts`, `/profile`, `/alerts` (`find`: подобрать рассылки, `on` / `off`: подписки ботом), `/salary` (`/salary NL DE`: страны поиска), `/live`, `/lang`, `/run`, `/stats`, `/ai <задача>` (`/new`: новый разговор; `/claude` — прежнее имя, тоже работает).
 
 На сервере, `python run.py <команда>`: `run` (поиск, оценка, отклики), `collect` (только сбор), `watch` (чаты, письма, напоминания, подписки), `stats`, `incidents`, `salary`, `forms-auto [--dry-run]`, `setup`.
 
@@ -107,9 +115,9 @@ $C up -d
 |---|---|---|
 | Поиск, оценка, отклики | `0 8,13 * * *` (11:00 и 16:00 МСК) | `aa-run.timer` |
 | Ответы, напоминания, письма, подписки на рассылки, статусы | каждые 15 минут | `aa-watch.timer` |
-| Формы на сайтах | каждый час днём | вручную: `run.py forms-auto` |
-| Подбор Telegram-каналов и компаний | по понедельникам | вручную: `scripts/discover_channels.py`, `discover_companies.py` |
-| Списки компаний из Common Crawl | 1-го числа | вручную: `scripts/discover_ats_cc.py` |
+| Формы на сайтах | каждый час 11:40–18:40 МСК | `aa-forms.timer` |
+| Подбор Telegram-каналов и компаний | по понедельникам | `aa-discover.timer` |
+| Списки компаний из Common Crawl | 1-го числа | `aa-cc.timer` |
 
 `crontab` можно править без пересборки образа, после правки перезапустите контейнер.
 

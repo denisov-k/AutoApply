@@ -1,0 +1,9 @@
+[Unit]
+Description=autoapply: списки компаний из Common Crawl 1-го числа
+
+[Timer]
+OnCalendar=*-*-01 03:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
