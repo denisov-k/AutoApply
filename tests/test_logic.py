@@ -192,7 +192,7 @@ class LLM(TempEnv):
         self.assertTrue(r.ok)
         self.assertEqual((r.text, r.cost), ("ок", 0.01))
         cmd = calls[0]
-        self.assertIn("--continue", cmd)
+        self.assertNotIn("--continue", cmd)        # свой разговор продолжается через --resume (OwnerChatSession)
         self.assertEqual(cmd[cmd.index("--allowedTools") + 1:cmd.index("--allowedTools") + 3], ["Read", "Grep"])
         self.assertIn("--strict-mcp-config", cmd)
 
