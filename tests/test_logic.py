@@ -518,3 +518,17 @@ class Geo(TempEnv):
         core.kv_set(con, "profile_kv:грядки NL", json.dumps({"alert_suggestions": json.dumps([{"url": "https://www.youngcapital.nl/x"}])}))
         self.assertEqual(inbox._alert_domain(con, "mail.youngcapital.nl"), "suggested")
         self.assertEqual(inbox._alert_domain(con, "example.org"), "")
+
+
+class AdzunaAuto(TempEnv):
+    def test_key_enables_for_supported_country(self):
+        from aa import registry, salary
+        s = registry.BY_NAME["adzuna"]
+        ctx = lambda b, cs: registry.Ctx(cfg={"salary": {"countries": cs}, "boards": b}, days=3, b=b)   # noqa: E731
+        with mock.patch.object(salary, "_adzuna_key", return_value=("id", "key")), \
+                mock.patch.object(salary, "targets", side_effect=lambda cfg, con=None: cfg["salary"]["countries"]):
+            self.assertTrue(registry.enabled(s, ctx({}, ["NL"])))
+            self.assertFalse(registry.enabled(s, ctx({}, ["RU"])))           # в России Adzuna нет
+            self.assertFalse(registry.enabled(s, ctx({"adzuna": False}, ["NL"])))   # явно выключен
+        with mock.patch.object(salary, "_adzuna_key", return_value=None):
+            self.assertFalse(registry.enabled(s, ctx({}, ["NL"])))

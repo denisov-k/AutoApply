@@ -52,6 +52,15 @@ def _hh_details(v: Vacancy, ctx: Ctx) -> Vacancy:
     return hh.enrich(ctx.hh_tool, v)
 
 
+def _adzuna_on(ctx: Ctx) -> bool:
+    """Adzuna: явный флаг [boards] adzuna, иначе включён сам, если есть ключ и у профиля страны, где Adzuna работает."""
+    if "adzuna" in ctx.b:
+        return bool(ctx.b["adzuna"])
+    from .salary import ADZUNA, _adzuna_key, targets
+    countries = ctx.b.get("adzuna_countries") or targets(ctx.cfg)
+    return bool(_adzuna_key()) and any(str(c).upper() in ADZUNA for c in countries)
+
+
 SOURCES: list[Source] = [
     Source("hh", "hh.ru", _hh_collect, _hh_details, details_always=True,
            enabled_if=lambda c: bool(c.cfg.get("hh", {}).get("queries") or c.cfg.get("hh", {}).get("kz_queries"))),
@@ -71,7 +80,7 @@ SOURCES: list[Source] = [
     Source("ats", "сайт компании", lambda c: boards.ats(c.cfg, max(c.days, 14), c.cfg["filters"]["title_include"]),
            lambda v, c: boards.ats_details(v), filters_inside=True),
     Source("adzuna", "Adzuna", lambda c: boards.adzuna(c.cfg, max(c.days, 3)), lambda v, c: boards.click_details(v),
-           key="adzuna"),
+           key="adzuna", enabled_if=lambda c: _adzuna_on(c)),
     Source("arbeitnow", "Arbeitnow", lambda c: boards.arbeitnow(c.cfg, c.days, bool(c.b.get("arbeitnow_visa"))),
            countries=("DE", "AT", "CH"), filters_inside=True),
     Source("superjob", "SuperJob", lambda c: boards.superjob(c.cfg, c.days), countries=("RU",), key="superjob"),

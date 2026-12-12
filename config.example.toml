@@ -95,7 +95,8 @@ cryptojobslist = false          # CryptoJobsList (Web3), RSS
 # ru_queries = []               # запросы для SuperJob и «Работы России»; пусто: [hh] queries
 arbeitnow = false               # Arbeitnow: Германия и ЕС, любые профессии, бесплатно без ключа
 # arbeitnow_visa = true         # только вакансии со спонсорством визы
-adzuna = false                  # Adzuna: Великобритания, США, Европа и др. (официальный API, платный; ключ бот попросит сам)
+# adzuna = false                # Adzuna: Великобритания, США, Европа и др. (официальный API, платный). Включается сам,
+                                # если есть ключ и у профиля такие страны; false выключает совсем
 # adzuna_countries = ["NL", "DE"]   # не задано: страны из [salary] countries
 # adzuna_queries = ["Frontend Developer"]   # не задано: [salary] queries или латинские [hh] queries
 linkedin_queries = []
