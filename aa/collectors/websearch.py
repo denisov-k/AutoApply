@@ -17,6 +17,7 @@ from ..core import PROFILE, Vacancy, db, kv_get, kv_set
 log = logging.getLogger("aa.websearch")
 EVERY_HOURS = 20
 MAX_ITEMS = 20          # на один поиск
+PARALLEL = 4            # одновременных поисков (больше: риск упереться в ограничение частоты запросов)
 MAX_QUERIES = 10        # отдельных поисков за раз: по запросам профиля ([boards] websearch_queries, иначе запросы анкеты)
 PROMPT = """Найди через веб-поиск свежие вакансии по запросу «{query}» (опубликованы за последние {days} дней, ещё открытые).
 Страны поиска: {countries}. Ищи на сайтах работодателей и агентств, на досках вакансий этих стран, на государственных
@@ -55,7 +56,9 @@ def collect(cfg: dict, days: int) -> Iterator[Vacancy]:
     criteria = crit.read_text(encoding="utf-8")[:4000]
     kv_set(con, "websearch_at", str(time.time()))
     seen: set[str] = set()
-    for i, query in enumerate(_queries(cfg)):
+
+    def search(iq):
+        i, query = iq
         r = llm.run(PROMPT.format(query=query, days=max(days, 7), countries=countries, n=MAX_ITEMS, criteria=criteria),
                     f"websearch{i}", timeout=900, tools="WebSearch", check=False)
         try:
@@ -64,7 +67,13 @@ def collect(cfg: dict, days: int) -> Iterator[Vacancy]:
             items = []
         if not isinstance(items, list):
             log.warning("веб-поиск «%s»: нет списка (%s)", query, r.error[:200] if not r.ok else "не JSON")
-            continue
+            items = []
+        return query, items
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(PARALLEL) as pool:   # поиски независимы: по PARALLEL одновременно
+        results = list(pool.map(search, enumerate(_queries(cfg))))
+    for query, items in results:
         for x in items[:MAX_ITEMS]:
             url = str((x or {}).get("url") or "")
             if not url.startswith("http") or url in seen:
