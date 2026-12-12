@@ -34,6 +34,8 @@
 | **CryptoJobsList** | весь мир; Web3 и IT | `cryptojobslist = true` | нет | сайт компании |
 | **Remotive, RemoteOK, WeWorkRemotely, Himalayas** | удалёнка по миру; разные профессии (разделы: `remotive_category`, `weworkremotely_feeds`) | `remotive`, `remoteok`, `weworkremotely`, `himalayas` | нет | сайт компании |
 | **Хабр Карьера** | Россия; IT | `habr = true`, `habr_queries` | для откликов вход через cookies (см. README, «Формы на сайтах») | форма Хабра |
+| **Веб-поиск ИИ** | любые страны и профессии; для стран без своих источников | сам для таких стран или `websearch = true`; не чаще раза в 20 часов | нет (тратит лимиты ИИ) | ссылка на страницу работодателя или агентства |
+| **Вакансия по ссылке** | любая | пришлите ссылку боту | нет | по странице: форма, почта, hh или вручную |
 | **LinkedIn** | весь мир | `linkedin = true`, `linkedin_queries` | нет | только поиск: отклик внутри LinkedIn вручную |
 
 ## Списки каналов и компаний
