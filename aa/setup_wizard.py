@@ -90,7 +90,7 @@ def start(force: bool = False) -> None:
     lines, rows = steps(force)
     if not rows:
         _send(tr("🧰 <b>Установка завершена</b>: всё подключено. Пропущенное раньше: /setup all. Изменить язык, режим, "
-                 "профиль и входы: «Настройка»."), [[(tr("⚙️ Настройка"), "mn:settings:")]])
+                 "профиль и входы: «Настройка»."), [[(tr("⚙️ Настройка"), "mn:go:settings")]])
         return
     _send(tr("🧰 <b>Установка</b>\n\n") + "\n\n".join(lines), rows)
 
@@ -103,10 +103,10 @@ def settings() -> tuple[str, list]:
     text = tr("⚙️ <b>Настройка</b>\nРежим: {p0} · подписки на рассылки ботом: {p1}",
               p0=tr("🚀 боевой") if live else tr("🧪 пробный"),
               p1=tr("разрешены") if subscribe.consent() else tr("не разрешены"))
+    from .screens import back
     rows = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
-            [(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:")],
-            [(tr("📬 Рассылки"), "mn:alerts:"), (tr("💰 Зарплата"), "mn:salary:")],
-            [(tr("🔑 Аккаунты"), "mn:accounts:")]]
+            [(tr("🔑 Аккаунты"), "mn:go:accounts")],
+            back()]
     return text, rows
 
 
@@ -138,7 +138,8 @@ def accounts() -> tuple[str, list]:
             [(tr("✈️ Telegram: войти заново") if tg_ok else tr("✈️ Подключить Telegram"), "w:tg:")],
             [(tr("SuperJob: новый ключ") if sj_ok else tr("SuperJob: ключ"), "w:key:superjob")],
             [(tr("🍪 Хабр: прислать cookies"), "w:cookies:habr"), (tr("getmatch: войти"), "w:gm_login:")],
-            [(tr("🔄 Проверить входы на сайты"), "w:sites_check:")]]
+            [(tr("🔄 Проверить входы на сайты"), "w:sites_check:")],
+            [(tr("◀ Назад"), "mn:go:settings")]]
     return "\n".join(lines), rows
 
 

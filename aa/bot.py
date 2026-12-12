@@ -601,8 +601,8 @@ def _cmd_settings(m, text, con):
     send(*setup_wizard.settings())
 
 
-MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("settings", N_("Настройка: язык, режим, входы")),
-                 ("profiles", N_("Профили поиска")))
+MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("profiles", N_("Профиль: что ищем, о себе, рассылки")),
+                 ("settings", N_("Настройка: язык, режим, аккаунты")))
 
 
 def set_commands() -> None:
@@ -640,8 +640,7 @@ def main_view(con) -> tuple[str, list]:
     n = _waiting(con)
     lines.append(tr("Ждёт вас: <b>{p0}</b>", p0=n) if n else tr("Ждёт вас: ничего"))
     buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:"), (tr("🚀 Поиск сейчас"), "mn:run:")],
-               [(tr("👥 Профили"), "mn:profiles:"), (tr("📊 Статистика"), "mn:stats:")],
-               [(tr("⚙️ Настройка"), "mn:settings:")]]
+               [(tr("👤 Профиль"), "mn:go:profile"), (tr("📊 Статистика"), "mn:stats:"), (tr("⚙️ Настройка"), "mn:go:settings")]]
     from . import setup_wizard
     left = len(setup_wizard.steps()[1])
     if left:   # установка не закончена: отдельная кнопка, пока есть шаги
@@ -651,7 +650,13 @@ def main_view(con) -> tuple[str, list]:
 
 @callback("mn")
 def _cb_main(cb, action, key, con):
-    """Кнопки главного экрана: открывают то же, что команды."""
+    """Кнопки меню: «go:<экран>» меняет сообщение на месте (aa/screens.py), остальные открывают то же, что команды."""
+    if action == "go":
+        from .screens import view
+        v = view(key, con)
+        if v and cb.get("message"):
+            _menu_edit(cb["message"], *v)
+        return ""
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
           "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts,
           "settings": _cmd_settings, "salary": _cmd_salary, "accounts": _cmd_accounts}.get(action)
@@ -715,13 +720,8 @@ def _cmd_facts(m, text, con):
 
 @command("/profiles")
 def _cmd_profiles(m, text, con):
-    from . import profiles
-    cur, all_ = profiles.active(con), profiles.names()
-    if cur not in all_:
-        all_ = sorted(set(all_) | {cur})
-    rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}")] for n in all_]
-    rows.append([(tr("➕ Новый профиль"), "w:prn:")])
-    send(tr("👥 <b>Профили поиска</b>: у каждого свои критерии, факты, стиль писем и настройки поиска. Активный: <b>{p0}</b>. Нажмите на профиль, чтобы переключиться.", p0=_e(cur)), rows)
+    from .screens import profile_view
+    send(*profile_view(con))
 
 
 @command("/profile")

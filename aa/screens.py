@@ -1,0 +1,65 @@
+"""Экраны меню бота и переходы между ними в одном сообщении.
+
+Главное → Профиль (всё, что своё у каждого профиля) → Переключить профиль;
+Главное → Настройка (общее для всех профилей) → Аккаунты.
+Кнопки перехода: «mn:go:<экран>», сообщение меняется на месте, у каждого экрана есть «◀ Назад».
+Действия (анкеты, подбор, поиск, очередь) по-прежнему пишут отдельными сообщениями.
+"""
+from __future__ import annotations
+
+import html
+import json
+
+from .core import kv_get, load_config
+from .i18n import tr
+
+
+def back(to: str = "main") -> list:
+    return [(tr("◀ Назад"), f"mn:go:{to}")]
+
+
+def profile_view(con) -> tuple[str, list]:
+    """Активный профиль: что в нём и кнопки всего, что у профиля своё."""
+    from . import profiles
+    cfg = load_config()
+    countries = cfg.get("salary", {}).get("countries") or []
+    floor = cfg.get("salary", {}).get("min_rub")
+    alerts = json.loads(kv_get(con, "alert_suggestions", "") or "[]")
+    lines = [tr("👤 <b>Профиль «{p0}»</b>", p0=html.escape(profiles.active(con))),
+             tr("Страны поиска: {p0}", p0=", ".join(countries) or tr("не заданы")),
+             tr("Порог зарплаты: от {p0} ₽ в месяц", p0=f"{int(floor):,}".replace(",", " ")) if floor else tr("Порог зарплаты: не задан"),
+             tr("Подобрано рассылок: {p0}", p0=len(alerts)),
+             "",
+             tr("Всё ниже своё у каждого профиля: факты для писем, что ищем, рассылки, каналы и компании, зарплата.")]
+    rows = [[(tr("👤 О себе"), "w:facts:"), (tr("📝 Что ищем"), "w:profile:")],
+            [(tr("📬 Рассылки"), "mn:alerts:"), (tr("🔎 Каналы и компании"), "w:pf_lists:")],
+            [(tr("💰 Зарплата"), "mn:salary:")],
+            [(tr("🔁 Переключить профиль"), "mn:go:profiles"), (tr("➕ Новый"), "w:prn:")],
+            back()]
+    return "\n".join(lines), rows
+
+
+def profiles_view(con) -> tuple[str, list]:
+    from . import profiles
+    cur, names = profiles.active(con), profiles.names()
+    if cur not in names:
+        names = sorted(set(names) | {cur})
+    rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}")] for n in names]
+    rows += [[(tr("➕ Новый профиль"), "w:prn:")], back("profile")]
+    return (tr("🔁 <b>Профили поиска</b>: у каждого свои критерии, факты, стиль писем, настройки поиска и оценки "
+               "вакансий. Активный: <b>{p0}</b>. Нажмите на профиль, чтобы переключиться.", p0=html.escape(cur)), rows)
+
+
+def view(name: str, con) -> tuple[str, list] | None:
+    from . import bot, setup_wizard
+    if name == "main":
+        return bot.main_view(con)
+    if name == "profile":
+        return profile_view(con)
+    if name == "profiles":
+        return profiles_view(con)
+    if name == "settings":
+        return setup_wizard.settings()
+    if name == "accounts":
+        return setup_wizard.accounts()
+    return None

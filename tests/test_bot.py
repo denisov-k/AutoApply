@@ -236,7 +236,7 @@ class MainMenu(TempEnv):
         bot.set_commands()
         method, kw = self.api[-1]
         self.assertEqual(method, "setMyCommands")
-        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "settings", "profiles"])
+        self.assertEqual([c["command"] for c in kw["commands"]], ["menu", "queue", "profiles", "settings"])
 
     def test_friendly_error(self):
         upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "from": {"id": 1}, "message_id": 1}}]
@@ -266,15 +266,34 @@ class InstallVsSettings(TempEnv):
         with mock.patch.object(setup_wizard, "steps", return_value=([], [])):
             datas = [d for row in bot.main_view(core.db())[1] for _, d in row]
         self.assertNotIn("mn:setup:", datas)
-        self.assertIn("mn:settings:", datas)
+        self.assertIn("mn:go:settings", datas)
+        self.assertIn("mn:go:profile", datas)
 
     def test_settings_screen(self):
         from aa import setup_wizard
         text, rows = setup_wizard.settings()
         datas = [d for row in rows for _, d in row]
-        for d in ("mn:lang:", "mn:live:", "w:facts:", "w:profile:", "mn:alerts:", "mn:accounts:"):
+        for d in ("mn:lang:", "mn:live:", "mn:go:accounts", "mn:go:main"):
             self.assertIn(d, datas)
+        self.assertNotIn("w:profile:", datas)                       # профильное не в общей настройке
+        from aa.screens import profile_view
+        text, rows = profile_view(core.db())
+        pdatas = [d for row in rows for _, d in row]
+        for d in ("w:facts:", "w:profile:", "mn:alerts:", "w:pf_lists:", "mn:salary:", "mn:go:profiles", "mn:go:main"):
+            self.assertIn(d, pdatas)
         with mock.patch.object(setup_wizard, "_hh_ok", return_value=True):
             text, rows = setup_wizard.accounts()
         self.assertIn("✅ hh.ru", text)
         self.assertIn("w:hh:", [d for row in rows for _, d in row])
+
+
+class Navigation(TempEnv):
+    def test_go_edits_in_place(self):
+        (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
+        calls = []
+        with mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),                 mock.patch.object(bot, "_api", lambda method, **kw: calls.append((method, kw)) or {}),                 mock.patch.object(bot, "send") as send:
+            bot._handle_callback({"id": "1", "data": "mn:go:profile", "message": {"chat": {"id": 1}, "message_id": 7}})
+        send.assert_not_called()                                        # не новое сообщение
+        edit = [kw for m, kw in calls if m == "editMessageText"][0]
+        self.assertEqual(edit["message_id"], 7)
+        self.assertIn("Профиль", edit["text"])
