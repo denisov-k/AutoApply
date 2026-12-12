@@ -80,6 +80,9 @@ def _site_login(cmd: str, site: str) -> bool:
         r = subprocess.run(["node", str(ROOT / "browser" / "site_login.mjs"), cmd, site], cwd=ROOT,
                            capture_output=True, text=True, timeout=400)
         log.info("site_login %s %s: %s %s", cmd, site, r.returncode, (r.stdout + r.stderr).strip()[:300])
+        if cmd in ("check", "login"):
+            from .site_accounts import record
+            record(site, r.returncode == 0)
         return r.returncode == 0
     except Exception as e:  # noqa: BLE001
         log.warning("site_login %s %s: %s", cmd, site, e)

@@ -943,13 +943,18 @@ def _handle_text(m: dict) -> None:
     """Порядок: файл → команда → ответ на вопрос из формы → капча → ожидаемый ответ → задача для Claude."""
     text = (m.get("text") or "").strip()
     con = db()
-    if m.get("document"):   # файл: сейчас бот ждёт только резюме (/facts)
-        if (kv_get(con, "await_edit") or "") == "w:fx_cv":
+    if m.get("document"):   # файл: резюме (/facts) или cookies сайта (/accounts)
+        waiting = kv_get(con, "await_edit") or ""
+        if waiting == "w:fx_cv":
             from . import facts_wizard
             kv_set(con, "await_edit", "")
             facts_wizard.on_document(m)
+        elif waiting.startswith("w:cookies_"):
+            from . import site_accounts
+            kv_set(con, "await_edit", "")
+            site_accounts.on_cookies(m, waiting.split("_", 1)[1])
         else:
-            send(tr("Файлы бот принимает, когда ждёт резюме: /facts"))
+            send(tr("Файлы бот принимает, когда ждёт резюме (/facts) или cookies сайта (/accounts)."))
         return
     for prefix, fn in COMMANDS:
         if text.startswith(prefix):

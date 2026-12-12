@@ -59,6 +59,13 @@ class Router(TempEnv):
         bot._handle_text(msg(document={"file_id": "x", "file_name": "cv.pdf"}))
         self.assertIn("/facts", self.sent[-1])
 
+    def test_cookies_file_goes_to_site_import(self):
+        core.kv_set(core.db(), "await_edit", "w:cookies_habr")
+        with mock.patch("aa.site_accounts.on_cookies") as on_cookies:
+            bot._handle_text(msg(document={"file_id": "x", "file_name": "cookies.txt"}))
+        on_cookies.assert_called_once()
+        self.assertEqual(on_cookies.call_args[0][1], "habr")
+
     def test_callback_dispatch(self):
         with mock.patch("aa.setup_wizard.on_button", return_value="готово") as on_button:
             bot._handle_callback({"id": "1", "data": "w:prs:основной", "message": {"chat": {"id": 1}, "message_id": 5}})

@@ -127,10 +127,18 @@ def accounts() -> tuple[str, list]:
              tr("{p0} Telegram: сообщения рекрутёрам с вашего аккаунта", p0=ok if tg_ok else no),
              tr("{p0} SuperJob: ключ API", p0=ok if sj_ok else no),
              tr("{p0} Adzuna: ключ API (платный)", p0=ok if az_ok else no)]
+    from . import site_accounts as sa
+    for site, title in sa.SITES.items():
+        st = sa.status(site)
+        mark = (ok if st["ok"] else no) if st else "❔"
+        lines.append(tr("{p0} {p1}: вход в браузере сервера{p2}", p0=mark, p1=tr(title),
+                        p2="" if st else tr(" (не проверялся)")))
     rows = [[(tr("🔑 Войти в hh заново") if hh_ok else tr("🔑 Войти в hh"), "w:hh:")],
             [(tr("📧 Почта: заменить") if mail_ok else tr("📧 Подключить почту"), "w:mail:")],
             [(tr("✈️ Telegram: войти заново") if tg_ok else tr("✈️ Подключить Telegram"), "w:tg:")],
-            [(tr("SuperJob: новый ключ") if sj_ok else tr("SuperJob: ключ"), "w:key:superjob")]]
+            [(tr("SuperJob: новый ключ") if sj_ok else tr("SuperJob: ключ"), "w:key:superjob")],
+            [(tr("🍪 Хабр: прислать cookies"), "w:cookies:habr"), (tr("getmatch: войти"), "w:gm_login:")],
+            [(tr("🔄 Проверить входы на сайты"), "w:sites_check:")]]
     return "\n".join(lines), rows
 
 
@@ -182,6 +190,16 @@ def on_button(action: str, key: str) -> str:
     if action.startswith("pf_"):
         from . import profile_wizard
         return profile_wizard.on_button(action)
+    if action == "cookies":   # вход на сайт через cookies (aa/site_accounts.py)
+        from . import site_accounts
+        site_accounts.ask_cookies(key)
+        return ""
+    if action in ("gm_login", "sites_check"):
+        import threading
+        from . import site_accounts
+        fn = site_accounts.login_getmatch if action == "gm_login" else site_accounts.check_all
+        threading.Thread(target=fn, daemon=True).start()
+        return tr("⏳ проверяю, до пары минут")
     if action == "key":   # новый ключ API (aa/keys.py)
         from . import keys
         keys.ask(key)
