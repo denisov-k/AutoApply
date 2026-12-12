@@ -347,6 +347,9 @@ class Subscribe(TempEnv):
 class BotQuestionnaire(TempEnv):
     def test_long_answer_to_bot_not_sent(self):
         import run
+        hours = mock.patch.object(run, "in_work_hours", return_value=True)   # тест не зависит от времени суток
+        hours.start()
+        self.addCleanup(hours.stop)
         from aa import brain, hh
         chat = {"chat_id": "n1", "message_id": 1, "is_bot": True, "vacancy": "AI", "company": "X", "state": "response",
                 "history": "Работодатель: подготовил несколько вопросов\nРаботодатель: Готовы к переезду?"}

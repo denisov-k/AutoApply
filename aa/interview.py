@@ -118,10 +118,11 @@ def remind() -> None:
     from . import bot
     con = db()
     items = json.loads(kv_get(con, "interview_reminders", "") or "[]")
-    now, keep = datetime.now(MSK), []
+    now, keep, changed = datetime.now(MSK), [], False
     for x in items:
         at = datetime.fromisoformat(x["at"])
         if now > at + timedelta(hours=2):
+            changed = True
             continue   # прошло: убираем
         morning = at.replace(hour=9, minute=0)
         for kind, when in (("morning", morning), ("hour", at - timedelta(hours=1))):
@@ -130,8 +131,9 @@ def remind() -> None:
                             p0=tr("сегодня") if kind == "morning" else tr("через час"), p1=at.strftime("%H:%M"),
                             p2=html.escape(x["title"]), p3=html.escape(x["company"])))
                 x["sent"].append(kind)
+                changed = True
         keep.append(x)
-    if keep != items:
+    if changed:
         kv_set(con, "interview_reminders", json.dumps(keep, ensure_ascii=False))
 
 
