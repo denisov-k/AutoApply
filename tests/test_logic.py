@@ -470,3 +470,20 @@ class LinkAndWebSearch(TempEnv):
         self.assertEqual([v.title for v in first], ["Kasmedewerker"])
         self.assertEqual(second, [])
         run.assert_called_once()
+
+
+class BlockedSites(TempEnv):
+    def test_skip_after_two_blocks(self):
+        from aa import webforms
+        con = core.db()
+        url = "https://wantapply.com/job-1"
+        self.assertFalse(webforms.site_blocked(con, url))
+        webforms._note_block(con, "wantapply.com")
+        self.assertFalse(webforms.site_blocked(con, url))      # одна блокировка: ещё пробуем
+        webforms._note_block(con, "wantapply.com")
+        self.assertTrue(webforms.site_blocked(con, url))
+        self.assertFalse(webforms.site_blocked(con, "https://other.com/x"))
+        old = json.loads(core.kv_get(con, "blocked_hosts"))
+        old["wantapply.com"] = [1.0, 2.0]                      # блокировки давнее недели забываются
+        core.kv_set(con, "blocked_hosts", json.dumps(old))
+        self.assertFalse(webforms.site_blocked(con, url))

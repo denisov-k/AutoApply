@@ -52,7 +52,37 @@ def _extract_json(text: str):
     end = max(text.rfind("]"), text.rfind("}"))
     if start < 0 or end < 0:
         raise BrainError("в ответе нет JSON")
-    return _humanize(json.loads(text[start:end + 1]))
+    raw = text[start:end + 1]
+    try:
+        return _humanize(json.loads(raw))
+    except json.JSONDecodeError:
+        return _humanize(json.loads(_balance(raw)))   # модель изредка ставит лишнюю или не ту закрывающую скобку
+
+
+def _balance(raw: str) -> str:
+    """Убрать закрывающие скобки, которым нет пары, и дописать недостающие (вне строк)."""
+    out, stack, in_str, esc = [], [], False, False
+    pairs = {"}": "{", "]": "["}
+    for ch in raw:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append(ch)
+        elif ch in "}]":
+            if not stack or stack[-1] != pairs[ch]:
+                continue   # лишняя или чужая закрывающая скобка
+            stack.pop()
+        out.append(ch)
+    return "".join(out) + "".join("}" if c == "{" else "]" for c in reversed(stack))
 
 
 HUMAN_RULE = ("\nСТИЛЬ ТЕКСТОВ (letter/answer): пиши как живой человек в мессенджере. НИКАКИХ тире «—» и «–» и стрелок «→», "

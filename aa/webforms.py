@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import boards, bot, mail
-from .core import EMAIL_RE, ROOT, db, load_config, now_iso, set_status
+from .core import EMAIL_RE, ROOT, db, kv_get, kv_set, load_config, now_iso, set_status
 from .i18n import N_, tr
 
 log = logging.getLogger("aa.webforms")
@@ -201,6 +201,31 @@ def _busy() -> bool:
     return run_lock.exists() and time.time() - run_lock.stat().st_mtime < 3 * 3600
 
 
+BLOCK_LIMIT = 2          # столько блокировок защитой от ботов за BLOCK_DAYS — и сайт пропускается сразу
+BLOCK_DAYS = 7
+
+
+def _blocked_hosts(con) -> dict:
+    """{host: [время блокировки, ...]} за BLOCK_DAYS: сайты, которые не пускают браузер сервера."""
+    try:
+        data = json.loads(kv_get(con, "blocked_hosts", "") or "{}")
+    except ValueError:
+        data = {}
+    edge = time.time() - BLOCK_DAYS * 86400
+    return {h: [t for t in ts if t > edge] for h, ts in data.items() if any(t > edge for t in ts)}
+
+
+def _note_block(con, host: str) -> None:
+    data = _blocked_hosts(con)
+    data.setdefault(host, []).append(time.time())
+    kv_set(con, "blocked_hosts", json.dumps(data))
+
+
+def site_blocked(con, url: str) -> bool:
+    """Сайт уже не раз закрывался защитой от ботов за последнюю неделю: не тратить попытку и время."""
+    return len(_blocked_hosts(con).get(_host(url), [])) >= BLOCK_LIMIT
+
+
 def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dict]:
     """Пройти очередь форм. Возвращает результаты (для отчёта и проверки)."""
     if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600:
@@ -227,6 +252,13 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                           form_last={"status": "platform", "reason": plat, "at": now_iso()})
                 _save_extra(con, r["id"], ex)
                 results.append({"id": f"v{r['rowid']}", "status": "platform", "reason": plat,
+                                "company": r["company"], "title": r["title"]})
+                continue
+            if site_blocked(con, url):   # сайт стабильно закрыт защитой: сразу владельцу, без попытки
+                reason = tr("{p0} закрывается защитой от ботов, сервер его не обходит", p0=_host(url))
+                ex.update(form_route="chrome", form_last={"status": "blocked", "reason": reason, "at": now_iso()})
+                _save_extra(con, r["id"], ex)
+                results.append({"id": f"v{r['rowid']}", "status": "blocked", "reason": reason,
                                 "company": r["company"], "title": r["title"]})
                 continue
             site = LOGIN_SITES.get(_host(url)) or LOGIN_SITES.get(_host(r["url"]))
@@ -270,6 +302,8 @@ def _apply(con, r, res: dict) -> None:
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "skipped", f"форма: {reason or st}")
     elif st in CHROME or st == "email":   # email сюда, если почта не настроена или auto_send выключен
+        if st == "blocked":
+            _note_block(con, _host(_extra(r).get("apply_url") or r["url"]))
         ex["form_route"] = "chrome"
         _save_extra(con, r["id"], ex)
     else:   # need_owner, error, ready: попробуем ещё
