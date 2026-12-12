@@ -36,6 +36,7 @@ class Source:
     always: bool = False                        # включён всегда (hh, Telegram при наличии каналов)
     enabled_if: Callable[[Ctx], bool] | None = None
     details_always: bool = False                # details для каждой вакансии, а не только needs_details
+    filters_inside: bool = False                # сборщик сам отсеивает по ролям: 0 вакансий не значит поломку
     extra: dict = field(default_factory=dict)
 
 
@@ -52,7 +53,8 @@ def _hh_details(v: Vacancy, ctx: Ctx) -> Vacancy:
 
 
 SOURCES: list[Source] = [
-    Source("hh", "hh.ru", _hh_collect, _hh_details, always=True, details_always=True),
+    Source("hh", "hh.ru", _hh_collect, _hh_details, details_always=True,
+           enabled_if=lambda c: bool(c.cfg.get("hh", {}).get("queries") or c.cfg.get("hh", {}).get("kz_queries"))),
     Source("remotive", "Remotive", lambda c: boards.remotive(c.days, c.b.get("remotive_category"))),
     Source("remoteok", "RemoteOK", lambda c: boards.remoteok(c.days)),
     Source("wwr", "WeWorkRemotely", lambda c: boards.weworkremotely(c.days, c.b.get("weworkremotely_feeds")),
@@ -67,11 +69,11 @@ SOURCES: list[Source] = [
     Source("cryptojobslist", "CryptoJobsList", lambda c: boards.cryptojobslist(c.days),
            lambda v, c: boards.cryptojobslist_details(v)),
     Source("ats", "сайт компании", lambda c: boards.ats(c.cfg, max(c.days, 14), c.cfg["filters"]["title_include"]),
-           lambda v, c: boards.ats_details(v)),
+           lambda v, c: boards.ats_details(v), filters_inside=True),
     Source("adzuna", "Adzuna", lambda c: boards.adzuna(c.cfg, max(c.days, 3)), lambda v, c: boards.click_details(v),
            key="adzuna"),
     Source("arbeitnow", "Arbeitnow", lambda c: boards.arbeitnow(c.cfg, c.days, bool(c.b.get("arbeitnow_visa"))),
-           countries=("DE", "AT", "CH")),
+           countries=("DE", "AT", "CH"), filters_inside=True),
     Source("superjob", "SuperJob", lambda c: boards.superjob(c.cfg, c.days), countries=("RU",), key="superjob"),
     Source("trudvsem", "Работа России", lambda c: boards.trudvsem(c.cfg, c.days), countries=("RU",)),
     Source("tg", "Telegram",

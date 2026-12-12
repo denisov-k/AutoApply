@@ -168,7 +168,10 @@ class Registry(TempEnv):
         ctx = registry.Ctx(cfg={"telegram": {}}, days=3, b={"weworkremotely": True, "remotive": False})
         self.assertTrue(registry.enabled(registry.get("wwr"), ctx))      # флаг с другим именем
         self.assertFalse(registry.enabled(registry.get("remotive"), ctx))
+        self.assertFalse(registry.enabled(registry.get("hh"), ctx))          # без запросов hh не запускается
+        ctx.cfg["hh"] = {"queries": ["Team Lead"]}
         self.assertTrue(registry.enabled(registry.get("hh"), ctx))
+        self.assertTrue(registry.get("arbeitnow").filters_inside)           # пустой результат после фильтра ролей не тревога
         v = Vacancy(id="x", source="remotive", url="", title="t", extra={"needs_details": True})
         self.assertIs(registry.details(v, ctx), v)          # у remotive нет деталей: вакансия как есть
 

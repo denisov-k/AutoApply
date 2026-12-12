@@ -90,7 +90,7 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
             log.exception("collect %s", name)
         stats.setdefault("fetched", {})[name] = fetched
         stats.setdefault("new", {})[name] = new
-        if fetched == 0 and registry.has_key(s):   # без ключа источник сам просит его, это не поломка
+        if fetched == 0 and registry.has_key(s) and not s.filters_inside:   # без ключа или всё отсеяно фильтром ролей: не поломка
             errors.append(f"{name}: 0 вакансий — возможно, источник сломался")
 
 
