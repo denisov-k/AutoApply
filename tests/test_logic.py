@@ -215,3 +215,38 @@ class Collect(TempEnv):
         self.assertEqual(stats["new"], {"fake": 2})        # выключенный и неизвестный не попадают в отчёт
         n = core.db().execute("SELECT count(*) FROM vacancies WHERE source='fake'").fetchone()[0]
         self.assertEqual(n, 2)
+
+
+class Triage(TempEnv):
+    def _new(self, title, n):
+        v = Vacancy(id=f"x:{n}", source="ats", url="u", title=title)
+        con = core.db()
+        core.upsert_vacancy(con, v)
+        con.commit()
+        return v
+
+    def test_triage_replaces_regex(self):
+        import run
+        from aa import triage
+        a, b, c = self._new("Engineering Manager", 1), self._new("Бухгалтер", 2), self._new("Junior QA", 3)
+        cfg = example_config()
+        stats = {}
+        with mock.patch.object(triage, "keep", return_value={a.id, c.id}) as keep:
+            run.prefilter_and_enrich(cfg, stats, None)
+        con = core.db()
+        st = {r["id"]: (r["status"], r["status_reason"]) for r in con.execute("SELECT id, status, status_reason FROM vacancies")}
+        self.assertEqual(st[a.id][0], "ready")                 # регулярка бы отсекла («manager» нет в ключевых)
+        self.assertEqual(st[b.id], ("filtered", "роль не подходит (по названию)"))
+        self.assertIn("стоп-слово", st[c.id][1])               # стоп-слова срабатывают до разбора, бесплатно
+        self.assertEqual(sorted(v.id for v in keep.call_args[0][0]), [a.id, b.id])
+
+    def test_fallback_to_regex(self):
+        import run
+        from aa import triage
+        a, b = self._new("Senior Frontend Developer", 1), self._new("Бухгалтер", 2)
+        with mock.patch.object(triage, "keep", return_value=None):
+            stats = {}
+            run.prefilter_and_enrich(example_config(), stats, None)
+        st = dict(core.db().execute("SELECT id, status FROM vacancies").fetchall())
+        self.assertEqual((st[a.id], st[b.id]), ("ready", "filtered"))
+        self.assertIn("регулярка", stats["triage"])

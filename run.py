@@ -99,14 +99,28 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
     from aa import registry
     con = db()
     ctx = registry.Ctx(cfg=cfg, days=cfg["limits"]["lookback_days"], b=cfg.get("boards", {}), hh_tool=hh_tool)
+    from aa import triage
     rows = con.execute("SELECT * FROM vacancies WHERE status='new' ORDER BY found_at DESC").fetchall()
-    passed = 0
-    for r in rows:
+    use_triage = triage.enabled(cfg)
+    passed, cands = 0, []
+    for r in rows:   # бесплатные проверки: работодатели, стоп-слова, вилка (и регулярка, если разбор выключен)
         v = row_to_vac(r)
-        ok, reason = filters.prefilter(v, cfg)
+        ok, reason = filters.prefilter(v, cfg, include=not use_triage)
         if not ok:
             set_status(con, v.id, "filtered", reason)
             continue
+        cands.append(v)
+    if use_triage and cands:   # названия смотрит модель (aa/triage.py); не ответила: регулярка title_include
+        kept = triage.keep(cands)
+        if kept is None:
+            kept = {v.id for v in cands if filters.prefilter(v, cfg)[0]}
+            stats["triage"] = "регулярка (модель не ответила)"
+        for v in cands:
+            if v.id not in kept:
+                set_status(con, v.id, "filtered", "роль не подходит (по названию)")
+        stats["triage_kept"] = f"{len(kept)} из {len(cands)}"
+        cands = [v for v in cands if v.id in kept]
+    for v in cands:
         try:
             v = registry.details(v, ctx)   # дочитать вакансию (aa/registry.py)
             if v.source == "hh":
@@ -118,7 +132,7 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
                     continue
         except Exception as e:  # noqa: BLE001
             log.warning("enrich %s: %s", v.id, e)
-        ok, reason = filters.prefilter(v, cfg)  # вилка могла появиться в деталях
+        ok, reason = filters.prefilter(v, cfg, include=not use_triage)  # вилка могла появиться в деталях
         if not ok:
             set_status(con, v.id, "filtered", reason)
             continue

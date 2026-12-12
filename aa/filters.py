@@ -11,7 +11,9 @@ def monthly_rub(v: Vacancy, cfg: dict) -> float | None:
     return salary.monthly_rub(v.salary_to or v.salary_from, v.currency, v.salary_period, cfg["salary"]["rates_to_rub"])
 
 
-def prefilter(v: Vacancy, cfg: dict) -> tuple[bool, str]:
+def prefilter(v: Vacancy, cfg: dict, include: bool = True) -> tuple[bool, str]:
+    """Бесплатные проверки до ИИ. include=False: без регулярки title_include (её заменяет разбор названий
+    моделью, aa/triage.py)."""
     f = cfg["filters"]
     title = v.title or ""
     haystack = title if v.source != "tg" else v.description[:1500]
@@ -19,7 +21,7 @@ def prefilter(v: Vacancy, cfg: dict) -> tuple[bool, str]:
         return False, "текущий работодатель"
     if v.source != "tg" and re.search(f["title_exclude"], title, re.I):
         return False, "роль не подходит (стоп-слово в названии)"
-    if not re.search(f["title_include"], haystack, re.I):
+    if include and not re.search(f["title_include"], haystack, re.I):
         return False, "роль не подходит (нет ключевых слов)"
     if v.source == "hh" and "got_response" in (v.extra.get("relations") or []):
         return False, "уже откликались"

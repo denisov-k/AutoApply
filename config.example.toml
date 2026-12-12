@@ -43,6 +43,9 @@ UZS = 0.0063
 GBP = 105
 
 [filters]
+# Названия вакансий перед полной оценкой быстро разбирает ИИ по criteria.md (дёшево, на любом языке).
+# title_triage = false: вместо этого регулярка title_include. Стоп-слова title_exclude действуют всегда.
+# title_triage = true
 # Регулярки по названию вакансии (регистр не важен). Подстройте под свою профессию.
 title_include = "lead|senior|старш|ведущ|руковод|head|\\bcto\\b|architect|архитект|full.?stack|front.?end|фронтенд|react|\\bai\\b|\\bllm\\b|\\bии\\b"
 title_exclude = "junior|джун|стаж|intern|trainee|1с|1c|qa|тестиров|аналитик|analyst|дизайн|design|sales|продаж|маркет|marketing|recruit|рекрут|support|поддержк"
