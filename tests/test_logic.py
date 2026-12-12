@@ -342,3 +342,27 @@ class Subscribe(TempEnv):
         self.assertIn("confirm", get.call_args[0][0])
         self.assertEqual(subscribe.subs(con)["uitzendbureau.nl"]["status"], "confirmed")
         self.assertFalse(subscribe.confirm_from_mail(con, "other.nl", "Bevestig", links))   # не ждём от этого сайта
+
+
+class BotQuestionnaire(TempEnv):
+    def test_long_answer_to_bot_not_sent(self):
+        import run
+        from aa import brain, hh
+        chat = {"chat_id": "n1", "message_id": 1, "is_bot": True, "vacancy": "AI", "company": "X", "state": "response",
+                "history": "Работодатель: подготовил несколько вопросов\nРаботодатель: Готовы к переезду?"}
+        long = "Здравствуйте! Да, готов к переезду, переезжаю один, визы не нужны."
+        cfg = example_config()
+        cfg.setdefault("chats", {})["auto_reply"] = True
+        with mock.patch.object(hh, "pending_chats", return_value=[chat]), \
+                mock.patch.object(brain, "answer_chats", return_value=[{"chat_id": "n1", "answer": long}]), \
+                mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(run, "alert_chat") as alert, \
+                mock.patch.object(run, "load_config", return_value=cfg), mock.patch("aa.bot.send"):
+            run.chats({}, [], object(), False)
+        send_chat.assert_not_called()
+        alert.assert_called_once()
+        with mock.patch.object(hh, "pending_chats", return_value=[dict(chat, message_id=2)]), \
+                mock.patch.object(brain, "answer_chats", return_value=[{"chat_id": "n1", "answer": "Да"}]), \
+                mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(run, "load_config", return_value=cfg), \
+                mock.patch("aa.bot.send"):
+            run.chats({}, [], object(), False)
+        send_chat.assert_called_once_with(mock.ANY, "n1", "Да")
