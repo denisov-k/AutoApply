@@ -79,8 +79,9 @@ class Profiles(TempEnv):
         prof = self.tmp / "profile"
         (prof / "criteria.md").write_text("IT", encoding="utf-8")
         (prof / "facts.md").write_text("facts", encoding="utf-8")
-        self._patches += [mock.patch.object(profiles, "PROFILE", prof), mock.patch.object(profiles, "STORE", prof / "profiles")]
-        for p in self._patches[-2:]:
+        self._patches += [mock.patch.object(profiles, "PROFILE", prof), mock.patch.object(profiles, "STORE", prof / "profiles"),
+                          mock.patch.object(profiles, "ROOT", self.tmp)]   # не смотреть на настоящий run.lock
+        for p in self._patches[-3:]:
             p.start()
         self.prof = prof
 
