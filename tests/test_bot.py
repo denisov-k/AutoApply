@@ -205,7 +205,9 @@ class MainMenu(TempEnv):
     def setUp(self):
         super().setUp()
         self.sent, self.api = [], []
-        for p in (mock.patch.object(bot, "send", lambda t, b=None: self.sent.append((t, b))),
+        (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
+        for p in (mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),
+                  mock.patch.object(bot, "send", lambda t, b=None: self.sent.append((t, b))),
                   mock.patch.object(bot, "_api", lambda method, **kw: self.api.append((method, kw)) or {})):
             p.start()
             self._patches.append(p)
