@@ -426,6 +426,12 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         if not answer:
             save(c, "", "noreply")      # автоответ «изучим резюме» и т.п.
             continue
+        if c.get("is_bot") and len(answer) > 40:
+            # анкета работодателя принимает только короткий ответ: длинный она не поймёт и спросит снова
+            save(c, answer, "alerted")
+            alert_chat(hh_tool, c, tr("🙋 <b>Анкета работодателя ждёт короткий ответ</b> («Да», «Нет», вариант): ответьте "
+                                      "кнопками в приложении hh или пришлите короткий ответ через «Править»."))
+            continue
         if not auto_reply:
             # [chats] auto_reply = false: черновик владельцу на подтверждение, сами не отправляем
             save(c, answer, "pending")
