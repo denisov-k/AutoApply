@@ -121,7 +121,7 @@ def vacancy_card(row) -> tuple[str, list]:
         lines.append(f"✈️ Отклик: написать в Telegram @{_e(user)}")
     elif route == "form":
         url = extra.get("apply_url") or row["url"]
-        lines.append(f"📝 Отклик: форма на сайте, в очереди для Chrome (/forms)")
+        lines.append("📝 Отклик: форма на сайте, в очереди для Chrome (/forms)")
         if url != (extra.get("post") or row["url"]):
             lines.append(_e(url))
         if extra.get("platform_apply"):

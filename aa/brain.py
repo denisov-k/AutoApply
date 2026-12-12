@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from .core import PROFILE, ROOT, WORK_DIR, Vacancy, now_iso
+from .core import PROFILE, ROOT, WORK_DIR, Vacancy
 
 log = logging.getLogger("aa.brain")
 

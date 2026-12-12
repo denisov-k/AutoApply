@@ -285,8 +285,7 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             continue
         if dry:
             continue
-        from aa import hh
-        resume_id =resumes.get(r["resume_variant"] or "B") or next(iter(resumes.values()))
+        resume_id = resumes.get(r["resume_variant"] or "B") or next(iter(resumes.values()))
         if v.extra.get("has_test"):
             res = apply_with_test(hh_tool, v, resume_id, r["letter"], errors)
         else:

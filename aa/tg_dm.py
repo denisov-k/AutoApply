@@ -241,7 +241,6 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
         if not ok or sent >= max_now:
             stats["dm_wait"] = why or "лимит тика"
             break
-        import json
         extra = json.loads(r["extra"] or "{}")
         user = extra.get("dm_user")
         last = kv_get(con, f"dm_user:{user.lower()}", "") if user else ""

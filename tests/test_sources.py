@@ -27,7 +27,8 @@ class Trudvsem(TempEnv):
 class Arbeitnow(TempEnv):
     def test_role_filter(self):
         cfg = example_config()
-        with FakeHTTP({"arbeitnow.com": (200, fixture("arbeitnow.json"))}).patch():
+        # первая страница из фикстуры, дальше пусто (как у настоящего API, когда вакансии кончились)
+        with FakeHTTP({"page=1": (200, fixture("arbeitnow.json")), "arbeitnow.com": (200, b'{"data": []}')}).patch():
             vs = list(boards.arbeitnow(cfg, 36500))
         # в фикстуре 2 инженерные роли и 1 другая: строгий фильтр ролей оставляет инженерные
         self.assertEqual(len(vs), 2)
