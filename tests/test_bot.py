@@ -283,7 +283,7 @@ class InstallVsSettings(TempEnv):
             self.assertIn(d, pdatas)
         with mock.patch.object(setup_wizard, "_hh_ok", return_value=True):
             text, rows = setup_wizard.accounts()
-        self.assertIn("✅ hh.ru", text)
+        self.assertIn("✅ <b>hh.ru</b>", text)
         self.assertIn("w:hh:", [d for row in rows for _, d in row])
 
 

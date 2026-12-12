@@ -111,37 +111,38 @@ def settings() -> tuple[str, list]:
 
 
 def accounts() -> tuple[str, list]:
-    """Аккаунты и ключи: что подключено, кнопки подключить или войти заново."""
+    """Аккаунты и ключи: строка статуса и кнопка на каждый, в одном виде."""
     from . import keys, mail
-    from .salary import _adzuna_key
-    ok, no = "✅", "—"
-    hh_ok = _hh_ok()
-    mail_ok = mail.configured()
-    tg_ok = (SECRETS / "tg_user.session").exists()
-    sj_ok = bool(keys.get("superjob"))
-    az_ok = bool(_adzuna_key())
-    lines = [tr("🔑 <b>Аккаунты</b>"),
-             tr("{p0} hh.ru: отклики и ответы работодателей", p0=ok if hh_ok else no),
-             tr("{p0} Почта: письма работодателям, ответы, рассылки вакансий{p1}", p0=ok if mail_ok else no,
-                p1=f" ({html.escape(os.environ.get('SMTP_USER', ''))})" if mail_ok else ""),
-             tr("{p0} Telegram: сообщения рекрутёрам с вашего аккаунта", p0=ok if tg_ok else no),
-             tr("{p0} SuperJob: ключ API", p0=ok if sj_ok else no),
-             tr("{p0} Adzuna: ключ API (платный)", p0=ok if az_ok else no)]
     from . import site_accounts as sa
-    for site, title in sa.SITES.items():
-        st = sa.status(site)
-        mark = (ok if st["ok"] else no) if st else "❔"
-        lines.append(tr("{p0} {p1}: вход в браузере сервера{p2}", p0=mark, p1=tr(title),
-                        p2="" if st else tr(" (не проверялся)")))
-    rows = [[(tr("🔑 Войти в hh заново") if hh_ok else tr("🔑 Войти в hh"), "w:hh:")],
-            [(tr("📧 Почта: заменить") if mail_ok else tr("📧 Подключить почту"), "w:mail:")],
-            [(tr("✈️ Telegram: войти заново") if tg_ok else tr("✈️ Подключить Telegram"), "w:tg:")],
-            [(tr("SuperJob: новый ключ") if sj_ok else tr("SuperJob: ключ"), "w:key:superjob")],
-            [(tr("🍪 Хабр: прислать cookies"), "w:cookies:habr"), (tr("getmatch: войти"), "w:gm_login:")],
-            [(tr("🔄 Проверить входы на сайты"), "w:sites_check:")],
-            [(tr("◀ Назад"), "mn:go:settings")]]
-    return "\n".join(lines), rows
+    from .salary import _adzuna_key
 
+    def site(name: str) -> bool | None:
+        st = sa.status(name)
+        return st["ok"] if st else None
+
+    # (название, назначение, подключено: True/False/None=не проверялось, кнопка, способ входа)
+    items = [
+        ("hh.ru", N_("отклики и ответы работодателей"), _hh_ok(), "w:hh:", N_("телефон и код из SMS")),
+        (tr("Почта"), N_("письма работодателям, ответы, рассылки вакансий"), mail.configured(), "w:mail:",
+         N_("адрес и пароль приложения")),
+        ("Telegram", N_("сообщения рекрутёрам с вашего аккаунта"), (SECRETS / "tg_user.session").exists(), "w:tg:",
+         N_("ключи my.telegram.org и QR")),
+        ("SuperJob", N_("вакансии SuperJob"), bool(keys.get("superjob")), "w:key:superjob", N_("ключ API")),
+        ("Adzuna", N_("вакансии за рубежом, платный"), bool(_adzuna_key()), "w:adzuna:", N_("ключ API")),
+        (tr("Хабр Карьера"), N_("вакансии и отклики на Хабре"), site("habr"), "w:cookies:habr", N_("файл cookies")),
+        ("getmatch", N_("вакансии и отклики на getmatch"), site("getmatch"), "w:gm_login:", N_("код из почты, бот входит сам")),
+    ]
+    lines = [tr("🔑 <b>Аккаунты</b>")]
+    rows = []
+    for name, purpose, ok, data, how in items:
+        mark = "✅" if ok else ("❔" if ok is None else "—")
+        extra = f" ({html.escape(os.environ.get('SMTP_USER', ''))})" if data == "w:mail:" and ok else ""
+        lines.append(tr("{p0} <b>{p1}</b>: {p2}{p3}", p0=mark, p1=name, p2=tr(purpose), p3=extra))
+        rows.append([(tr("{p0}: {p1}", p0=name, p1=tr("войти заново") if ok else tr("подключить ({p0})", p0=tr(how))), data)])
+    lines.append(tr("\n✅ подключено · — не подключено · ❔ не проверялось"))
+    rows.append([(tr("🔄 Проверить входы на сайты"), "w:sites_check:")])
+    rows.append([(tr("◀ Назад"), "mn:go:settings")])
+    return "\n".join(lines), rows
 
 
 def _hh_ok() -> bool:
@@ -201,6 +202,11 @@ def on_button(action: str, key: str) -> str:
         fn = site_accounts.login_getmatch if action == "gm_login" else site_accounts.check_all
         threading.Thread(target=fn, daemon=True).start()
         return tr("⏳ проверяю, до пары минут")
+    if action == "adzuna":   # ключ Adzuna (платный): страны берутся из профиля
+        from . import salary
+        from .core import load_config
+        salary.ask_key([c for c in salary.targets(load_config(), db()) if c in salary.ADZUNA])
+        return ""
     if action == "key":   # новый ключ API (aa/keys.py)
         from . import keys
         keys.ask(key)
