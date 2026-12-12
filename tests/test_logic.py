@@ -466,11 +466,12 @@ class LinkAndWebSearch(TempEnv):
         (self.tmp / "profile" / "criteria.md").write_text("теплицы", encoding="utf-8")
         ok = llm.Result(True, text='[{"title": "Kasmedewerker", "company": "X", "url": "https://x.nl/v/1"}, {"title": "без ссылки"}]')
         with mock.patch.object(websearch, "PROFILE", self.tmp / "profile"), mock.patch.object(llm, "run", return_value=ok) as run:
-            first = list(websearch.collect({"salary": {"countries": ["NL"]}}, 3))
-            second = list(websearch.collect({"salary": {"countries": ["NL"]}}, 3))
-        self.assertEqual([v.title for v in first], ["Kasmedewerker"])
+            cfg = {"salary": {"countries": ["NL"], "queries": ["kasmedewerker", "oogstmedewerker"]}}
+            first = list(websearch.collect(cfg, 3))
+            second = list(websearch.collect(cfg, 3))
+        self.assertEqual([v.title for v in first], ["Kasmedewerker"])   # одна ссылка из двух поисков: склеена
         self.assertEqual(second, [])
-        run.assert_called_once()
+        self.assertEqual(run.call_count, 2)                            # отдельный поиск по каждому запросу
 
 
 class BlockedSites(TempEnv):
@@ -488,3 +489,24 @@ class BlockedSites(TempEnv):
         old["wantapply.com"] = [1.0, 2.0]                      # блокировки давнее недели забываются
         core.kv_set(con, "blocked_hosts", json.dumps(old))
         self.assertFalse(webforms.site_blocked(con, url))
+
+
+class AlertsFolder(TempEnv):
+    def test_move_uses_move_or_copy(self):
+        from unittest import mock
+        from aa import inbox
+        im = mock.MagicMock()
+        im.select.return_value = ("OK", [b"1"])
+        im.uid.return_value = ("OK", [b""])
+        im.capabilities = (b"IMAP4REV1", b"MOVE")
+        self.assertEqual(inbox.move_alerts(im, "INBOX", [b"5", b"7"], "Job alerts"), 2)
+        im.create.assert_called_once_with('"Job alerts"')
+        im.uid.assert_called_once_with("MOVE", "5,7", '"Job alerts"')
+        im2 = mock.MagicMock()
+        im2.select.return_value = ("OK", [b"1"])
+        im2.uid.return_value = ("OK", [b""])
+        im2.capabilities = (b"IMAP4REV1", b"UIDPLUS")
+        self.assertEqual(inbox.move_alerts(im2, "INBOX", [b"5"], "Job alerts"), 1)
+        self.assertEqual([c.args[0] for c in im2.uid.call_args_list], ["COPY", "STORE", "EXPUNGE"])
+        self.assertEqual(inbox.move_alerts(im2, "INBOX", [], "Job alerts"), 0)
+        self.assertEqual(inbox.move_alerts(im2, "INBOX", [b"5"], ""), 0)   # перенос выключен

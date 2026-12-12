@@ -135,6 +135,7 @@ read_replies = true
 # true: письма-рассылки вакансий (Indeed, LinkedIn, StepStone, Glassdoor, werk.nl и др.), на которые вы подписались
 # этим адресом, разбираются, вакансии из них идут в обычный поиск
 job_alerts = true
+alerts_folder = "Job alerts"   # разобранные рассылки переносятся в эту папку ящика ("" = оставлять во входящих)
 
 [forms]
 # Отклики через формы на сайтах с сервера (python run.py forms-auto, по расписанию днём):

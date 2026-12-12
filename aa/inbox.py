@@ -26,6 +26,7 @@ from .i18n import tr
 log = logging.getLogger("aa.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
 MAX_CLAUDE = 10         # писем за проход, которые разбирает Claude (остальные в следующий раз)
+ALERTS_FOLDER = "Job alerts"   # разобранные рассылки вакансий переносятся сюда ([mail] alerts_folder, "" = не переносить)
 FIRST_DAYS = 14          # первый запуск: разобрать письма за две недели
 SCHEMA = """CREATE TABLE IF NOT EXISTS mail_replies (
   key TEXT PRIMARY KEY, msgid TEXT, from_addr TEXT, subject TEXT, vacancy_id TEXT, kind TEXT,
@@ -238,12 +239,13 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                     continue
                 saved = (kv_get(con, f"inbox:{folder}", "") or "").split(":")
                 last = int(saved[1]) if len(saved) == 2 and saved[0] == validity else 0
+                moves: list[bytes] = []
                 for uid in uids[:MAX_SCAN]:
                     if calls[0] >= MAX_CLAUDE:
                         break
                     try:
                         _handle(con, im, folder, uid, rows, me, stats, calls,
-                                alerts=cfg.get("mail", {}).get("job_alerts", True))
+                                alerts=cfg.get("mail", {}).get("job_alerts", True), moves=moves)
                     except Exception as e:  # noqa: BLE001
                         log.exception("inbox: письмо %s", uid)
                         errors.append(f"почта: разбор письма: {type(e).__name__}")
@@ -252,6 +254,11 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                 if uids:
                     kv_set(con, f"inbox:{folder}", f"{validity}:{last}")
                     con.commit()
+                try:
+                    stats["alert_moved"] = stats.get("alert_moved", 0) + move_alerts(
+                        im, folder, moves, cfg.get("mail", {}).get("alerts_folder", ALERTS_FOLDER))
+                except Exception as e:  # noqa: BLE001
+                    log.warning("inbox: перенос рассылок в папку: %s", e)
                 if calls[0] >= MAX_CLAUDE:
                     break
         bot.alert_clear("imap_login")
@@ -326,7 +333,29 @@ def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> Non
     stats["alert_new"] = stats.get("alert_new", 0) + new
 
 
-def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls: list, alerts: bool = True) -> None:
+def move_alerts(im, folder: str, uids: list[bytes], target: str) -> int:
+    """Разобранные рассылки и письма-подтверждения подписок: в отдельную папку ящика, чтобы не засоряли входящие."""
+    if not uids or not target:
+        return 0
+    q = f'"{target}"'
+    im.create(q)                       # уже есть: сервер ответит NO, это нормально
+    if im.select(folder)[0] != "OK":
+        return 0
+    seq = b",".join(uids).decode()
+    caps = b" ".join(im.capabilities).upper() if getattr(im, "capabilities", None) else b""
+    if b"MOVE" in caps:
+        ok = im.uid("MOVE", seq, q)[0] == "OK"
+    else:
+        ok = im.uid("COPY", seq, q)[0] == "OK"
+        if ok:
+            im.uid("STORE", seq, "+FLAGS.SILENT", r"(\Deleted)")
+            if b"UIDPLUS" in caps:
+                im.uid("EXPUNGE", seq)
+    return len(uids) if ok else 0
+
+
+def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls: list, alerts: bool = True,
+            moves: list | None = None) -> None:
     from . import bot
     _, data = im.uid("fetch", uid, "(BODY.PEEK[])")   # PEEK: письмо остаётся непрочитанным
     raw = next((d[1] for d in data if isinstance(d, tuple)), None)
@@ -346,6 +375,8 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (key, msg.get("Message-ID", ""), sender, subject, "", "alert_confirm", "", "", "", "seen", now_iso(), ""))
         con.commit()
+        if moves is not None:
+            moves.append(uid)
         return
     src = _alert_domain(con, domain) if alerts else ""
     if src == "suggested" or (src == "known" and ALERT_RE.search(subject)):
@@ -353,6 +384,8 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (key, msg.get("Message-ID", ""), sender, subject, "", "alert", "", "", "", "seen", now_iso(), ""))
         con.commit()
+        if moves is not None:
+            moves.append(uid)
         return
     body = _clean(mail.msg_text(msg))
     vac = _match(rows, msg, sender, subject, body)
