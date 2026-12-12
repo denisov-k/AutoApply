@@ -71,6 +71,12 @@ def pending(con) -> list[dict]:
     return out
 
 
+def _name() -> dict:
+    """Имя и фамилия латиницей (SMTP_NAME_EN, иначе SMTP_NAME_RU): форма рассылки может их требовать."""
+    full = (os.environ.get("SMTP_NAME_EN") or os.environ.get("SMTP_NAME_RU") or "").split()
+    return {"first_name": full[0], "last_name": " ".join(full[1:])} if len(full) >= 2 else {}
+
+
 def _prompt(item: dict, dry: bool, cfg: dict) -> str:
     email = os.environ.get("SMTP_USER") or ""
     queries = (cfg.get("salary", {}).get("queries") or cfg.get("boards", {}).get("adzuna_queries")
@@ -79,7 +85,7 @@ def _prompt(item: dict, dry: bool, cfg: dict) -> str:
     return ((ROOT / "prompts" / "subscribe_alert.md").read_text(encoding="utf-8")
             + "\n\n===== Режим =====\n" + ("ПРОБНЫЙ: форму НЕ отправлять" if dry else "БОЕВОЙ: отправить форму")
             + "\n\n===== Сайт =====\n" + json.dumps({"name": item.get("name"), "url": item.get("url")}, ensure_ascii=False)
-            + "\n\n===== Данные =====\n" + json.dumps({"email": email}, ensure_ascii=False)
+            + "\n\n===== Данные =====\n" + json.dumps({"email": email, **_name()}, ensure_ascii=False)
             + "\n\n===== Поиск =====\n" + json.dumps({"queries": queries, "countries": countries}, ensure_ascii=False))
 
 

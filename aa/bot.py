@@ -674,7 +674,7 @@ def _cmd_alerts(m, text, con):
         threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
     elif arg in ("on", "off"):
         subscribe.set_consent(arg == "on", con)
-        send(tr("📬 Подписки на рассылки вакансий ботом разрешены: оформлю на подобранных площадках, где не нужен аккаунт.")
+        send(tr("📬 Подписки на рассылки вакансий ботом разрешены: оформлю на подобранных площадках, где не нужен аккаунт. В форму ввожу почту и, если требуется, имя и фамилию.")
              if arg == "on" else tr("📬 Подписки ботом выключены. Оформленные рассылки остаются, отписаться можно по ссылке в письме."))
         if arg == "on":
             threading.Thread(target=subscribe.tick, daemon=True).start()
