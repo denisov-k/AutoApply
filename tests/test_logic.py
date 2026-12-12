@@ -92,12 +92,18 @@ class Profiles(TempEnv):
         self.assertTrue(re.compile(d["filters"]["title_include"]).search("kassenmedewerker"))
         self.assertEqual(d["hh"]["kz_queries"], ["Тимлид"])
         self.assertEqual(d["salary"]["countries"], ["NL", "KZ"])
+        self.assertEqual(d["telegram"]["channels_file"], "profile/channels.txt")
+        self.assertEqual(d["boards"]["companies_file"], "profile/companies.txt")
+        self.assertTrue((self.prof / "channels.txt").read_text(encoding="utf-8").startswith("#"))   # пустой список
+        self.assertTrue((self.prof / "companies.txt").exists())
 
     def test_create_and_switch(self):
         self.assertEqual(profiles.create("сезонная"), "")
         (self.prof / "criteria.md").write_text("FARM", encoding="utf-8")
         (self.prof / "search.toml").write_text("[filters]\ntitle_include = \"farm\"\n", encoding="utf-8")
+        (self.prof / "channels.txt").write_text("farm_jobs_nl\n", encoding="utf-8")
         self.assertEqual(profiles.switch("основной"), "")
+        self.assertFalse((self.prof / "channels.txt").exists())   # у основного профиля каналы из config.toml
         self.assertEqual((self.prof / "criteria.md").read_text(encoding="utf-8"), "IT")
         self.assertFalse((self.prof / "search.toml").exists())
         self.assertEqual(profiles.switch("сезонная"), "")

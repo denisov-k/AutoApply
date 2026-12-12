@@ -194,11 +194,17 @@ def on_button(action: str) -> str:
                 if countries else "")
         _send("✅ Критерии и настройки поиска сохранены в профиль «" + html.escape(profiles.active(con))
               + "», со следующего поиска бот ищет и оценивает по ним." + hint,
-              [[("🔔 Найти рассылки вакансий", "w:pf_alerts:")]])
+              [[("🔔 Найти рассылки вакансий", "w:pf_alerts:")],
+               [("🔎 Подобрать каналы и компании", "w:pf_lists:")]])
         return "сохранено"
     if action == "pf_alerts":
         threading.Thread(target=suggest_alerts, daemon=True).start()
         return "ищу рассылки"
+    if action == "pf_lists":
+        from . import profiles
+        profiles.discover_in_background()
+        _send("🔎 Подбираю Telegram-каналы и компании под этот профиль. Это до получаса, отчёты придут сюда.")
+        return "подбираю"
     return ""
 
 
