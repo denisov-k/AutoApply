@@ -197,3 +197,21 @@ class LLM(TempEnv):
             health.assert_called_once()
             with self.assertRaises(llm.LLMError):
                 llm.run("x", "t")
+
+
+class Collect(TempEnv):
+    def test_collect_by_registry(self):
+        import run
+        from aa import registry
+        fake = registry.Source("fake", "Тест", lambda c: iter([Vacancy(id="fake:1", source="fake", url="u", title="Team Lead"),
+                                                               Vacancy(id="fake:2", source="fake", url="u", title="Senior Dev")]))
+        off = registry.Source("off", "Выключен", lambda c: iter([Vacancy(id="off:1", source="off", url="u", title="x")]))
+        cfg = example_config()
+        cfg["boards"]["fake"] = True
+        stats, errors = {}, []
+        with mock.patch.dict(registry.BY_NAME, {"fake": fake, "off": off}):
+            run.collect(cfg, ["fake", "off", "нет-такого"], stats, errors, None)
+        self.assertEqual(errors, [])
+        self.assertEqual(stats["new"], {"fake": 2})        # выключенный и неизвестный не попадают в отчёт
+        n = core.db().execute("SELECT count(*) FROM vacancies WHERE source='fake'").fetchone()[0]
+        self.assertEqual(n, 2)
