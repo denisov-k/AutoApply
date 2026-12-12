@@ -123,7 +123,8 @@ SCORE_PROMPT = """Ты карьерный агент кандидата, его 
 ДЛИНА ЖЁСТКО: hh не больше 800 знаков, tg не больше 500, сайты не больше 1000, считая подпись. Длиннее — сократи, убрав подкрепляющий кейс.
 Кейсов не больше двух, и оба должны отвечать на требования ЭТОЙ вакансии: опыт из другой области (например, блокчейн
 в вакансии без блокчейна, мобильная разработка в вакансии без мобилок) не упоминать.
-Если is_vacancy=false или score < 60 — letter = "".
+Если is_vacancy=false или score < 60 — letter = "". Исключение: owner_request=true (вакансию прислал сам кандидат) —
+письмо пиши всегда, а оценку и причину ставь честно, как обычно.
 
 Схема объекта:
 {"id": "<id>", "is_vacancy": true, "role_family": "head|lead|ic|ai|other",
@@ -150,6 +151,7 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
             "salary": {"from": v.salary_from, "to": v.salary_to, "currency": v.currency, "period": v.salary_period},
             "location": v.location, "remote": v.remote, "contact": v.contact,
             "description": v.description[:3500],
+            **({"owner_request": True} if v.extra.get("owner_request") else {}),
         })
     # «Резюме во вложении» только если PDF реально есть (его прикладывает tg_dm при auto_dm)
     resume_rule = ("PDF-резюме система прикладывает к этому же сообщению: перед подписью одна фраза «Резюме во вложении.»"

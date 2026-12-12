@@ -429,3 +429,44 @@ class OwnerChatSession(TempEnv):
         self.assertNotIn("--continue", calls[2])
         self.assertEqual(calls[2][calls[2].index("--resume") + 1], "s1")   # свой разговор, а не разбор названий
         self.assertNotIn("--resume", calls[1])
+
+
+class LinkAndWebSearch(TempEnv):
+    def test_is_link(self):
+        from aa.linkadd import is_link, HH_RE
+        self.assertEqual(is_link(" https://example.com/jobs/1 "), "https://example.com/jobs/1")
+        self.assertEqual(is_link("посмотри https://example.com"), "")
+        self.assertEqual(HH_RE.search("https://hh.ru/vacancy/140402477?from=x").group(1), "140402477")
+
+    def test_add_scores_and_queues(self):
+        from aa import brain, linkadd
+        v = Vacancy(id="link:abc", source="link", url="https://ex.com/j", title="Greenhouse worker", company="Agro",
+                    description="текст", extra={"apply_url": "https://ex.com/j", "owner_request": True})
+        sent = []
+        with mock.patch.object(linkadd, "_page", return_value=v), \
+                mock.patch.object(brain, "score_batch", return_value=[{"score": 75, "letter": "Здравствуйте", "reason": "ок"}]), \
+                mock.patch("aa.bot.send", lambda t, b=None: sent.append((t, b)) or 42), \
+                mock.patch("aa.core.load_config", return_value=example_config()), \
+                mock.patch("aa.linkadd.load_config", return_value=example_config()):
+            linkadd.add("https://ex.com/j")
+        row = core.db().execute("SELECT status, tg_message_id FROM vacancies WHERE id='link:abc'").fetchone()
+        self.assertEqual((row["status"], row["tg_message_id"]), ("queued", 42))
+        self.assertIn("в очереди", sent[-1][0])
+
+    def test_websearch_auto_for_uncovered_country(self):
+        from aa import sources
+        with mock.patch.object(sources, "kv_get", return_value=""):
+            self.assertIn("websearch", sources.auto({"salary": {"countries": ["NL"]}, "boards": {}}, con=object()))
+            self.assertNotIn("websearch", sources.auto({"salary": {"countries": ["RU", "KZ"]}, "boards": {}}, con=object()))
+
+    def test_websearch_collect_once_per_period(self):
+        from aa import llm
+        from aa.collectors import websearch
+        (self.tmp / "profile" / "criteria.md").write_text("теплицы", encoding="utf-8")
+        ok = llm.Result(True, text='[{"title": "Kasmedewerker", "company": "X", "url": "https://x.nl/v/1"}, {"title": "без ссылки"}]')
+        with mock.patch.object(websearch, "PROFILE", self.tmp / "profile"), mock.patch.object(llm, "run", return_value=ok) as run:
+            first = list(websearch.collect({"salary": {"countries": ["NL"]}}, 3))
+            second = list(websearch.collect({"salary": {"countries": ["NL"]}}, 3))
+        self.assertEqual([v.title for v in first], ["Kasmedewerker"])
+        self.assertEqual(second, [])
+        run.assert_called_once()

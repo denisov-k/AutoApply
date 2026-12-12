@@ -775,6 +775,12 @@ def _cmd_prep(m, text, con):
          [[(f"{r['title'][:40]} — {(r['company'] or '')[:20]}", f"ip:go:{r['rowid']}")] for r in rows[:10]])
 
 
+@callback("lk")
+def _cb_link(cb, action, key, con):
+    from . import linkadd
+    return linkadd.force_queue(key) if action == "queue" else ""
+
+
 @callback("ip")
 def _cb_prep(cb, action, key, con):
     from . import interview
@@ -1079,8 +1085,15 @@ def _handle_text(m: dict) -> None:
         return
     if pending:
         kv_set(con, "await_edit", "")   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
+    from .linkadd import is_link
+    url = is_link(text)
+    if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/linkadd.py)
+        from . import linkadd
+        send(tr("🔎 Смотрю вакансию по ссылке, это до минуты."))
+        threading.Thread(target=linkadd.add, args=(url,), daemon=True).start()
+        return
     if text and not text.startswith("/"):
-        # обычное сообщение = задача для Claude на сервере (продолжаем текущий разговор)
+        # обычное сообщение = задача для ИИ на сервере (продолжаем текущий разговор)
         _start_claude(text, False)
 
 

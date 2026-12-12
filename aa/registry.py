@@ -52,6 +52,11 @@ def _hh_details(v: Vacancy, ctx: Ctx) -> Vacancy:
     return hh.enrich(ctx.hh_tool, v)
 
 
+def _websearch(ctx: Ctx):
+    from .collectors.websearch import collect
+    return collect(ctx.cfg, ctx.days)
+
+
 SOURCES: list[Source] = [
     Source("hh", "hh.ru", _hh_collect, _hh_details, details_always=True,
            enabled_if=lambda c: bool(c.cfg.get("hh", {}).get("queries") or c.cfg.get("hh", {}).get("kz_queries"))),
@@ -80,7 +85,9 @@ SOURCES: list[Source] = [
            lambda c: boards.telegram(boards.tg_channels(c.cfg), c.cfg["telegram"].get("lookback_days", c.days),
                                      c.cfg["telegram"]["max_posts_per_channel"]),
            lambda v, c: boards.tg_details(v), enabled_if=lambda c: bool(boards.tg_channels(c.cfg))),
-    Source("alert", "рассылка вакансий", None, lambda v, c: boards.click_details(v)),   # вакансии из почты (aa/inbox.py)
+    Source("web", "веб-поиск ИИ", lambda c: _websearch(c), lambda v, c: boards.click_details(v), flag="websearch"),
+    Source("alert", "рассылка вакансий", None, lambda v, c: boards.click_details(v)),
+    Source("link", "по ссылке", None),   # вакансии, которые прислал владелец (aa/linkadd.py)   # вакансии из почты (aa/inbox.py)
 ]
 BY_NAME = {s.name: s for s in SOURCES}
 NAMES = [s.name for s in SOURCES if s.collect]          # порядок сбора, run.py --only
