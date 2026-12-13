@@ -731,7 +731,7 @@ class RepostPages(unittest.TestCase):
         v = Vacancy(id="tg:x/1", source="tg", url="https://t.me/x/1", title="Dev", extra={"apply_url": "https://teletype.in/@a/b"})
         self.assertTrue(original.needed(v))
         page = '<a href="https://x.com">x</a><a href="https://jobs.ashbyhq.com/Acme/123">APPLY</a>'
-        resp = mock.Mock(text=page)
+        resp = mock.Mock(text=page, status_code=200)
         with mock.patch("httpx.Client") as cl, mock.patch.object(original, "alive", return_value=False):
             cl.return_value.__enter__.return_value.get.return_value = resp
             self.assertEqual(original.resolve(v), "")          # ссылка есть, вакансия снята: оригинала нет
@@ -755,3 +755,41 @@ class AnswersNoDuplicates(unittest.TestCase):
         lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("- [")]
         self.assertEqual(len(lines), 2)
         self.assertIn("Yes, Blue Card", lines[0])
+
+
+class OriginalUnsure(unittest.TestCase):
+    def test_blocked_site_not_found_goes_to_chrome_aggregator_is_closed(self):
+        from unittest import mock
+        from aa import original
+        from aa.core import Vacancy
+        blocked = Vacancy(id="x", source="tg", url="u", title="Dev", company="Acme", extra={"apply_url": "https://wantapply.com/dev"})
+        agg = Vacancy(id="y", source="adzuna", url="https://www.adzuna.de/details/1", title="Dev", company="Acme")
+        with mock.patch.object(original, "from_ats", return_value=""), mock.patch.object(original, "from_search", return_value=""):
+            self.assertIsNone(original.resolve(blocked))   # не открылось у сервера: проверит браузер
+            self.assertEqual(original.resolve(agg), "")     # агрегатор, у работодателя не нашлась: снята
+        with mock.patch.object(original, "from_ats", return_value=""), mock.patch.object(original, "from_search", return_value=None):
+            self.assertIsNone(original.resolve(agg))       # поиск не сработал: не снимать
+
+    def test_bamboohr_jobs(self):
+        from unittest import mock
+        from aa import original
+        c = mock.Mock()
+        c.get.return_value = mock.Mock(status_code=200, json=lambda: {"result": [{"id": "178", "jobOpeningName": "Node.js Developer"}]})
+        self.assertEqual(original._jobs(c, "bamboohr", "robo"), [("Node.js Developer", "https://robo.bamboohr.com/careers/178")])
+
+
+class CheckQueue(TempEnv):
+    def test_closed_ats_vacancy_removed_aggregator_kept(self):
+        from unittest import mock
+        from aa import original
+        con = core.db()
+        for vid, url in (("a:1", "https://jobs.ashbyhq.com/Acme/1"), ("a:2", "https://www.adzuna.de/details/2"),
+                         ("a:3", "https://boards.greenhouse.io/acme/jobs/3")):
+            core.upsert_vacancy(con, Vacancy(id=vid, source="ats", url=url, title=vid))
+            con.execute("UPDATE vacancies SET status='queued' WHERE id=?", (vid,))
+        con.commit()
+        with mock.patch.object(original, "alive", side_effect=lambda u: "greenhouse" in u):
+            gone = original.check_queue(con)
+        st = dict(con.execute("SELECT id, status FROM vacancies"))
+        self.assertEqual(len(gone), 1)
+        self.assertEqual((st["a:1"], st["a:2"], st["a:3"]), ("skipped", "queued", "queued"))

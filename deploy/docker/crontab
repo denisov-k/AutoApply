@@ -8,5 +8,7 @@
 30 5 * * 0,2-6 cd /app && python scripts/discover_companies.py --if-pending
 # Списки компаний SmartRecruiters / Workable / Recruitee / Personio / Teamtailor из Common Crawl: 1-го числа в 03:00 UTC
 0 3 1 * * cd /app && python scripts/discover_ats_cc.py
+# Очередь форм: снять вакансии, закрытые у работодателя, каждый день в 07:30 UTC (до поиска в 08:00)
+30 7 * * * cd /app && python run.py check-queue
 # Формы на сайтах с сервера (headless): каждый час 11:40-18:40 МСК, до [forms] per_run форм за раз
 40 8-15 * * * cd /app && python run.py forms-auto

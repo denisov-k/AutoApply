@@ -103,6 +103,10 @@ def _to_original(con, v) -> bool:
     if not original.needed(v):
         return True
     url = original.resolve(v)
+    if url is None:   # проверить не удалось: форму откроет браузер владельца (Claude in Chrome), там видно, жива ли
+        v.extra["form_route"] = "chrome"
+        con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
+        return True
     if not url:
         set_status(con, v.id, "skipped", "у работодателя этой вакансии нет: скорее всего закрыта или только у агентства")
         return False
@@ -834,7 +838,8 @@ def forms_mark(item_id: str, done: bool) -> str:
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup",
+                                    "letter", "check-queue"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("rest", nargs="*", default=[])   # salary-hint: название роли
     p.add_argument("--dry-run", action="store_true")
@@ -870,6 +875,18 @@ def main() -> None:
         print("\n===== answers.md =====\n" + (ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""))
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))
+    elif args.cmd == "letter":   # letter v123: письмо вакансии, для форм без поля под письмо (приложить файлом)
+        row = db().execute("SELECT letter FROM vacancies WHERE rowid=?", (args.target.lstrip("v") or "0",)).fetchone()
+        if not row or not row["letter"]:
+            sys.exit(tr("письма нет"))
+        print(row["letter"])
+    elif args.cmd == "check-queue":   # раз в день: снять из очереди вакансии, закрытые у работодателя
+        from aa import original
+
+        def check():   # очередь у каждого профиля своя (aa/profiles.py), проверяем все включённые
+            gone = original.check_queue(db())
+            print(tr("снято закрытых: {p0}", p0=len(gone)) + "".join("\n- " + t for t in gone))
+        for_each_profile(check, args)
     elif args.cmd == "setup":
         # первый запуск: токен бота и владелец; дальше настройка продолжается в боте (/setup)
         from aa import setup_wizard

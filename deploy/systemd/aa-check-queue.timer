@@ -1,0 +1,9 @@
+[Unit]
+Description=autoapply: проверка очереди форм каждый день, 10:30 МСК
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

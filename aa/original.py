@@ -30,6 +30,7 @@ API = {   # остальные системы: collectors/ats.ATS_FEED
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs",
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
+    "bamboohr": "https://{}.bamboohr.com/careers/list",
 }
 LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|nv|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|holding|"
                    r"technologies|technology|labs?|production|services|solutions|international)\b", re.I)
@@ -86,6 +87,9 @@ def _jobs(c: httpx.Client, kind: str, slug: str) -> list[tuple[str, str]]:
     if r.status_code != 200:
         return []
     d = r.json()
+    if kind == "bamboohr":
+        return [(j.get("jobOpeningName") or "", f"https://{slug}.bamboohr.com/careers/{j.get('id')}")
+                for j in d.get("result") or [] if j.get("id")]
     jobs = d if isinstance(d, list) else d.get("jobs", [])
     return [(j.get("title") or j.get("text") or "", j.get("absolute_url") or j.get("hostedUrl") or j.get("jobUrl") or "")
             for j in jobs]
@@ -107,12 +111,13 @@ def from_ats(company: str, title: str) -> str:
     return ""
 
 
-def from_search(v: Vacancy) -> str:
+def from_search(v: Vacancy) -> str | None:
+    """Адрес оригинала, "" — поиск его не нашёл, None — поиск не удался (ИИ недоступен)."""
     from . import brain, llm
     r = llm.run(PROMPT.format(company=v.company, title=v.title, location=v.location), "original", timeout=300,
                 tools="WebSearch", check=False)
     if not r.ok:
-        return ""
+        return None
     try:
         url = str((brain._extract_json(r.text) or {}).get("url") or "")
     except Exception:  # noqa: BLE001
@@ -124,14 +129,17 @@ def from_search(v: Vacancy) -> str:
     return url if alive(url) else ""
 
 
-def from_page(url: str) -> str:
+def from_page(url: str) -> str | None:
     """Страница-перепост (teletype и т.п.): первая ссылка на карьерную систему работодателя, если вакансия там жива.
-    "-" — ссылка есть, но вакансия снята; "" — ссылки нет."""
+    "-" — ссылка есть, но вакансия снята; "" — ссылки нет; None — страница не открылась."""
     try:
         with httpx.Client(timeout=20, follow_redirects=True) as c:
-            page = c.get(url).text
+            r = c.get(url)
+        if r.status_code != 200:
+            return None
+        page = r.text
     except Exception:  # noqa: BLE001
-        return ""
+        return None
     for href in dict.fromkeys(re.findall(r'href="(https?://[^"]+)"', page)):
         href = href.replace("&amp;", "&")
         if ATS_HOST_RE.search((urlparse(href).hostname or "").lower()):
@@ -173,13 +181,44 @@ def alive(url: str) -> bool:
     return not (r.history and (a.hostname != b.hostname or b.path.strip("/") == ""))
 
 
-def resolve(v: Vacancy) -> str:
-    """Адрес оригинала или пустая строка."""
+def check_queue(con) -> list[str]:
+    """Вакансии в очереди форм, которые работодатель снял: ссылка на карьерную систему не открывается (или Ashby
+    её больше не отдаёт), или страница-перепост ведёт на снятую. Агрегаторы и закрытые для сервера сайты не трогаем:
+    там «не открылось» не значит «закрыта». Возвращает названия снятых."""
+    import json
+    from .core import set_status
+    gone = []
+    for r in con.execute("SELECT id, title, company, url, extra FROM vacancies WHERE status='queued' AND source!='hh'").fetchall():
+        url = json.loads(r["extra"] or "{}").get("apply_url") or r["url"] or ""
+        host = (urlparse(url).hostname or "").lower()
+        if ATS_HOST_RE.search(host):
+            dead = not alive(url)
+        elif REPOST_RE.search(host):
+            dead = from_page(url) == "-"
+        else:
+            continue
+        if dead:
+            set_status(con, r["id"], "skipped", "вакансия снята у работодателя (ежедневная проверка очереди)")
+            gone.append(f"{r['title']} — {r['company'] or ''}".strip(" —"))
+    return gone
+
+
+def resolve(v: Vacancy) -> str | None:
+    """Адрес оригинала; "" — вакансии у работодателя нет (снята или только у агентства); None — проверить не
+    удалось: страница закрыта для сервера, а поиск ничего не дал или не сработал. Тогда её откроет браузер владельца."""
     url = v.extra.get("apply_url") or v.url or ""
-    if REPOST_RE.search((urlparse(url).hostname or "").lower()):
+    host = (urlparse(url).hostname or "").lower()
+    unsure = False
+    if REPOST_RE.search(host):
         found = from_page(url)
         if found:
             return "" if found == "-" else found
+        unsure = found is None
+    elif not AGGREGATOR_RE.search(host):
+        unsure = True   # сайт работодателя или доска, закрытые для сервера: «не нашли» не значит «закрыта»
     if not v.company or not v.title:
-        return ""
-    return from_ats(v.company, v.title) or from_search(v)
+        return None if unsure else ""
+    found = from_ats(v.company, v.title) or from_search(v)
+    if found:
+        return found
+    return None if (unsure or found is None) else ""
