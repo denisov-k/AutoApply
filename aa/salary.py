@@ -449,6 +449,9 @@ def form_hint(country: str, title: str, con=None) -> dict | None:
     if not rows:
         return None
     want = original._tokens(title)
+    junior = re.compile(r"intern|werkstudent|student|praktik|stage|stagiair|trainee|junior|ausbildung|azubi", re.I)
+    if not junior.search(title):   # стажёры и студенты тянут вилку вниз
+        rows = [x for x in rows if not junior.search(x[0])] or rows
 
     def sim(x) -> float:
         return len(want & original._tokens(x[0])) / len(want) if want else 0.0
