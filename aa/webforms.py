@@ -169,7 +169,7 @@ def _mcp_config() -> str:
 def _claude(prompt: str, tag: str, timeout: int) -> dict:
     from . import brain, llm
     r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=_mcp_config(), model=_cfg().get("model"),
-                tools=["mcp__browser__*,Bash(python scripts/ask_owner.py:*)"], check=False,
+                tools=["mcp__browser__*,Bash(python scripts/ask_owner.py:*),Bash(python browser/fetch_code.py:*)"], check=False,
                 env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"})
     if not r.ok:
         return {"status": "error", "reason": f"claude: {r.error[:200]}"}
