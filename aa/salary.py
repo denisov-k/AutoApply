@@ -449,15 +449,20 @@ def form_hint(country: str, title: str, con=None) -> dict | None:
     if not rows:
         return None
     want = original._tokens(title)
-    similar = [x for x in rows if want and len(want & original._tokens(x[0])) / len(want) >= 0.5]
-    use = similar if len(similar) >= 3 else rows
+
+    def sim(x) -> float:
+        return len(want & original._tokens(x[0])) / len(want) if want else 0.0
+    ranked = sorted(rows, key=lambda x: -sim(x))
+    close = [x for x in ranked if sim(x) >= 0.5]
+    near = [x for x in ranked if sim(x) > 0][:8]   # хотя бы одно общее слово роли: lead, manager, engineer...
+    use, similar = (close, True) if len(close) >= 3 else ((near, True) if len(near) >= 3 else (rows, False))
     mids = sorted(x[4] for x in use)
 
     def r5(v: float) -> int:
         return int(round(v / 5000) * 5000)
     return {"low": r5(mids[len(mids) // 4]), "high": r5(mids[min(len(mids) - 1, len(mids) * 3 // 4)]),
-            "n": len(use), "similar": use is similar, "currency": cur or "",
-            "examples": [(t, c, int(lo), int(hi)) for t, c, lo, hi, _ in sorted(use, key=lambda x: -x[4])[:4]]}
+            "n": len(use), "similar": similar, "currency": cur or "",
+            "examples": [(t, c, int(lo), int(hi)) for t, c, lo, hi, _ in use[:4]]}
 
 
 def hint_text(h: dict | None) -> str:
