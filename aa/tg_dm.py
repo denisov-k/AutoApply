@@ -61,7 +61,8 @@ def resume_for(lang: str):
         return files[pick], f"{os.environ.get('SMTP_NAME_RU') or 'Резюме'}.pdf"
     return files[pick], f"{os.environ.get('SMTP_NAME_EN') or 'Resume'} CV.pdf"
 # @username не внутри email (перед @ нет буквы/точки), либо ссылка t.me/username
-USER_RE = re.compile(r"(?:(?<![\w.])@|t\.me/)([A-Za-z][A-Za-z0-9_]{4,31})\b")
+# @ внутри ссылки (teletype.in/@автор) — не контакт; t.me/<бот>/<приложение> — мини-приложение бота (оплата и т.п.)
+USER_RE = re.compile(r"(?:(?<![\w./])@|t\.me/)([A-Za-z][A-Za-z0-9_]{4,31})\b(?!/[A-Za-z])")
 CHANNEL_LIKE = re.compile(r"(jobs?|vacanc\w*|vakans\w*|_it|it_|feed|career|channel|chat|news|hr_?bot|rabota|work|remote\w*|proglib\w*|relocat\w*)$", re.I)
 
 

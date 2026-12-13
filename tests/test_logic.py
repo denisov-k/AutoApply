@@ -1,5 +1,6 @@
 """Фильтры, зарплаты, маршрут отклика, разбор рассылок, профили, разбор ответов Claude, резюме по языку."""
 import json
+import unittest
 import os
 import re
 import tomllib
@@ -711,3 +712,12 @@ class ForEachProfile(TempEnv):
                 mock.patch.object(profiles, "enabled", return_value=["основной"]):
             run.for_each_profile(lambda: seen.append(1), mock.Mock(dry_run=False))
         self.assertEqual(seen, [1])
+
+
+class TgContacts(unittest.TestCase):
+    def test_author_in_url_and_mini_app_are_not_recruiters(self):
+        from aa.tg_dm import USER_RE
+        from aa.collectors.telegram import CONTACT_RE
+        text = "https://teletype.in/@remoteit/FZu, https://t.me/tribute/app, пишите @jane_hr или t.me/bob_smith"
+        self.assertEqual([m.group(1) for m in USER_RE.finditer(text)], ["jane_hr", "bob_smith"])
+        self.assertEqual([m.group(0) for m in CONTACT_RE.finditer(text)], ["@jane_hr"])

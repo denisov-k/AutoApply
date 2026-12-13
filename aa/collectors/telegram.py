@@ -28,7 +28,7 @@ def tg_channels(cfg: dict) -> list[str]:
     return out
 
 
-CONTACT_RE = re.compile(r"(@[A-Za-z][\w]{4,31})|([\w.+-]+@[\w-]+\.[\w.]+)|(https?://t\.me/[\w/]+)")
+CONTACT_RE = re.compile(r"((?<![\w./])@[A-Za-z][\w]{4,31})|([\w.+-]+@[\w-]+\.[\w.]+)|(https?://t\.me/\w+(?:/\d+)?(?![\w/]))")
 
 
 def _tg_pages(c: httpx.Client, ch: str, days: int, max_pages: int = 8):
