@@ -1,0 +1,11 @@
+[Unit]
+Description=autoapply: дозапуск подбора компаний, пока в очереди профиля есть отложенные
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP__
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=__APP__/.venv/bin/python scripts/discover_companies.py --if-pending
+TimeoutStartSec=1h

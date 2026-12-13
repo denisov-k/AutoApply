@@ -9,7 +9,7 @@ from typing import Iterator
 
 import httpx
 
-from ..core import ROOT, Vacancy, strip_html
+from ..core import ROOT, Vacancy, db, strip_html
 from .common import _client, _parse_money, _recent, log
 
 
@@ -97,6 +97,9 @@ def _locations_note(v: Vacancy) -> str:
     return f"Locations (same role posted per country): {'; '.join(locs)}\n" if len(locs) > 1 else ""
 
 
+NEW_PER_COMPANY = 10   # крупная компания не забивает оценку одним сбором (scripts/discover_companies.py: PER_COMPANY)
+
+
 def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
     """Вакансии с карьерных страниц; одинаковые вакансии одной компании по разным странам склеиваются в одну.
     Представитель группы: вакансия с наименьшим id, чтобы от прогона к прогону он не менялся."""
@@ -107,8 +110,16 @@ def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
         if not geo.location_ok(v.location, v.remote, where):
             continue
         groups.setdefault(ats_title_key(v.company, v.title), []).append(v)
+    con = db()
+    fresh: dict[str, int] = {}
     for vs in groups.values():
         vs.sort(key=lambda x: x.id)
+        new = not con.execute("SELECT 1 FROM vacancies WHERE id=?", (vs[0].id,)).fetchone()
+        co = f"{vs[0].extra.get('ats')}:{vs[0].extra.get('slug')}"
+        if new:   # не больше NEW_PER_COMPANY новых вакансий одной компании за сбор, остальные в следующий раз
+            fresh[co] = fresh.get(co, 0) + 1
+            if fresh[co] > NEW_PER_COMPANY:
+                continue
         v = vs[0]
         locs = []
         for x in vs:

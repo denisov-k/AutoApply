@@ -63,6 +63,6 @@ cat <<EOF
 Готово. Дальше:
  1) sudo -iu $USER_NAME claude          -> /login, войти по подписке Claude, выйти (/exit)
  2) cd $APP && sudo -u $USER_NAME .venv/bin/python run.py setup   (токен бота и владелец)
- 3) systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer aa-forms.timer aa-discover.timer aa-cc.timer
+ 3) systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer aa-forms.timer aa-discover.timer aa-discover-pending.timer aa-cc.timer
  4) в боте: /start -> «Установка» (резюме, анкета, входы в hh, почту и Telegram, боевой режим)
 EOF

@@ -620,3 +620,42 @@ class AtsTitleEmpty(TempEnv):
         from aa.collectors.ats import AtsTitle
         rx = AtsTitle({"filters": {"title_include": ".", "title_exclude": "", "ats_role_include": ".", "ats_role_exclude": ""}})
         self.assertTrue(rx.search("Senior Engineering Manager"))
+
+
+class CompanyDiscovery(TempEnv):
+    def test_rank_and_triage_budget(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("dc", str(core.ROOT / "scripts" / "discover_companies.py"))
+        dc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dc)
+        big = {"it": {"ats": "greenhouse", "slug": "big", "name": "Big"}, "total": 400,
+               "fit": [{"title": f"Engineer {i}", "location": "Berlin", "text": ""} for i in range(60)]}
+        visa = {"it": {"ats": "lever", "slug": "visa", "name": "Visa"}, "total": 20,
+                "fit": [{"title": "Backend Engineer", "location": "Amsterdam", "text": "We offer visa sponsorship"}]}
+        from aa import triage
+        with mock.patch.object(triage, "keep", return_value=None):          # модель не ответила: считаем все
+            passed = dc._triaged([big, visa])
+        self.assertEqual(passed, {"big": dc.PER_COMPANY, "visa": 1})       # от компании не больше PER_COMPANY
+        big["passed"], visa["passed"] = passed["big"], passed["visa"]
+        self.assertEqual(sorted([big, visa], key=dc._rank)[0]["it"]["slug"], "visa")   # виза первой
+
+    def test_prune_useless_company(self):
+        import importlib.util
+        from datetime import date, timedelta
+        spec = importlib.util.spec_from_file_location("dc", str(core.ROOT / "scripts" / "discover_companies.py"))
+        dc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dc)
+        con = core.db()
+        old = (date.today() - timedelta(days=30)).isoformat()
+        p = self.tmp / "companies.txt"
+        p.write_text(f"greenhouse:dead   # Dead (добавлено {old})\nlever:good   # Good (добавлено {old})\n", encoding="utf-8")
+        for i in range(3):
+            core.upsert_vacancy(con, Vacancy(id=f"ats:gh:dead:{i}", source="ats", url="u", title=f"t{i}", company="Dead"))
+        core.upsert_vacancy(con, Vacancy(id="ats:lever:good:1", source="ats", url="u", title="x", company="Good"))
+        con.execute("UPDATE vacancies SET score=20 WHERE id LIKE 'ats:gh:dead:%'")
+        con.execute("UPDATE vacancies SET score=80 WHERE id='ats:lever:good:1'")
+        con.commit()
+        self.assertEqual(dc._prune(con, p, {"limits": {"min_score_apply": 60}}), ["greenhouse:dead"])
+        text = p.read_text(encoding="utf-8")
+        self.assertIn("# off", text.splitlines()[0])
+        self.assertTrue(text.splitlines()[1].startswith("lever:good"))

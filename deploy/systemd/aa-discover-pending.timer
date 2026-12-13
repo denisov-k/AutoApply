@@ -1,0 +1,9 @@
+[Unit]
+Description=autoapply: очередь подбора компаний каждый день, кроме понедельника, 08:30 МСК
+
+[Timer]
+OnCalendar=Tue..Sun *-*-* 05:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

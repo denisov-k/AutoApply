@@ -31,7 +31,7 @@ DEFAULT = "основной"
 WINDOW_DAYS = 30
 EVAL_STATUSES = ("new", "filtered", "rejected", "scored", "ready", "queued")   # оценка или её ожидание, не действие
 EVAL_FIELDS = ("status", "status_reason", "score", "verdict", "resume_variant", "lang", "letter", "brain")
-PROFILE_KV = ("alert_suggestions", "salary_countries", "profile_countries", "salary_asked")
+PROFILE_KV = ("alert_suggestions", "salary_countries", "profile_countries", "salary_asked", "co_pending")
 EVAL_SCHEMA = ("CREATE TABLE IF NOT EXISTS vacancy_eval (profile TEXT, id TEXT, status TEXT, status_reason TEXT, "
                "score INTEGER, verdict TEXT, resume_variant TEXT, lang TEXT, letter TEXT, brain TEXT, "
                "PRIMARY KEY (profile, id))")
