@@ -237,18 +237,19 @@ def _note_block(con, host: str) -> None:
 
 
 def _closed(con, url: str) -> bool:
-    """Быстрая проверка до запуска браузера: страница отвечает серверу 401/403/429/503 (защита от ботов)
-    — запомнить сайт и не тратить попытку. Сеть недоступна: не закрыто, пусть пробует браузер."""
+    """Быстрая проверка до запуска браузера: страница отдаёт проверку Cloudflare «докажите, что вы человек»
+    (заголовок cf-mitigated: challenge или страница проверки) — сразу в Chrome, без попытки. Один голый 403 ничего
+    не значит (многие сайты так отвечают простому запросу, а браузер пускают), поэтому сайт тут не запоминается:
+    это делает только настоящая блокировка в браузере (_note_block из _apply)."""
     import httpx
     try:
         with httpx.Client(timeout=15, follow_redirects=True, headers={"User-Agent": "AutoApply (+https://github.com/denisov-k/AutoApply)"}) as c:
-            code = c.get(url).status_code
+            r = c.get(url)
     except Exception:  # noqa: BLE001
         return False
-    if code in (401, 403, 429, 503):
-        _note_block(con, _host(url))
-        return True
-    return False
+    return r.status_code in (403, 429, 503) and (
+        r.headers.get("cf-mitigated", "").lower() == "challenge"
+        or any(m in r.text[:20000] for m in ("challenge-platform", "cf-turnstile", "Just a moment...")))
 
 
 def site_blocked(con, url: str) -> bool:
