@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from . import platforms
 from .core import Vacancy
 
 log = logging.getLogger("aa.original")
@@ -22,16 +23,6 @@ AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[
                            r"neuvoo\.[a-z.]+|trovit\.[a-z.]+)$", re.I)
 # Страницы-перепосты (каналы выкладывают туда полный текст): сама ссылка на отклик внутри страницы
 REPOST_RE = re.compile(r"(^|\.)(teletype\.in|telegra\.ph|notion\.site|graph\.org)$", re.I)
-# Карьерные системы и страницы вакансий работодателей: такую ссылку со страницы-перепоста берём как оригинал
-ATS_HOST_RE = re.compile(r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|recruitee\.com|"
-                         r"personio\.(de|com)|teamtailor\.com|bamboohr\.com|myworkdayjobs\.com|breezy\.hr|"
-                         r"jobvite\.com|icims\.com|workforcenow\.adp\.com|pinpointhq\.com|join\.com)$", re.I)
-API = {   # остальные системы: collectors/ats.ATS_FEED
-    "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs",
-    "lever": "https://api.lever.co/v0/postings/{}?mode=json",
-    "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
-    "bamboohr": "https://{}.bamboohr.com/careers/list",
-}
 LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|nv|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|holding|"
                    r"technologies|technology|labs?|production|services|solutions|international)\b", re.I)
 TITLE_NOISE = re.compile(r"\((?:[mwfdx]\s*/\s*){1,3}[mwfdx]\)|\b[mwfdx]/[mwfdx]/[mwfdx]\b|\(all genders?\)|[|–—\-,/()]", re.I)
@@ -79,26 +70,13 @@ def _same(a: str, b: str) -> bool:
 
 def _jobs(c: httpx.Client, kind: str, slug: str) -> list[tuple[str, str]]:
     """[(название, ссылка на вакансию)] компании в карьерной системе."""
-    from .collectors.ats import ATS_FEED, ats_feed
-    if kind in ATS_FEED:
-        _, jobs = ats_feed(c, kind, slug)
-        return [(j.get("title") or "", j.get("apply_url") or j.get("url") or "") for j in jobs]
-    r = c.get(API[kind].format(slug))
-    if r.status_code != 200:
-        return []
-    d = r.json()
-    if kind == "bamboohr":
-        return [(j.get("jobOpeningName") or "", f"https://{slug}.bamboohr.com/careers/{j.get('id')}")
-                for j in d.get("result") or [] if j.get("id")]
-    jobs = d if isinstance(d, list) else d.get("jobs", [])
-    return [(j.get("title") or j.get("text") or "", j.get("absolute_url") or j.get("hostedUrl") or j.get("jobUrl") or "")
-            for j in jobs]
+    _, jobs = platforms.feed(c, kind, slug)
+    return [(j.get("title") or "", j.get("apply_url") or j.get("url") or "") for j in jobs]
 
 
 def from_ats(company: str, title: str) -> str:
     """Бесплатный поиск: та же вакансия в карьерной системе компании (slug из названия компании)."""
-    from .collectors.ats import ATS_FEED
-    kinds = list(API) + [k for k in ATS_FEED if k not in API]
+    kinds = platforms.names()
     with httpx.Client(timeout=15, follow_redirects=True) as c:
         for slug in _slugs(company):
             for kind in kinds:
@@ -142,34 +120,17 @@ def from_page(url: str) -> str | None:
         return None
     for href in dict.fromkeys(re.findall(r'href="(https?://[^"]+)"', page)):
         href = href.replace("&amp;", "&")
-        if ATS_HOST_RE.search((urlparse(href).hostname or "").lower()):
+        if platforms.is_employer_ats(href):
             return href if alive(href) else "-"
     return ""
-
-
-def _ashby_alive(url: str) -> bool | None:
-    """Ashby отдаёт страницу и для снятой вакансии (пишет «Job not found» скриптом): спрашиваем её API."""
-    p = urlparse(url)
-    parts = [x for x in p.path.split("/") if x]
-    if (p.hostname or "").lower() != "jobs.ashbyhq.com" or len(parts) < 2:
-        return None
-    from urllib.parse import unquote
-    try:
-        with httpx.Client(timeout=15) as c:
-            jobs = c.get(API["ashby"].format(unquote(parts[0]))).json().get("jobs")
-    except Exception:  # noqa: BLE001
-        return None
-    if not isinstance(jobs, list):
-        return None
-    return any(parts[1] in (j.get("id") or "") or parts[1] in (j.get("jobUrl") or "") for j in jobs)
 
 
 def alive(url: str) -> bool:
     """Страница вакансии открывается: не 404/410 и не переброс на главную или на другой сайт (так ATS
     показывают снятую вакансию). Сеть недоступна или 403: считаем живой, проверит браузер."""
-    ashby = _ashby_alive(url)
-    if ashby is not None:
-        return ashby
+    own = platforms.alive(url)   # своя проверка системы (Ashby отдаёт страницу и для снятой вакансии)
+    if own is not None:
+        return own
     try:
         with httpx.Client(timeout=15, follow_redirects=True) as c:
             r = c.get(url)
@@ -191,7 +152,7 @@ def check_queue(con) -> list[str]:
     for r in con.execute("SELECT id, title, company, url, extra FROM vacancies WHERE status='queued' AND source!='hh'").fetchall():
         url = json.loads(r["extra"] or "{}").get("apply_url") or r["url"] or ""
         host = (urlparse(url).hostname or "").lower()
-        if ATS_HOST_RE.search(host):
+        if platforms.is_employer_ats(url):
             dead = not alive(url)
         elif REPOST_RE.search(host):
             dead = from_page(url) == "-"

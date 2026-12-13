@@ -25,7 +25,8 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aa import bot  # noqa: E402
-from aa.boards import ATS_FEED, ATS_LINE, AtsTitle, ats_feed  # noqa: E402
+from aa import platforms  # noqa: E402
+from aa.boards import ATS_LINE, AtsTitle  # noqa: E402
 from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 
@@ -36,11 +37,6 @@ YIELD_DAYS = 21        # компания из подбора, у которой
 YIELD_MIN_FOUND = 3    # ...если вакансий за это время было хотя бы столько
 VISA_RE = re.compile(r"visa|sponsor|relocat|blue card|kennismigrant|work permit|umzug|переезд|релокац", re.I)
 CC_PER_RUN = 60        # сколько компаний из списков Common Crawl проверять за неделю (по кругу, без повторов)
-API = {
-    "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs",
-    "lever": "https://api.lever.co/v0/postings/{}?mode=json",
-    "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
-}
 
 
 def companies_path(cfg: dict) -> Path:
@@ -90,7 +86,7 @@ def claude_candidates(roles: str, conditions: str = "") -> list[dict]:
         return []
     res = []
     for it in items:
-        if isinstance(it, dict) and (it.get("ats") in API or it.get("ats") in ATS_FEED) and re.fullmatch(r"[A-Za-z0-9_.-]+", str(it.get("slug", ""))):
+        if isinstance(it, dict) and it.get("ats") in platforms.names() and re.fullmatch(r"[A-Za-z0-9_.-]+", str(it.get("slug", ""))):
             res.append({"ats": it["ats"], "slug": it["slug"], "name": str(it.get("name") or it["slug"])[:60]})
     return res
 
@@ -121,22 +117,9 @@ def fit_jobs(c: httpx.Client, ats: str, slug: str, title_rx: AtsTitle,
     """(всего вакансий, [{title, location, text}] подходящих по названию и, если у профиля «только эти страны»,
     по стране)."""
     from aa import geo
-    if ats in ATS_FEED:
-        _, jobs = ats_feed(c, ats, slug)
-        rows = [{"title": j["title"], "location": str(j.get("location") or ""), "remote": bool(j.get("remote")),
-                 "text": j.get("description") or ""} for j in jobs]
-    else:
-        r = c.get(API[ats].format(slug))
-        if r.status_code != 200:
-            return 0, []
-        d = r.json()
-        jobs = d if isinstance(d, list) else d.get("jobs", [])
-
-        def loc(j) -> str:
-            x = j.get("location") or (j.get("categories") or {}).get("location") or ""
-            return str(x.get("name") or "") if isinstance(x, dict) else str(x)
-        rows = [{"title": j.get("title") or j.get("text") or "", "location": loc(j), "remote": False,
-                 "text": j.get("descriptionPlain") or j.get("content") or ""} for j in jobs]
+    _, jobs = platforms.feed(c, ats, slug)
+    rows = [{"title": j["title"], "location": str(j.get("location") or ""), "remote": bool(j.get("remote")),
+             "text": j.get("description") or ""} for j in jobs]
     fit = [x for x in rows if title_rx.search(x["title"]) and geo.location_ok(x["location"], x["remote"], where or [])]
     return len(rows), fit
 

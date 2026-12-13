@@ -791,6 +791,7 @@ FORMS_QUEUE = ROOT / "work" / "forms_queue.json"
 
 def forms_list() -> list[dict]:
     """Всё, что заполняется в браузере владельца: отклики через сайты и анкеты от HR."""
+    from aa import platforms
     con = db()
     items = []
     for r in con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC").fetchall():
@@ -801,6 +802,8 @@ def forms_list() -> list[dict]:
                       "company": r["company"], "title": r["title"], "url": r["url"],
                       "apply_url": extra.get("apply_url") or r["url"], "lang": r["lang"], "letter": r["letter"] or "",
                       "thin": bool(extra.get("thin")),
+                      # особенности карьерной системы формы (aa/platforms); пусто — площадка неизвестна
+                      "form_notes": platforms.forms_notes(extra.get("apply_url") or r["url"], chrome=True),
                       # отклик внутри площадки (Indeed, LinkedIn...): не заполнять, владелец отправляет сам
                       "platform_apply": extra.get("platform_apply") or "",
                       # server: форму ещё пробует отправить сервер (forms-auto); Chrome берёт только server=false
@@ -839,7 +842,7 @@ def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup",
-                                    "letter", "check-queue"])
+                                    "letter", "check-queue", "platform-notes"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("rest", nargs="*", default=[])   # salary-hint: название роли
     p.add_argument("--dry-run", action="store_true")
@@ -880,6 +883,9 @@ def main() -> None:
         if not row or not row["letter"]:
             sys.exit(tr("письма нет"))
         print(row["letter"])
+    elif args.cmd == "platform-notes":   # platform-notes <url> [--chrome]: особенности площадки формы
+        from aa import platforms
+        print(platforms.forms_notes(args.target, chrome="chrome" in args.rest) or tr("особенностей этой площадки не записано"))
     elif args.cmd == "check-queue":   # раз в день: снять из очереди вакансии, закрытые у работодателя
         from aa import original
 

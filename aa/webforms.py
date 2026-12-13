@@ -119,6 +119,13 @@ def _letter_file(r) -> str:
     return str(p)
 
 
+def _platform_notes(url: str) -> str:
+    """Подсказки карьерной системы этой формы (aa/platforms): только для её площадки."""
+    from . import platforms
+    notes = platforms.forms_notes(url)
+    return tr("\n===== Особенности площадки =====\n{p0}\n", p0=notes) if notes else ""
+
+
 def _prompt(r, dry: bool, files: dict[str, str]) -> str:
     from . import brain
     from .owner import ANSWERS
@@ -133,6 +140,7 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
         + (tr("ПРОВЕРКА ЗАПОЛНЕНИЯ: пункт 3 (подходит ли вакансия) пропусти, заполни форму целиком.\n")
            if dry and os.environ.get("AA_FORMS_FORCE") else "")
         + tr("\n===== Вакансия =====\n{p0}\n", p0=json.dumps(item, ensure_ascii=False, indent=1))
+        + _platform_notes(item["apply_url"])
         + tr("\n===== Описание вакансии (из базы, может быть неполным) =====\n{p0}\n", p0=(r['description'] or '')[:3000])
         + tr("\n===== Контакты =====\n{p0}\n", p0=_contacts())
         + tr("\n===== Файлы =====\n") + "".join(tr("резюме, язык {p0}: {p1}\n", p0=k, p1=v) for k, v in files.items())
@@ -170,7 +178,7 @@ def _claude(prompt: str, tag: str, timeout: int) -> dict:
     from . import brain, llm
     r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=_mcp_config(), model=_cfg().get("model"),
                 tools=["mcp__browser__*", "Bash(python scripts/ask_owner.py:*)", "Bash(python browser/fetch_code.py:*)",
-                       "Bash(python run.py salary-hint:*)"], check=False,
+                       "Bash(python run.py salary-hint:*)", "Bash(python run.py platform-notes:*)"], check=False,
                 env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"})
     if not r.ok:
         return {"status": "error", "reason": f"claude: {r.error[:200]}"}
