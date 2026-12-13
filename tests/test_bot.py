@@ -4,6 +4,7 @@ from unittest import mock
 from base import TempEnv
 
 from aa import bot, core
+from aa.bot import commands as bot_cmd, queue as bot_queue
 
 
 def msg(text="", **kw):
@@ -16,7 +17,7 @@ class Router(TempEnv):
         self.sent, self.api = [], []
         self._patches += [mock.patch.object(bot, "send", lambda t, b=None: self.sent.append(t)),
                           mock.patch.object(bot, "_api", lambda method, **kw: self.api.append(method) or {}),
-                          mock.patch.object(bot, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))]
+                          mock.patch.object(bot_cmd, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))]
         for p in self._patches[-3:]:
             p.start()
         self.con = core.db()
@@ -182,7 +183,7 @@ class KeyAwait(TempEnv):
         self.sent, self.api = [], []
         for p in (mock.patch.object(bot, "send", lambda t, b=None: self.sent.append(t)),
                   mock.patch.object(bot, "_api", lambda method, **kw: self.api.append(method) or {}),
-                  mock.patch.object(bot, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))):
+                  mock.patch.object(bot_cmd, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))):
             p.start()
             self._patches.append(p)
 
@@ -242,7 +243,7 @@ class MainMenu(TempEnv):
         upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "from": {"id": 1}, "message_id": 1}}]
         with mock.patch.object(bot, "_api", side_effect=lambda method, **kw: upd if method == "getUpdates" else {}), \
                 mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}), \
-                mock.patch.object(bot, "_handle_text", side_effect=UnicodeEncodeError("ascii", "х", 0, 1, "x")):
+                mock.patch.object(bot_cmd, "_handle_text", side_effect=UnicodeEncodeError("ascii", "х", 0, 1, "x")):
             bot.process_updates()
         self.assertIn("Не получилось обработать", self.sent[-1][0])
         self.assertNotIn("ascii", self.sent[-1][0])
@@ -293,7 +294,7 @@ class RunTwice(TempEnv):
         sent = []
         (self.tmp / "work").mkdir()
         (self.tmp / "work" / "run.lock").write_text(str(_os.getpid()))   # живой процесс: этот
-        with mock.patch.object(bot, "ROOT", self.tmp), mock.patch.object(bot, "send", lambda t, b=None: sent.append(t)),                 mock.patch.object(bot.subprocess, "Popen") as popen:
+        with mock.patch.object(bot_cmd, "ROOT", self.tmp), mock.patch.object(bot, "send", lambda t, b=None: sent.append(t)),                 mock.patch.object(bot_cmd.subprocess, "Popen") as popen:
             bot._handle_text({"text": "/run", "chat": {"id": 1}, "message_id": 1})
         popen.assert_not_called()
         self.assertIn("уже идёт", sent[-1])
@@ -317,8 +318,8 @@ class FormDraftButton(TempEnv):
         calls = []
         started = []
         with mock.patch.object(forms, "get", return_value=None), mock.patch.object(bot, "_api", lambda m, **kw: calls.append(m) or {}), \
-                mock.patch.object(bot, "form_view", return_value=("т", [])) as fv, \
-                mock.patch.object(bot.threading, "Thread", lambda target, daemon: started.append(target) or mock.Mock()):
+                mock.patch.object(bot_queue, "form_view", return_value=("т", [])) as fv, \
+                mock.patch.object(bot_queue.threading, "Thread", lambda target, daemon: started.append(target) or mock.Mock()):
             bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
         self.assertIn("answerCallbackQuery", calls)          # ответ на нажатие сразу
         fv.assert_not_called()                               # черновик не в основном потоке
@@ -327,7 +328,7 @@ class FormDraftButton(TempEnv):
     def test_cached_draft_opens_at_once(self):
         from aa import forms
         with mock.patch.object(forms, "get", return_value={"items": []}), mock.patch.object(bot, "_api", return_value={}), \
-                mock.patch.object(bot, "form_view", return_value=("т", [])) as fv:
+                mock.patch.object(bot_queue, "form_view", return_value=("т", [])) as fv:
             bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
         fv.assert_called_once()
 
