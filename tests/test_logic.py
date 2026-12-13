@@ -593,7 +593,8 @@ class SalaryHint(TempEnv):
         self.assertEqual(h["n"], 3)
         self.assertGreaterEqual(h["low"], 90000)
         self.assertIn("EUR", salary.hint_text(h))
-        self.assertIsNone(salary.form_hint("FR", "Team Lead", con))
+        self.assertIn("EUR", salary.form_hint("FR", "Team Lead", con)["region"])   # мало во Франции: страны с евро
+        self.assertIsNone(salary.form_hint("US", "Team Lead", con))                # долларов нет совсем
 
 
 class OwnerReply(TempEnv):
