@@ -205,11 +205,23 @@ def kv_set(con: sqlite3.Connection, k: str, v: str) -> None:
     con.commit()
 
 
+OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал (aa/profiles.py), пока сам не найдёт
+
+
+def _claim(con: sqlite3.Connection, vid: str) -> bool:
+    """Вакансию нашёл другой профиль, а теперь её нашёл поиск активного: поставить на оценку."""
+    r = con.execute("SELECT status, status_reason FROM vacancies WHERE id=?", (vid,)).fetchone()
+    if r and r[0] == "filtered" and r[1] == OTHER_PROFILE:
+        con.execute("UPDATE vacancies SET status='new', status_reason=NULL WHERE id=?", (vid,))
+        return True
+    return False
+
+
 def upsert_vacancy(con: sqlite3.Connection, v: Vacancy) -> bool:
-    """Добавляет вакансию, если её ещё нет. Возвращает True для новой."""
+    """Добавляет вакансию, если её ещё нет. Возвращает True для новой (и для найденной раньше другим профилем)."""
     exists = con.execute("SELECT 1 FROM vacancies WHERE id=?", (v.id,)).fetchone()
     if exists:
-        return False
+        return _claim(con, v.id)
     # Дедуп между источниками: та же компания + то же название за последние 14 дней
     if v.company:
         dup = con.execute(
@@ -218,7 +230,7 @@ def upsert_vacancy(con: sqlite3.Connection, v: Vacancy) -> bool:
             (v.company, v.title),
         ).fetchone()
         if dup:
-            return False
+            return _claim(con, dup[0])
     d = asdict(v)
     d["extra"] = json.dumps(d["extra"], ensure_ascii=False)
     d["remote"] = None if v.remote is None else int(v.remote)

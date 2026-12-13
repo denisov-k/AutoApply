@@ -6,10 +6,11 @@
 profile/profiles/<имя>/. Переключение: текущие файлы сохраняются в свой профиль, файлы выбранного профиля
 копируются в profile/. Файла нет в профиле (например, search.toml у профиля, настроенного вручную через
 config.toml): он убирается и из profile/, тогда действуют настройки config.toml.
-Резюме PDF, answers.md и база вакансий общие для всех профилей. Оценка вакансий у каждого профиля своя:
+Резюме PDF, answers.md и база вакансий общие для всех профилей. Оценка вакансий у каждого профиля своя, и чужие вакансии профиль не переоценивает:
 при переключении результаты за WINDOW_DAYS дней (статус, оценка, письмо) сохраняются в vacancy_eval под старым
-профилем, у нового восстанавливаются его собственные, а что он ещё не оценивал, ставится в очередь на оценку
-ближайшим запуском. Вакансии с действием (отклик, отправлено, пропущено) общие и не трогаются.
+профилем, у нового восстанавливаются его собственные, а что он ещё не оценивал, помечается «найдена другим
+профилем» и не оценивается, пока его собственный поиск её не найдёт. Вакансии с действием (отклик, отправлено,
+пропущено) общие и не трогаются.
 Подобранные рассылки и страны (kv PROFILE_KV) тоже свои у каждого профиля.
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import re
 import shutil
 import time
 
-from .core import PROFILE, ROOT, db, kv_get, kv_set
+from .core import OTHER_PROFILE, PROFILE, ROOT, db, kv_get, kv_set
 from .i18n import tr
 
 FILES = ("criteria.md", "facts.md", "tone.md", "search.toml", "channels.txt", "companies.txt")
@@ -89,10 +90,9 @@ def _swap_state(old: str, new: str, con) -> int:
         if saved:
             con.execute(f"UPDATE vacancies SET {', '.join(f + '=?' for f in EVAL_FIELDS)} WHERE id=?",
                         (*[saved[f] for f in EVAL_FIELDS], r["id"]))
-        else:
-            con.execute("UPDATE vacancies SET status='new', status_reason=NULL, score=NULL, verdict=NULL, "
-                        "resume_variant=NULL, lang=NULL, letter=NULL, brain=NULL WHERE id=?", (r["id"],))
-            requeue += 1
+        else:   # чужая для этого профиля: не переоценивать, пока его собственный поиск её не найдёт
+            con.execute("UPDATE vacancies SET status='filtered', status_reason=?, score=NULL, verdict=NULL, "
+                        "resume_variant=NULL, lang=NULL, letter=NULL, brain=NULL WHERE id=?", (OTHER_PROFILE, r["id"]))
     store = {k: kv_get(con, k, "") or "" for k in PROFILE_KV}
     kv_set(con, f"profile_kv:{old}", json.dumps(store, ensure_ascii=False))
     restored = json.loads(kv_get(con, f"profile_kv:{new}", "") or "{}")
