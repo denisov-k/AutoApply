@@ -15,7 +15,7 @@ import re
 import time
 from urllib.parse import urlparse
 
-from .core import ROOT, db, kv_get, kv_set, load_config
+from .core import ROOT, clip, db, kv_get, kv_set, load_config
 from .i18n import N_, tr
 
 log = logging.getLogger("aa.subscribe")
@@ -130,7 +130,7 @@ def tick(cfg: dict | None = None, limit: int = PER_TICK) -> list[dict]:
             _save(con, data)
             results.append({**res, "name": item.get("name"), "url": item.get("url")})
             bot.send(tr("📬 Рассылка {p0}: {p1}\n{p2}", p0=bot._e(item.get("name") or dom), p1=tr(LABEL[res["status"]]),
-                        p2=bot._e((res.get("alert") or res.get("reason") or "")[:300])))
+                        p2=bot._e(clip(res.get("alert") or res.get("reason") or "", 300))))
     finally:
         lock.unlink(missing_ok=True)
     return results

@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import boards, bot, mail
-from .core import EMAIL_RE, ROOT, db, kv_get, kv_set, load_config, now_iso, set_status
+from .core import EMAIL_RE, ROOT, clip, db, kv_get, kv_set, load_config, now_iso, set_status
 from .i18n import N_, tr
 
 log = logging.getLogger("aa.webforms")
@@ -360,5 +360,5 @@ def _report(results: list[dict]) -> None:
     rest = [r for r in results if r.get("status") != "submitted"]
     if rest:
         bot.send(tr("📝 <b>Формы с сервера</b>\n") + "\n".join(
-            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {bot._e(r['title'][:60])} — {bot._e(r['company'])}"
-            + (f" ({bot._e(r.get('reason', '')[:120])})" if r.get("reason") else "") for r in rest))
+            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {bot._e(clip(r['title'], 60))} — {bot._e(r['company'])}"
+            + (f" ({bot._e(clip(r.get('reason', ''), 200))})" if r.get("reason") else "") for r in rest))

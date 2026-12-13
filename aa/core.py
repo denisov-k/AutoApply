@@ -99,6 +99,15 @@ def setup_logging(name: str = "autoapply") -> logging.Logger:
     return log
 
 
+def clip(text: str, n: int) -> str:
+    """Обрезать текст для сообщения по границе слова, с многоточием (а не посреди слова)."""
+    text = " ".join((text or "").split())
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0] if " " in text[:n] else text[:n]
+    return cut.rstrip(" ,.;:(-—") + "…"
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

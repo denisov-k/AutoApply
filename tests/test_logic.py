@@ -604,3 +604,9 @@ class OwnerReply(TempEnv):
         self.assertEqual(core.kv_get(con, "owner_a:50", ""), "")
         self.assertIn("✅", owner.take_reply(con, 50, "No"))       # реплай на сам вопрос
         self.assertEqual(core.kv_get(con, "owner_a:50", ""), "No")
+
+
+class Clip(TempEnv):
+    def test_word_boundary(self):
+        self.assertEqual(core.clip("Форма не отправлена, ждём ответ", 18), "Форма не…")
+        self.assertEqual(core.clip("коротко", 50), "коротко")
