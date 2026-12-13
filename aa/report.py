@@ -37,7 +37,7 @@ def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
     if res:
         buckets = {}
         for x in res:
-            b = "80+" if x["score"] >= 80 else ("70-79" if x["score"] >= 70 else "60-69" if x["score"] >= 60 else "<60")
+            b = "80+" if x["score"] >= 80 else ("70-79" if x["score"] >= 70 else "60-69" if x["score"] >= 60 else "&lt;60")
             g = buckets.setdefault(b, [0, 0, 0])
             g[0] += 1
             g[1] += x["result"] == "invite"
