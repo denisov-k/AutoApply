@@ -96,6 +96,23 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
 
 # ---------------------------------------------------------------- 2. предфильтр + детали
 
+def _to_original(con, v) -> bool:
+    """Ссылка агрегатора или закрытого сайта: найти оригинал у работодателя (aa/original.py). False: не нашёлся,
+    вакансия снята (у работодателя её нет, скорее всего закрыта или только у агентства)."""
+    from aa import original
+    if not original.needed(v):
+        return True
+    url = original.resolve(v)
+    if not url:
+        set_status(con, v.id, "skipped", "у работодателя этой вакансии нет: скорее всего закрыта или только у агентства")
+        return False
+    v.extra.update(apply_url=url, original_from=v.extra.get("apply_url") or v.url)
+    for k in ("form_route", "form_last", "form_tries", "platform_apply"):
+        v.extra.pop(k, None)
+    con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
+    return True
+
+
 def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
     from aa import registry
     con = db()
@@ -255,6 +272,8 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
                 queued += 1
             continue
         if v.source != "hh":
+            if not _to_original(con, v):
+                continue
             set_status(con, v.id, "queued", "")
             queued += 1
             continue
@@ -787,7 +806,7 @@ def forms_mark(item_id: str, done: bool) -> str:
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "salary", "setup"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary", "setup"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
@@ -805,6 +824,11 @@ def main() -> None:
         print(incidents_text(db()))
     elif args.cmd == "forms":
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
+    elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
+        from aa import webforms
+        from aa.owner import ANSWERS
+        print(webforms._contacts())
+        print("\n===== answers.md =====\n" + (ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""))
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))
     elif args.cmd == "setup":

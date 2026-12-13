@@ -25,8 +25,13 @@ def main() -> None:
     p.add_argument("--scope", default=tr("везде"), help=tr("где действует ответ: везде, страна, тип вакансии"))
     p.add_argument("--no-save", action="store_true", help=tr("не запоминать (капча, разовый вопрос)"))
     p.add_argument("--timeout", type=int, default=540)
+    p.add_argument("--answer", default="", help=tr("ответ уже есть (владелец ответил в чате): только записать в answers.md"))
     a = p.parse_args()
     load_env()
+    if a.answer:
+        owner.remember(a.question, a.answer, a.scope)
+        print(a.answer)
+        return
     photo = Path(a.photo).read_bytes() if a.photo else None
     ans = owner.ask(a.question, a.form, photo, save=not a.no_save, scope=a.scope, timeout=min(a.timeout, 570))
     if ans is None:

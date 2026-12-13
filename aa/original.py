@@ -1,0 +1,131 @@
+"""Оригинал вакансии у работодателя для ссылок агрегаторов (Adzuna, Jooble и т.п.) и закрытых для сервера сайтов.
+
+Ищется после оценки, только для вакансий, прошедших порог: сначала бесплатно по названию компании в карьерных
+системах, которые бот читает (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio,
+Teamtailor), затем одним веб-поиском ИИ. Нашёлся: отклик идёт на странице работодателя (обычно её отправит
+сервер). Не нашёлся: у работодателя вакансии нет, скорее всего она закрыта или есть только у агентства.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from urllib.parse import urlparse
+
+import httpx
+
+from .core import Vacancy
+
+log = logging.getLogger("aa.original")
+# Агрегаторы с переходом: отклик не у них, а у работодателя (площадки с откликом внутри: collectors/common.PLATFORM_RE)
+AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[a-z.]+|talent\.com|jobrapido\.[a-z.]+|"
+                           r"jobijoba\.[a-z.]+|jobted\.[a-z.]+|jobsora\.[a-z.]+|whatjobs\.[a-z.]+|mitula\.[a-z.]+|"
+                           r"neuvoo\.[a-z.]+|trovit\.[a-z.]+)$", re.I)
+API = {   # остальные системы: collectors/ats.ATS_FEED
+    "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs",
+    "lever": "https://api.lever.co/v0/postings/{}?mode=json",
+    "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
+}
+LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|b\.v\.|nv|n\.v\.|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|"
+                   r"holding|technologies|technology|labs?)\b\.?", re.I)
+TITLE_NOISE = re.compile(r"\((?:[mwfdx]\s*/\s*){1,3}[mwfdx]\)|\b[mwfdx]/[mwfdx]/[mwfdx]\b|\(all genders?\)|[|–—\-,/()]", re.I)
+PROMPT = """Найди через веб-поиск оригинал этой вакансии на сайте работодателя или в его карьерной системе
+(Greenhouse, Lever, Workday, Personio, Recruitee, SmartRecruiters, собственная страница вакансий и т.п.).
+Агрегаторы и доски вакансий (Adzuna, Indeed, LinkedIn, Glassdoor, Jooble, StepStone и т.п.) не подходят.
+
+Компания: {company}
+Вакансия: {title}
+Место: {location}
+
+Бери только адрес, который реально видел в результатах поиска. Если вакансии у работодателя нет (закрыта или
+её публикует только агентство), верни пустую строку. Ответь только JSON: {{"url": "<адрес или пустая строка>"}}"""
+
+
+def needed(v: Vacancy) -> bool:
+    """Ссылка ведёт на агрегатор или на сайт, который не пускает сервер."""
+    url = v.extra.get("apply_url") or v.url
+    host = (urlparse(url or "").hostname or "").lower()
+    if AGGREGATOR_RE.search(host):
+        return True
+    from . import webforms
+    from .core import db
+    return webforms.site_blocked(db(), url)
+
+
+def _slugs(company: str) -> list[str]:
+    name = re.sub(r"\(.*?\)", " ", company or "")
+    name = LEGAL.sub(" ", name).lower()
+    words = re.findall(r"[a-z0-9]+", name.replace("&", " and "))
+    if not words:
+        return []
+    out = ["".join(words), "-".join(words), words[0]]
+    return list(dict.fromkeys(s for s in out if len(s) >= 3))
+
+
+def _tokens(title: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", TITLE_NOISE.sub(" ", title.lower())) if len(w) > 1}
+
+
+def _same(a: str, b: str) -> bool:
+    ta, tb = _tokens(a), _tokens(b)
+    return bool(ta) and len(ta & tb) / len(ta) >= 0.75
+
+
+def _jobs(c: httpx.Client, kind: str, slug: str) -> list[tuple[str, str]]:
+    """[(название, ссылка на вакансию)] компании в карьерной системе."""
+    from .collectors.ats import ATS_FEED, ats_feed
+    if kind in ATS_FEED:
+        _, jobs = ats_feed(c, kind, slug)
+        return [(j.get("title") or "", j.get("apply_url") or j.get("url") or "") for j in jobs]
+    r = c.get(API[kind].format(slug))
+    if r.status_code != 200:
+        return []
+    d = r.json()
+    jobs = d if isinstance(d, list) else d.get("jobs", [])
+    return [(j.get("title") or j.get("text") or "", j.get("absolute_url") or j.get("hostedUrl") or j.get("jobUrl") or "")
+            for j in jobs]
+
+
+def from_ats(company: str, title: str) -> str:
+    """Бесплатный поиск: та же вакансия в карьерной системе компании (slug из названия компании)."""
+    from .collectors.ats import ATS_FEED
+    kinds = list(API) + [k for k in ATS_FEED if k not in API]
+    with httpx.Client(timeout=15, follow_redirects=True) as c:
+        for slug in _slugs(company):
+            for kind in kinds:
+                try:
+                    for t, url in _jobs(c, kind, slug):
+                        if url and _same(title, t):
+                            return url
+                except Exception:  # noqa: BLE001 — нет такой компании в этой системе
+                    continue
+    return ""
+
+
+def from_search(v: Vacancy) -> str:
+    from . import brain, llm
+    r = llm.run(PROMPT.format(company=v.company, title=v.title, location=v.location), "original", timeout=300,
+                tools="WebSearch", check=False)
+    if not r.ok:
+        return ""
+    try:
+        url = str((brain._extract_json(r.text) or {}).get("url") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+    host = (urlparse(url).hostname or "").lower()
+    from .collectors.common import PLATFORM_RE
+    if not url.startswith("http") or AGGREGATOR_RE.search(host) or PLATFORM_RE.search(host):
+        return ""
+    try:   # ссылка должна открываться: 404 и 410 значат, что вакансию сняли
+        with httpx.Client(timeout=15, follow_redirects=True) as c:
+            if c.get(url).status_code in (404, 410):
+                return ""
+    except Exception:  # noqa: BLE001
+        pass
+    return url
+
+
+def resolve(v: Vacancy) -> str:
+    """Адрес оригинала или пустая строка."""
+    if not v.company or not v.title:
+        return ""
+    return from_ats(v.company, v.title) or from_search(v)

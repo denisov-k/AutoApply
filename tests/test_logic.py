@@ -542,3 +542,34 @@ class EmptyFilters(TempEnv):
         v = core.Vacancy(id="x:1", source="ats", url="https://x", title="Senior Backend Engineer", company="X")
         ok, why = filters.prefilter(v, cfg)
         self.assertNotIn("стоп-слово", why)
+
+
+class Original(TempEnv):
+    def test_helpers(self):
+        from aa import original
+        self.assertEqual(original._slugs("Scout24 GmbH"), ["scout24"])
+        self.assertIn("onlinedoctor", original._slugs("OnlineDoctor AG"))
+        self.assertIn("rijk-zwaan", original._slugs("Rijk Zwaan Production B.V."))
+        self.assertTrue(original._same("Team Lead Engineering", "Team Lead Engineering (d/f/m)"))
+        self.assertFalse(original._same("Team Lead Engineering", "Software Architect (d/f/m)"))
+
+    def test_needed_for_aggregators(self):
+        from aa import original
+        v = core.Vacancy(id="adzuna:NL:1", source="adzuna", url="https://www.adzuna.nl/details/1", title="X", company="Y",
+                         extra={"apply_url": "https://www.adzuna.nl/land/ad/1"})
+        self.assertTrue(original.needed(v))
+        v2 = core.Vacancy(id="ats:1", source="ats", url="https://job-boards.greenhouse.io/x/jobs/1", title="X", company="Y")
+        self.assertFalse(original.needed(v2))
+
+    def test_not_found_skips(self):
+        import run
+        from aa import original
+        con = core.db()
+        v = core.Vacancy(id="adzuna:NL:2", source="adzuna", url="https://www.adzuna.nl/details/2", title="Lead", company="Gone")
+        core.upsert_vacancy(con, v)
+        with mock.patch.object(original, "resolve", return_value=""):
+            self.assertFalse(run._to_original(con, v))
+        self.assertEqual(con.execute("SELECT status FROM vacancies WHERE id=?", (v.id,)).fetchone()[0], "skipped")
+        with mock.patch.object(original, "resolve", return_value="https://x.jobs.personio.de/job/1"):
+            self.assertTrue(run._to_original(con, v))
+        self.assertIn("personio", con.execute("SELECT extra FROM vacancies WHERE id=?", (v.id,)).fetchone()[0])
