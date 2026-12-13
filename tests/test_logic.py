@@ -721,3 +721,20 @@ class TgContacts(unittest.TestCase):
         text = "https://teletype.in/@remoteit/FZu, https://t.me/tribute/app, пишите @jane_hr или t.me/bob_smith"
         self.assertEqual([m.group(1) for m in USER_RE.finditer(text)], ["jane_hr", "bob_smith"])
         self.assertEqual([m.group(0) for m in CONTACT_RE.finditer(text)], ["@jane_hr"])
+
+
+class RepostPages(unittest.TestCase):
+    def test_teletype_link_needs_original(self):
+        from unittest import mock
+        from aa import original
+        from aa.core import Vacancy
+        v = Vacancy(id="tg:x/1", source="tg", url="https://t.me/x/1", title="Dev", extra={"apply_url": "https://teletype.in/@a/b"})
+        self.assertTrue(original.needed(v))
+        page = '<a href="https://x.com">x</a><a href="https://jobs.ashbyhq.com/Acme/123">APPLY</a>'
+        resp = mock.Mock(text=page)
+        with mock.patch("httpx.Client") as cl, mock.patch.object(original, "alive", return_value=False):
+            cl.return_value.__enter__.return_value.get.return_value = resp
+            self.assertEqual(original.resolve(v), "")          # ссылка есть, вакансия снята: оригинала нет
+        with mock.patch("httpx.Client") as cl, mock.patch.object(original, "alive", return_value=True):
+            cl.return_value.__enter__.return_value.get.return_value = resp
+            self.assertEqual(original.resolve(v), "https://jobs.ashbyhq.com/Acme/123")

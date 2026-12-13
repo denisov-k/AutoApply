@@ -20,6 +20,12 @@ log = logging.getLogger("aa.original")
 AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[a-z.]+|talent\.com|jobrapido\.[a-z.]+|"
                            r"jobijoba\.[a-z.]+|jobted\.[a-z.]+|jobsora\.[a-z.]+|whatjobs\.[a-z.]+|mitula\.[a-z.]+|"
                            r"neuvoo\.[a-z.]+|trovit\.[a-z.]+)$", re.I)
+# Страницы-перепосты (каналы выкладывают туда полный текст): сама ссылка на отклик внутри страницы
+REPOST_RE = re.compile(r"(^|\.)(teletype\.in|telegra\.ph|notion\.site|graph\.org)$", re.I)
+# Карьерные системы и страницы вакансий работодателей: такую ссылку со страницы-перепоста берём как оригинал
+ATS_HOST_RE = re.compile(r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|recruitee\.com|"
+                         r"personio\.(de|com)|teamtailor\.com|bamboohr\.com|myworkdayjobs\.com|breezy\.hr|"
+                         r"jobvite\.com|icims\.com|workforcenow\.adp\.com|pinpointhq\.com|join\.com)$", re.I)
 API = {   # остальные системы: collectors/ats.ATS_FEED
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs",
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
@@ -44,7 +50,7 @@ def needed(v: Vacancy) -> bool:
     """Ссылка ведёт на агрегатор или на сайт, который не пускает сервер."""
     url = v.extra.get("apply_url") or v.url
     host = (urlparse(url or "").hostname or "").lower()
-    if AGGREGATOR_RE.search(host):
+    if AGGREGATOR_RE.search(host) or REPOST_RE.search(host):
         return True
     from . import webforms
     from .core import db
@@ -118,9 +124,44 @@ def from_search(v: Vacancy) -> str:
     return url if alive(url) else ""
 
 
+def from_page(url: str) -> str:
+    """Страница-перепост (teletype и т.п.): первая ссылка на карьерную систему работодателя, если вакансия там жива.
+    "-" — ссылка есть, но вакансия снята; "" — ссылки нет."""
+    try:
+        with httpx.Client(timeout=20, follow_redirects=True) as c:
+            page = c.get(url).text
+    except Exception:  # noqa: BLE001
+        return ""
+    for href in dict.fromkeys(re.findall(r'href="(https?://[^"]+)"', page)):
+        href = href.replace("&amp;", "&")
+        if ATS_HOST_RE.search((urlparse(href).hostname or "").lower()):
+            return href if alive(href) else "-"
+    return ""
+
+
+def _ashby_alive(url: str) -> bool | None:
+    """Ashby отдаёт страницу и для снятой вакансии (пишет «Job not found» скриптом): спрашиваем её API."""
+    p = urlparse(url)
+    parts = [x for x in p.path.split("/") if x]
+    if (p.hostname or "").lower() != "jobs.ashbyhq.com" or len(parts) < 2:
+        return None
+    from urllib.parse import unquote
+    try:
+        with httpx.Client(timeout=15) as c:
+            jobs = c.get(API["ashby"].format(unquote(parts[0]))).json().get("jobs")
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(jobs, list):
+        return None
+    return any(parts[1] in (j.get("id") or "") or parts[1] in (j.get("jobUrl") or "") for j in jobs)
+
+
 def alive(url: str) -> bool:
     """Страница вакансии открывается: не 404/410 и не переброс на главную или на другой сайт (так ATS
     показывают снятую вакансию). Сеть недоступна или 403: считаем живой, проверит браузер."""
+    ashby = _ashby_alive(url)
+    if ashby is not None:
+        return ashby
     try:
         with httpx.Client(timeout=15, follow_redirects=True) as c:
             r = c.get(url)
@@ -134,6 +175,11 @@ def alive(url: str) -> bool:
 
 def resolve(v: Vacancy) -> str:
     """Адрес оригинала или пустая строка."""
+    url = v.extra.get("apply_url") or v.url or ""
+    if REPOST_RE.search((urlparse(url).hostname or "").lower()):
+        found = from_page(url)
+        if found:
+            return "" if found == "-" else found
     if not v.company or not v.title:
         return ""
     return from_ats(v.company, v.title) or from_search(v)
