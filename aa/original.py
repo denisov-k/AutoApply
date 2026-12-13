@@ -25,8 +25,8 @@ API = {   # остальные системы: collectors/ats.ATS_FEED
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
 }
-LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|b\.v\.|nv|n\.v\.|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|"
-                   r"holding|technologies|technology|labs?)\b\.?", re.I)
+LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|nv|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|holding|"
+                   r"technologies|technology|labs?|production|services|solutions|international)\b", re.I)
 TITLE_NOISE = re.compile(r"\((?:[mwfdx]\s*/\s*){1,3}[mwfdx]\)|\b[mwfdx]/[mwfdx]/[mwfdx]\b|\(all genders?\)|[|–—\-,/()]", re.I)
 PROMPT = """Найди через веб-поиск оригинал этой вакансии на сайте работодателя или в его карьерной системе
 (Greenhouse, Lever, Workday, Personio, Recruitee, SmartRecruiters, собственная страница вакансий и т.п.).
@@ -53,11 +53,11 @@ def needed(v: Vacancy) -> bool:
 
 def _slugs(company: str) -> list[str]:
     name = re.sub(r"\(.*?\)", " ", company or "")
-    name = LEGAL.sub(" ", name).lower()
+    name = LEGAL.sub(" ", name.replace(".", "")).lower()
     words = re.findall(r"[a-z0-9]+", name.replace("&", " and "))
     if not words:
         return []
-    out = ["".join(words), "-".join(words), words[0]]
+    out = ["".join(words), "-".join(words), "".join(words[:2]), "-".join(words[:2]), words[0]]
     return list(dict.fromkeys(s for s in out if len(s) >= 3))
 
 
