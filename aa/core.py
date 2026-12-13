@@ -194,6 +194,8 @@ def db() -> sqlite3.Connection:
     con.executescript(SCHEMA)
     if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(vacancies)")}:
         con.execute("ALTER TABLE vacancies ADD COLUMN profile TEXT")   # чей поиск её нашёл (aa/profiles.py); NULL = основной
+    if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(chat_replies)")}:
+        con.execute("ALTER TABLE chat_replies ADD COLUMN profile TEXT")   # профиль вакансии, по которой переписка
     return con
 
 
@@ -208,6 +210,13 @@ def kv_set(con: sqlite3.Connection, k: str, v: str) -> None:
 
 
 OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал (aa/profiles.py), пока сам не найдёт
+
+
+def chat_profile(con: sqlite3.Connection, vacancy: str, company: str) -> str:
+    """Профиль переписки hh: чей поиск нашёл вакансию с этим названием и компанией; не нашли — активный."""
+    r = con.execute("SELECT profile FROM vacancies WHERE source='hh' AND lower(title)=lower(?) AND lower(coalesce(company,''))=lower(?) "
+                    "AND profile IS NOT NULL ORDER BY applied_at IS NULL, applied_at DESC LIMIT 1", (vacancy, company)).fetchone()
+    return r[0] if r else _active(con)
 
 
 def _active(con: sqlite3.Connection) -> str:

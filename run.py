@@ -412,8 +412,10 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         return
 
     def save(c: dict, answer: str, status: str) -> None:
-        con.execute("INSERT OR REPLACE INTO chat_replies VALUES(?,?,?,?,?,?,?,NULL)",
-                    (c["chat_id"], c["message_id"], f"{c['vacancy']} — {c['company']}", c["history"], answer, status, now_iso()))
+        from aa.core import chat_profile
+        con.execute("INSERT OR REPLACE INTO chat_replies VALUES(?,?,?,?,?,?,?,NULL,?)",
+                    (c["chat_id"], c["message_id"], f"{c['vacancy']} — {c['company']}", c["history"], answer, status, now_iso(),
+                     chat_profile(con, c["vacancy"], c["company"])))
         con.commit()
 
     # Отвечаем сами и живым HR, и HR-ботам: владельцу уведомление, что ответили.

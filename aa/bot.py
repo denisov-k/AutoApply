@@ -166,12 +166,14 @@ def _menu_title(flt: str) -> str:
 
 def _chat_rows(con) -> list:
     """Ответы работодателей на hh, где что-то нужно от владельца: сначала «нужен ваш ответ», потом черновики."""
-    return con.execute("SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') "
-                       "ORDER BY status='alerted' DESC, created_at DESC").fetchall()
+    from .profiles import mine
+    cond, arg = mine(con)
+    return con.execute(f"SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') AND {cond} "
+                       "ORDER BY status='alerted' DESC, created_at DESC", arg).fetchall()
 
 
 def _menu_items(con, flt: str) -> list:
-    """Единая очередь: ответы работодателей на hh (они срочнее, общие для всех профилей) и вакансии активного профиля.
+    """Единая очередь активного профиля: ответы работодателей на hh (они срочнее) и вакансии.
     Элемент: ('c' | 'v', строка)."""
     chats = [("c", r) for r in _chat_rows(con)] if flt == "a" else []
     return chats + [("v", r) for r in _menu_rows(con, flt)]

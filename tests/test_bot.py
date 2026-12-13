@@ -336,7 +336,7 @@ class LockedForm(TempEnv):
     def test_card_shows_lock_instead_of_button(self):
         from aa import forms
         con = core.db()
-        con.execute("INSERT INTO chat_replies VALUES (?,?,?,?,?,?,?,NULL)",
+        con.execute("INSERT INTO chat_replies (chat_id, message_id, vacancy, question, answer, status, created_at) VALUES (?,?,?,?,?,?,?)",
                     ("n1", 1, "ML Engineer — Х", "Работодатель: заполните https://forms.gle/abc", "Спасибо", "pending", "2026"))
         con.commit()
         rid = con.execute("SELECT rowid FROM chat_replies").fetchone()[0]

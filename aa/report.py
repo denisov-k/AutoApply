@@ -63,7 +63,7 @@ def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
         if invites < MIN_INVITES:
             lines.append(tr("Советы, что поправить в критериях, появятся с {p0} приглашений (сейчас {p1}).",
                             p0=MIN_INVITES, p1=invites))
-    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
+    drafts = con.execute(f"SELECT count(*) FROM chat_replies WHERE status='pending' AND {pcond}", parg).fetchone()[0]
     if drafts:
         lines.append(tr("\nОтветов HR ждут вашего подтверждения: {p0}", p0=drafts))
     return "\n".join(lines)
