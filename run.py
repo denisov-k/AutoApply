@@ -838,6 +838,7 @@ def main() -> None:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
     p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--value", action="store_true", help="salary-hint: только середина рынка")
     args = p.parse_args()
     if args.cmd in ("run", "collect"):
         for_each_profile(lambda: cmd_run(args), args)
@@ -853,7 +854,13 @@ def main() -> None:
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd == "salary-hint":   # salary-hint DE "Team Lead Engineering": рыночная вилка для формы
         from aa import salary
-        print(salary.hint_text(salary.form_hint(args.target or "", " ".join(args.rest or []))))
+        h = salary.form_hint(args.target or "", " ".join(args.rest or []))
+        if args.value:   # для форм: только середина рынка числом; данных мало — код выхода 1
+            if not h:
+                sys.exit(1)
+            print(f"{h['median']} {h['currency']} gross per year")
+        else:
+            print(salary.hint_text(h))
     elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
         from aa import webforms
         from aa.owner import ANSWERS

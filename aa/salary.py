@@ -424,19 +424,17 @@ SALARY_Q = re.compile(r"salary|compensation|gehalt|salaris|salaire|salario|stipe
 PERIOD_YEAR = {"year": 1, "month": 12, "week": 52, "day": 220, "hour": 1760}
 
 
-def form_hint(country: str, title: str, con=None) -> dict | None:
-    """Рыночная вилка для вопроса «желаемая зарплата» в форме: брутто в год, в валюте страны.
-    Считается по вакансиям из базы с вилкой от работодателя в этой стране; сначала похожие роли."""
-    from . import geo, original
-    con = con or db()
-    cc = country.upper()
-    cur = ADZUNA.get(cc) or next((c for c, k in LOCAL.items() if k == cc), None)
+MIN_HINT = 3   # меньше вакансий с вилкой — середине рынка не верим
+
+
+def _salary_rows(con, countries: set[str] | None, cur: str | None) -> list[tuple]:
+    from . import geo
     since = (datetime.now(timezone.utc) - timedelta(days=180)).isoformat()
     rows = []
     for r in con.execute("SELECT title, company, location, salary_from, salary_to, currency, salary_period, extra "
                          "FROM vacancies WHERE found_at>? AND (salary_to IS NOT NULL OR salary_from IS NOT NULL)", (since,)):
         ex = json.loads(r["extra"] or "{}")
-        if ex.get("country", "").upper() != cc and cc not in geo.countries_in(r["location"] or ""):
+        if countries is not None and ex.get("country", "").upper() not in countries                 and not (countries & geo.countries_in(r["location"] or "")):
             continue
         if cur and r["currency"] and r["currency"] != cur:
             continue
@@ -446,33 +444,50 @@ def form_hint(country: str, title: str, con=None) -> dict | None:
         if mid < 5000:   # мусор площадки (1 €, 500 €)
             continue
         rows.append((r["title"], r["company"], lo * k, hi * k, mid))
-    if not rows:
-        return None
+    return rows
+
+
+def _similar(rows: list[tuple], title: str) -> list[tuple]:
+    from . import original
     want = original._tokens(title)
     junior = re.compile(r"intern|werkstudent|student|praktik|stage|stagiair|trainee|junior|ausbildung|azubi", re.I)
     if not junior.search(title):   # стажёры и студенты тянут вилку вниз
-        rows = [x for x in rows if not junior.search(x[0])] or rows
+        rows = [x for x in rows if not junior.search(x[0])]
 
     def sim(x) -> float:
         return len(want & original._tokens(x[0])) / len(want) if want else 0.0
     ranked = sorted(rows, key=lambda x: -sim(x))
     close = [x for x in ranked if sim(x) >= 0.5]
-    near = [x for x in ranked if sim(x) > 0][:8]   # хотя бы одно общее слово роли: lead, manager, engineer...
-    use, similar = (close, True) if len(close) >= 3 else ((near, True) if len(near) >= 3 else (rows, False))
+    return close if len(close) >= MIN_HINT else [x for x in ranked if sim(x) > 0][:8]
+
+
+def form_hint(country: str, title: str, con=None) -> dict | None:
+    """Рыночная вилка и середина для вопроса «желаемая зарплата»: брутто в год, в валюте страны. Считается по
+    вакансиям из базы с вилкой от работодателя, только по похожим ролям: сначала в стране вакансии (можно несколько
+    через запятую), если там меньше MIN_HINT — по всем странам с той же валютой. Данных мало — None."""
+    con = con or db()
+    ccs = {c.strip().upper() for c in country.split(",") if c.strip()}
+    cc = next(iter(sorted(ccs)), "")
+    cur = ADZUNA.get(cc) or next((c for c, k in LOCAL.items() if k == cc), None)
+    use, region = _similar(_salary_rows(con, ccs, cur), title), ", ".join(sorted(ccs))
+    if len(use) < MIN_HINT and cur:
+        use, region = _similar(_salary_rows(con, None, cur), title), tr("все страны с валютой {p0}", p0=cur)
+    if len(use) < MIN_HINT:
+        return None
     mids = sorted(x[4] for x in use)
 
     def r5(v: float) -> int:
         return int(round(v / 5000) * 5000)
     return {"low": r5(mids[len(mids) // 4]), "high": r5(mids[min(len(mids) - 1, len(mids) * 3 // 4)]),
-            "n": len(use), "similar": similar, "currency": cur or "",
-            "examples": [(t, c, int(lo), int(hi)) for t, c, lo, hi, _ in use[:4]]}
+            "median": r5(mids[len(mids) // 2]), "n": len(use), "similar": True, "currency": cur or "",
+            "region": region, "examples": [(t, c, int(lo), int(hi)) for t, c, lo, hi, _ in use[:4]]}
 
 
 def hint_text(h: dict | None) -> str:
     if not h:
-        return tr("По рынку данных нет: вакансий с вилкой в этой стране в базе пока нет.")
-    kind = tr("похожих ролей") if h["similar"] else tr("всех вакансий страны")
+        return tr("По рынку данных мало: похожих вакансий с указанной зарплатой в базе меньше {p0}.", p0=MIN_HINT)
     ex = "; ".join(f"{t[:40]} ({c[:20]}): {lo:,}–{hi:,}".replace(",", " ") for t, c, lo, hi in h["examples"])
-    return tr("По рынку: {p0}–{p1} {p2} брутто в год (середина вилок {p3} {p4} с указанной зарплатой). Примеры: {p5}",
-              p0=f"{h['low']:,}".replace(",", " "), p1=f"{h['high']:,}".replace(",", " "), p2=h["currency"],
-              p3=h["n"], p4=kind, p5=ex)
+    f = lambda v: f"{v:,}".replace(",", " ")   # noqa: E731
+    return tr("По рынку ({p0}): середина {p1} {p2} брутто в год, обычно {p3}–{p4} (по {p5} похожим вакансиям с указанной "
+              "зарплатой). Примеры: {p6}", p0=h["region"], p1=f(h["median"]), p2=h["currency"], p3=f(h["low"]),
+              p4=f(h["high"]), p5=h["n"], p6=ex)
