@@ -90,14 +90,14 @@ def _prompt(item: dict, dry: bool, cfg: dict) -> str:
 
 
 def subscribe_one(item: dict, dry: bool, cfg: dict) -> dict:
-    from . import brain, llm, webforms
+    from . import llm, webforms
     r = llm.run(_prompt(item, dry, cfg), f"subscribe_{base_domain(item.get('url', ''))}", timeout=900,
-                mcp_config=webforms._mcp_config(), tools=["mcp__browser__*"], model=webforms._cfg().get("model"),
+                mcp_config=webforms.mcp_config(), tools=["mcp__browser__*"], model=webforms.config().get("model"),
                 check=False)
     if not r.ok:
         return {"status": "error", "reason": r.error[:200]}
     try:
-        res = brain._extract_json(r.text)
+        res = llm.extract_json(r.text)
     except Exception:  # noqa: BLE001
         return {"status": "error", "reason": "нет JSON в ответе"}
     return res if isinstance(res, dict) and res.get("status") in LABEL else {"status": "error", "reason": str(res)[:200]}
@@ -129,8 +129,8 @@ def tick(cfg: dict | None = None, limit: int = PER_TICK) -> list[dict]:
                          "sender": base_domain(res.get("sender_hint") or dom)}
             _save(con, data)
             results.append({**res, "name": item.get("name"), "url": item.get("url")})
-            bot.send(tr("📬 Рассылка {p0}: {p1}\n{p2}", p0=bot._e(item.get("name") or dom), p1=tr(LABEL[res["status"]]),
-                        p2=bot._e(clip(res.get("alert") or res.get("reason") or "", 300))))
+            bot.send(tr("📬 Рассылка {p0}: {p1}\n{p2}", p0=bot.esc(item.get("name") or dom), p1=tr(LABEL[res["status"]]),
+                        p2=bot.esc(clip(res.get("alert") or res.get("reason") or "", 300))))
     finally:
         lock.unlink(missing_ok=True)
     return results
@@ -158,12 +158,12 @@ def confirm_from_mail(con, domain: str, subject: str, links: list[tuple[str, str
             log.warning("подтверждение %s: %s", key, e)
     data[key].update(status="confirmed" if ok else "confirm_pending", at=time.time())
     _save(con, data)
-    name = bot._e(data[key].get("name") or key)
+    name = bot.esc(data[key].get("name") or key)
     if ok:
         bot.send(tr("📬 Рассылка {p0}: {p1}", p0=name, p1=tr(LABEL["confirmed"])))
     else:
         bot.send(tr("📬 Рассылка {p0}: не смог подтвердить сам, откройте ссылку из письма «{p1}».",
-                    p0=name, p1=bot._e(subject[:120])))
+                    p0=name, p1=bot.esc(subject[:120])))
     return True
 
 

@@ -343,7 +343,7 @@ def _test_mail(user: str) -> None:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = user, user, tr("AutoApply: почта подключена")
         msg.set_content(tr("Тестовое письмо. Отклики на почту и ответы работодателей теперь идут через бота."))
-        s = mail._connect()
+        s = mail.connect()
         s.send_message(msg)
         s.quit()
         _send(tr("📧 Почта подключена, тестовое письмо отправлено на {p0}.", p0=user))

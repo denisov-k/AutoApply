@@ -273,11 +273,11 @@ def main() -> None:
         tmp.replace(p)
     if added or off:
         bot.send((tr("🏢 <b>Новые компании для откликов через сайт</b>: ") + ", ".join(
-            f"{bot._e(it['name'])} ({n})" for it, _, n in added)
+            f"{bot.esc(it['name'])} ({n})" for it, _, n in added)
             + tr("\nВакансий к оценке: {p0}. Всего компаний: {p1}.", p0=used, p1=len(have) + len(added))
             + (tr(" Ещё подходят и ждут очереди: {p0}, подбор продолжится завтра.", p0=len(pending)) if pending else "")
             if added else "")
-            + (tr("\n🧹 Отключены компании без толку за {p0} дней: {p1}", p0=YIELD_DAYS, p1=bot._e(", ".join(off))) if off else ""))
+            + (tr("\n🧹 Отключены компании без толку за {p0} дней: {p1}", p0=YIELD_DAYS, p1=bot.esc(", ".join(off))) if off else ""))
 
 
 if __name__ == "__main__":

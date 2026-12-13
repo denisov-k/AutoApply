@@ -60,7 +60,7 @@ def ask_password() -> str:
 def drop(mid) -> None:
     if BOT and mid:
         try:
-            bot._api("deleteMessage", chat_id=bot.chat_id(), message_id=mid)
+            bot.api("deleteMessage", chat_id=bot.chat_id(), message_id=mid)
         except Exception:  # noqa: BLE001
             pass
 

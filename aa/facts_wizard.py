@@ -19,6 +19,7 @@ import httpx
 
 from .core import PROFILE, WORK_DIR, db, kv_get, kv_set
 from .i18n import tr
+from . import llm
 
 log = logging.getLogger("aa.facts")
 UPLOAD = WORK_DIR / "cv_upload"
@@ -69,7 +70,7 @@ def on_document(m: dict) -> None:
         kv_set(db(), "await_edit", "w:fx_cv")
         _send(tr("Пока понимаю PDF и текстовые файлы (.txt, .md). Сохраните резюме в PDF или пришлите текстом."))
         return
-    info = bot._api("getFile", file_id=doc["file_id"])
+    info = bot.api("getFile", file_id=doc["file_id"])
     UPLOAD.mkdir(parents=True, exist_ok=True)
     dst = UPLOAD / name
     r = httpx.get(f"https://api.telegram.org/file/bot{os.environ['TG_BOT_TOKEN']}/{info['file_path']}", timeout=120)
@@ -96,14 +97,13 @@ def on_text(step: str, text: str) -> None:
 
 
 def _compose(src, fix: str) -> None:
-    from . import brain
     _send(tr("⏳ Читаю и составляю факты, это до двух минут."))
     con = db()
     example = (PROFILE / "facts.example.md").read_text(encoding="utf-8")
     prev = kv_get(con, "setup_facts_draft", "") or ""
     extra = (tr("\n===== Предыдущий вариант =====\n{p0}\n\n===== Ответ или поправка кандидата =====\n{p1}\nУчти это (ответы на вопросы — тоже факты), остальное оставь как было.", p0=prev, p1=fix) if fix else "")
     try:
-        data = brain._extract_json(brain._claude(
+        data = llm.extract_json(llm.ask(
             COMPOSE.format(path=src, extra="", example=example, fix=extra), "facts", timeout=600, tools="Read"))
         text = (data or {}).get("facts", "").strip()
         if not text:

@@ -16,8 +16,8 @@ class Router(TempEnv):
         super().setUp()
         self.sent, self.api = [], []
         self._patches += [mock.patch.object(bot, "send", lambda t, b=None: self.sent.append(t)),
-                          mock.patch.object(bot, "_api", lambda method, **kw: self.api.append(method) or {}),
-                          mock.patch.object(bot_cmd, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))]
+                          mock.patch.object(bot, "api", lambda method, **kw: self.api.append(method) or {}),
+                          mock.patch.object(bot_cmd, "start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))]
         for p in self._patches[-3:]:
             p.start()
         self.con = core.db()
@@ -26,17 +26,17 @@ class Router(TempEnv):
         names = [p for p, _ in bot.COMMANDS]
         self.assertLess(names.index("/profiles"), names.index("/profile"))
         with mock.patch("aa.profile_wizard.start") as start:
-            bot._handle_text(msg("/profile"))
+            bot.handle_text(msg("/profile"))
         start.assert_called_once()
 
     def test_plain_text_goes_to_claude(self):
-        bot._handle_text(msg("найди мне каналы"))
+        bot.handle_text(msg("найди мне каналы"))
         self.assertEqual(self.sent, ["CLAUDE:найди мне каналы"])
 
     def test_secret_await_deletes_message_and_skips_forms(self):
         core.kv_set(self.con, "await_edit", "w:mail_pass")
         with mock.patch("aa.setup_wizard.on_text") as on_text, mock.patch("aa.owner.take_reply") as take:
-            bot._handle_text(msg("app-password"))
+            bot.handle_text(msg("app-password"))
         on_text.assert_called_once_with("mail_pass", "app-password")
         take.assert_not_called()                       # пароль не уходит в ответ на вопрос из формы
         self.assertIn("deleteMessage", self.api)
@@ -45,31 +45,31 @@ class Router(TempEnv):
     def test_non_secret_await(self):
         core.kv_set(self.con, "await_edit", "s:")
         with mock.patch("aa.salary.on_text", return_value="ok") as on_text, mock.patch("aa.owner.take_reply", return_value=None):
-            bot._handle_text(msg("300000"))
+            bot.handle_text(msg("300000"))
         on_text.assert_called_once()
         self.assertNotIn("deleteMessage", self.api)
 
     def test_unknown_await_is_reset(self):
         core.kv_set(self.con, "await_edit", "zz:1")
         with mock.patch("aa.owner.take_reply", return_value=None):
-            bot._handle_text(msg("привет"))
+            bot.handle_text(msg("привет"))
         self.assertEqual(core.kv_get(self.con, "await_edit"), "")
         self.assertEqual(self.sent, ["CLAUDE:привет"])
 
     def test_document_only_when_waiting_resume(self):
-        bot._handle_text(msg(document={"file_id": "x", "file_name": "cv.pdf"}))
+        bot.handle_text(msg(document={"file_id": "x", "file_name": "cv.pdf"}))
         self.assertIn("/facts", self.sent[-1])
 
     def test_cookies_file_goes_to_site_import(self):
         core.kv_set(core.db(), "await_edit", "w:cookies_habr")
         with mock.patch("aa.site_accounts.on_cookies") as on_cookies:
-            bot._handle_text(msg(document={"file_id": "x", "file_name": "cookies.txt"}))
+            bot.handle_text(msg(document={"file_id": "x", "file_name": "cookies.txt"}))
         on_cookies.assert_called_once()
         self.assertEqual(on_cookies.call_args[0][1], "habr")
 
     def test_callback_dispatch(self):
         with mock.patch("aa.setup_wizard.on_button", return_value="готово") as on_button:
-            bot._handle_callback({"id": "1", "data": "w:prs:основной", "message": {"chat": {"id": 1}, "message_id": 5}})
+            bot.handle_callback({"id": "1", "data": "w:prs:основной", "message": {"chat": {"id": 1}, "message_id": 5}})
         on_button.assert_called_once_with("prs", "основной")
         self.assertIn("answerCallbackQuery", self.api)
 
@@ -126,7 +126,7 @@ class Language(TempEnv):
     def test_send_does_not_call_model(self):
         from aa import llm
         self.i18n.set_lang("en")
-        with mock.patch.object(llm, "run") as run, mock.patch.object(bot, "_api", return_value={"message_id": 1}),                 mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}):
+        with mock.patch.object(llm, "run") as run, mock.patch.object(bot, "api", return_value={"message_id": 1}),                 mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}):
             bot.send("Привет", [[("Да", "x:1")]])
         run.assert_not_called()
 
@@ -161,19 +161,19 @@ class LiveMode(TempEnv):
     def test_precedence_and_buttons(self):
         con = core.db()
         self.assertFalse(self.live())                                   # config.toml
-        bot._handle_callback({"id": "1", "data": "lv:ask:", "message": {}})
+        bot.handle_callback({"id": "1", "data": "lv:ask:", "message": {}})
         self.assertIn("lv:on:", str(self.sent[-1][1]))                 # сначала подтверждение
         self.assertFalse(self.live())
-        with mock.patch.object(bot, "_api"):
-            bot._handle_callback({"id": "1", "data": "lv:on:", "message": {}})
+        with mock.patch.object(bot, "api"):
+            bot.handle_callback({"id": "1", "data": "lv:on:", "message": {}})
         self.assertTrue(self.live())                                    # режим из бота поверх config.toml
         (self.tmp / "profile" / "search.toml").write_text("[mode]\nlive = false\n", encoding="utf-8")
         self.assertFalse(self.live())                                   # профиль может запретить
         text, buttons = bot.live_text(con)
         self.assertEqual(buttons, [])
         (self.tmp / "profile" / "search.toml").unlink()
-        with mock.patch.object(bot, "_api"):
-            bot._handle_callback({"id": "1", "data": "lv:off:", "message": {}})
+        with mock.patch.object(bot, "api"):
+            bot.handle_callback({"id": "1", "data": "lv:off:", "message": {}})
         self.assertFalse(self.live())
 
 
@@ -182,8 +182,8 @@ class KeyAwait(TempEnv):
         super().setUp()
         self.sent, self.api = [], []
         for p in (mock.patch.object(bot, "send", lambda t, b=None: self.sent.append(t)),
-                  mock.patch.object(bot, "_api", lambda method, **kw: self.api.append(method) or {}),
-                  mock.patch.object(bot_cmd, "_start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))):
+                  mock.patch.object(bot, "api", lambda method, **kw: self.api.append(method) or {}),
+                  mock.patch.object(bot_cmd, "start_claude", lambda t, new: self.sent.append(f"CLAUDE:{t}"))):
             p.start()
             self._patches.append(p)
 
@@ -191,7 +191,7 @@ class KeyAwait(TempEnv):
         con = core.db()
         core.kv_set(con, "await_edit", "w:key_superjob")
         with mock.patch("aa.keys.on_text") as on_text, mock.patch("aa.owner.take_reply", return_value=None):
-            bot._handle_text(msg("как дела?"))
+            bot.handle_text(msg("как дела?"))
         on_text.assert_not_called()
         self.assertNotIn("deleteMessage", self.api)                      # обычное сообщение не удаляется
         self.assertEqual(core.kv_get(con, "await_edit"), "")
@@ -200,7 +200,7 @@ class KeyAwait(TempEnv):
     def test_real_key_is_taken_and_deleted(self):
         core.kv_set(core.db(), "await_edit", "w:key_superjob")
         with mock.patch("aa.keys.on_text", return_value="ok") as on_text:
-            bot._handle_text(msg("v3.r.137000000.abcdef0123456789abcdef"))
+            bot.handle_text(msg("v3.r.137000000.abcdef0123456789abcdef"))
         on_text.assert_called_once()
         self.assertIn("deleteMessage", self.api)
 
@@ -216,7 +216,7 @@ class MainMenu(TempEnv):
         (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
         for p in (mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),
                   mock.patch.object(bot, "send", lambda t, b=None: self.sent.append((t, b))),
-                  mock.patch.object(bot, "_api", lambda method, **kw: self.api.append((method, kw)) or {})):
+                  mock.patch.object(bot, "api", lambda method, **kw: self.api.append((method, kw)) or {})):
             p.start()
             self._patches.append(p)
 
@@ -230,7 +230,7 @@ class MainMenu(TempEnv):
 
     def test_main_button_opens_command(self):
         with mock.patch("aa.report.stats_text", return_value="СТАТ"):
-            bot._handle_callback({"id": "1", "data": "mn:stats:", "message": {}})
+            bot.handle_callback({"id": "1", "data": "mn:stats:", "message": {}})
         self.assertEqual(self.sent[-1][0], "СТАТ")
 
     def test_set_commands(self):
@@ -241,9 +241,9 @@ class MainMenu(TempEnv):
 
     def test_friendly_error(self):
         upd = [{"update_id": 1, "message": {"text": "/stats", "chat": {"id": 1}, "from": {"id": 1}, "message_id": 1}}]
-        with mock.patch.object(bot, "_api", side_effect=lambda method, **kw: upd if method == "getUpdates" else {}), \
+        with mock.patch.object(bot, "api", side_effect=lambda method, **kw: upd if method == "getUpdates" else {}), \
                 mock.patch.dict("os.environ", {"TG_CHAT_ID": "1"}), \
-                mock.patch.object(bot_cmd, "_handle_text", side_effect=UnicodeEncodeError("ascii", "х", 0, 1, "x")):
+                mock.patch.object(bot_cmd, "handle_text", side_effect=UnicodeEncodeError("ascii", "х", 0, 1, "x")):
             bot.process_updates()
         self.assertIn("Не получилось обработать", self.sent[-1][0])
         self.assertNotIn("ascii", self.sent[-1][0])
@@ -295,7 +295,7 @@ class RunTwice(TempEnv):
         (self.tmp / "work").mkdir()
         (self.tmp / "work" / "run.lock").write_text(str(_os.getpid()))   # живой процесс: этот
         with mock.patch.object(bot_cmd, "ROOT", self.tmp), mock.patch.object(bot, "send", lambda t, b=None: sent.append(t)),                 mock.patch.object(bot_cmd.subprocess, "Popen") as popen:
-            bot._handle_text({"text": "/run", "chat": {"id": 1}, "message_id": 1})
+            bot.handle_text({"text": "/run", "chat": {"id": 1}, "message_id": 1})
         popen.assert_not_called()
         self.assertIn("уже идёт", sent[-1])
 
@@ -304,8 +304,8 @@ class Navigation(TempEnv):
     def test_go_edits_in_place(self):
         (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
         calls = []
-        with mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),                 mock.patch.object(bot, "_api", lambda method, **kw: calls.append((method, kw)) or {}),                 mock.patch.object(bot, "send") as send:
-            bot._handle_callback({"id": "1", "data": "mn:go:profile", "message": {"chat": {"id": 1}, "message_id": 7}})
+        with mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"),                 mock.patch.object(bot, "api", lambda method, **kw: calls.append((method, kw)) or {}),                 mock.patch.object(bot, "send") as send:
+            bot.handle_callback({"id": "1", "data": "mn:go:profile", "message": {"chat": {"id": 1}, "message_id": 7}})
         send.assert_not_called()                                        # не новое сообщение
         edit = [kw for m, kw in calls if m == "editMessageText"][0]
         self.assertEqual(edit["message_id"], 7)
@@ -317,19 +317,19 @@ class FormDraftButton(TempEnv):
         from aa import forms
         calls = []
         started = []
-        with mock.patch.object(forms, "get", return_value=None), mock.patch.object(bot, "_api", lambda m, **kw: calls.append(m) or {}), \
+        with mock.patch.object(forms, "get", return_value=None), mock.patch.object(bot, "api", lambda m, **kw: calls.append(m) or {}), \
                 mock.patch.object(bot_queue, "form_view", return_value=("т", [])) as fv, \
                 mock.patch.object(bot_queue.threading, "Thread", lambda target, daemon: started.append(target) or mock.Mock()):
-            bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
+            bot.handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
         self.assertIn("answerCallbackQuery", calls)          # ответ на нажатие сразу
         fv.assert_not_called()                               # черновик не в основном потоке
         self.assertEqual(len(started), 1)
 
     def test_cached_draft_opens_at_once(self):
         from aa import forms
-        with mock.patch.object(forms, "get", return_value={"items": []}), mock.patch.object(bot, "_api", return_value={}), \
+        with mock.patch.object(forms, "get", return_value={"items": []}), mock.patch.object(bot, "api", return_value={}), \
                 mock.patch.object(bot_queue, "form_view", return_value=("т", [])) as fv:
-            bot._handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
+            bot.handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
         fv.assert_called_once()
 
 

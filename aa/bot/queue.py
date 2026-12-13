@@ -19,7 +19,7 @@ from ..registry import TITLES as SOURCE_NAMES   # названия источн�
 
 def forms_howto() -> str:
     """Подсказка для форм в Chrome. AA_SSH в .env: ваша команда подключения к серверу (например ssh root@1.2.3.4)."""
-    ssh = bot._e(os.environ.get("AA_SSH") or tr("ssh [ваш сервер]"))
+    ssh = bot.esc(os.environ.get("AA_SSH") or tr("ssh [ваш сервер]"))
     return (tr("Чтобы заполнить формы, напишите Claude на компьютере (в приложении Claude, нужен Claude in Chrome):\n<code>Заполни формы autoapply. Инструкция: {p0} cat /opt/autoapply/app/prompts/chrome_forms.md</code>\nClaude заполнит формы во вкладках Chrome. Что сервер не отправил сам, отправляете вы.", p0=ssh))
 
 
@@ -27,31 +27,31 @@ def vacancy_card(row) -> tuple[str, list]:
     b = json.loads(row["brain"] or "{}")
     sal = b.get("salary_text") or ""
     lines = [
-        f"<b>{bot._e(b.get('title') or row['title'])}</b>",
-        f"{bot._e(b.get('company') or row['company'])} · {SOURCE_NAMES.get(row['source'], row['source'])} · score {row['score']}",
+        f"<b>{bot.esc(b.get('title') or row['title'])}</b>",
+        f"{bot.esc(b.get('company') or row['company'])} · {SOURCE_NAMES.get(row['source'], row['source'])} · score {row['score']}",
     ]
     if sal:
-        lines.append(f"💰 {bot._e(sal)}")
-    lines.append(f"🧭 {bot._e(b.get('reason'))}")
+        lines.append(f"💰 {bot.esc(sal)}")
+    lines.append(f"🧭 {bot.esc(b.get('reason'))}")
     if b.get("uncovered"):
-        lines.append(tr("⚠️ не покрыто: {p0}", p0=bot._e(', '.join(b['uncovered'][:4]))))
+        lines.append(tr("⚠️ не покрыто: {p0}", p0=bot.esc(', '.join(b['uncovered'][:4]))))
     if row["status_reason"] and row["status_reason"] != (b.get("reason") or "")[:300]:   # не повторять причину оценки
-        lines.append(f"ℹ️ {bot._e(row['status_reason'])}")
+        lines.append(f"ℹ️ {bot.esc(row['status_reason'])}")
     contact = b.get("contact") or row["contact"]
     extra = json.loads(row["extra"] or "{}")
     route = apply_route(row)
-    lines.append(f"🔗 {bot._e(extra.get('post') or row['url'])}")
+    lines.append(f"🔗 {bot.esc(extra.get('post') or row['url'])}")
     if route == "dm":
         from ..tg_dm import recruiter_username
         user = recruiter_username(f"{row['contact'] or ''} {b.get('contact') or ''}", extra.get("channel", ""))
-        lines.append(tr("✈️ Отклик: написать в Telegram @{p0}", p0=bot._e(user)))
+        lines.append(tr("✈️ Отклик: написать в Telegram @{p0}", p0=bot.esc(user)))
     elif route == "form":
         url = extra.get("apply_url") or row["url"]
         lines.append(tr("📝 Отклик: форма на сайте, в очереди для Chrome (/forms)"))
         if url != (extra.get("post") or row["url"]):
-            lines.append(bot._e(url))
+            lines.append(bot.esc(url))
         if extra.get("platform_apply"):
-            lines.append(tr("🏢 Отклик только на {p0}: их правила запрещают автоматический отклик, откройте ссылку и отправьте сами, письмо ниже.", p0=bot._e(extra['platform_apply'])))
+            lines.append(tr("🏢 Отклик только на {p0}: их правила запрещают автоматический отклик, откройте ссылку и отправьте сами, письмо ниже.", p0=bot.esc(extra['platform_apply'])))
         if extra.get("thin"):
             lines.append(tr("⚠️ Сайт не отдал описание боту: оценка только по названию, письмо общее. Проверьте вакансию по ссылке."))
     elif route == "hh":
@@ -59,10 +59,10 @@ def vacancy_card(row) -> tuple[str, list]:
         lines.append(tr("🤖 Отклик: бот сам откликнется на hh в рабочие часы (https://hh.ru/vacancy/{p0})", p0=hh_link_id(row)))
     elif route == "email":
         m = EMAIL_RE.search(f"{row['contact'] or ''} {b.get('contact') or ''}")
-        lines.append(tr("📧 Отклик: письмо на {p0}", p0=bot._e(m.group(0) if m else contact)))
+        lines.append(tr("📧 Отклик: письмо на {p0}", p0=bot.esc(m.group(0) if m else contact)))
     elif route == "none":
-        lines.append(tr("❓ Способ отклика в посте не найден, откройте пост") + (tr(" (контакты: {p0})", p0=bot._e(contact)) if contact else ""))
-    lines.append(f"\n<pre>{bot._e(row['letter'])}</pre>")
+        lines.append(tr("❓ Способ отклика в посте не найден, откройте пост") + (tr(" (контакты: {p0})", p0=bot.esc(contact)) if contact else ""))
+    lines.append(f"\n<pre>{bot.esc(row['letter'])}</pre>")
     rid = row["rowid"]
     if row["source"] == "hh":
         buttons = [[(tr("✅ Откликнуться"), f"v:send:{rid}"), (tr("✏️ Править"), f"v:edit:{rid}"), ("⏭", f"v:skip:{rid}")]]
@@ -72,7 +72,7 @@ def vacancy_card(row) -> tuple[str, list]:
 
 
 def chat_card(row) -> tuple[str, list]:
-    text = (tr("💬 <b>Чат hh: {p0}</b>\n{p1}\n\nЧерновик ответа:\n<pre>{p2}</pre>", p0=bot._e(row['vacancy']), p1=bot._e(row['question'])[-1500:], p2=bot._e(row['answer'])))
+    text = (tr("💬 <b>Чат hh: {p0}</b>\n{p1}\n\nЧерновик ответа:\n<pre>{p2}</pre>", p0=bot.esc(row['vacancy']), p1=bot.esc(row['question'])[-1500:], p2=bot.esc(row['answer'])))
     key = f"{row['chat_id']}:{row['message_id']}"
     return text, [[(tr("✅ Отправить"), f"c:send:{key}"), (tr("✏️ Править"), f"c:edit:{key}"), ("⏭", f"c:skip:{key}")]]
 
@@ -93,7 +93,7 @@ def _menu_title(flt: str) -> str:
     from .. import profiles
     if len(set(profiles.names()) | {profiles.active()}) < 2:
         return tr(MENU_TITLES[flt])
-    return tr("{p0} · профиль «{p1}»", p0=tr(MENU_TITLES[flt]), p1=bot._e(profiles.active()))
+    return tr("{p0} · профиль «{p1}»", p0=tr(MENU_TITLES[flt]), p1=bot.esc(profiles.active()))
 
 
 def _chat_rows(con) -> list:
@@ -115,17 +115,17 @@ def menu_chat_card(row) -> str:
     need = row["status"] == "alerted"
     q = row["question"] or ""
     lines = [tr("💬 <b>Ответ работодателя на hh</b> · {p0}", p0='нужен ваш ответ' if need else 'черновик на подтверждение'),
-             f"<b>{bot._e(row['vacancy'])}</b>", "", f"<i>{bot._e(q[-900:].strip())}</i>", ""]
+             f"<b>{bot.esc(row['vacancy'])}</b>", "", f"<i>{bot.esc(q[-900:].strip())}</i>", ""]
     links = list(dict.fromkeys(u.rstrip(".,)") for u in re.findall(r"https?://[^\s<>\"]+", q[-2500:])))
     tg = list(dict.fromkeys(re.findall(r"(?<![\w.])@[A-Za-z][A-Za-z0-9_]{4,31}", q[-2500:])))
     if links:
-        lines.append(tr("📝 Ссылки из сообщения: ") + " · ".join(bot._e(u) for u in links[:4]))
+        lines.append(tr("📝 Ссылки из сообщения: ") + " · ".join(bot.esc(u) for u in links[:4]))
     if tg:
         lines.append(tr("✈️ Telegram из сообщения: ") + ", ".join(tg[:3]))
     lines.append(tr("🔗 <a href=\"https://hh.ru/applicant/negotiations\">Открыть отклики на hh</a>"))
     if row["answer"]:
         head = tr("Заготовка ответа (бот считает, что отвечать лучше вам):") if need else tr("Черновик ответа:")
-        lines.append(f"\n{head}\n<pre>{bot._e(row['answer'])}</pre>")
+        lines.append(f"\n{head}\n<pre>{bot.esc(row['answer'])}</pre>")
     return "\n".join(lines)
 
 
@@ -155,7 +155,7 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
         locked = forms.blocked(con, row["rowid"])
         if locked:   # анкета закрыта входом в Google: черновик не сделать, сразу говорим, что делать
             text = (text + tr("\n\n🔒 <b>Анкета требует входа в Google</b>: бот её прочитать не может. Заполните в своём "
-                              "браузере или через Claude in Chrome: {p0}", p0=bot._e(locked)))[:4090]
+                              "браузере или через Claude in Chrome: {p0}", p0=bot.esc(locked)))[:4090]
         form = [[(tr("📝 Ответы на анкету"), f"m:form:{tail}")]] if forms.form_url(row["question"]) and not locked else []
         return text[:4090], [nav, *form, [first, (tr("✏️ Править"), f"m:edit:{tail}")],
                              [(tr("👌 Сделал сам"), f"m:done:{tail}"), (tr("⏭ Убрать"), f"m:skip:{tail}")], *filters]
@@ -241,16 +241,16 @@ def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) 
     if not row:
         return tr("Чат не найден."), [back]
     d = forms.draft(con, row, fresh)
-    title = tr("📝 <b>Черновик анкеты</b> · {p0}", p0=bot._e(row['vacancy']))
+    title = tr("📝 <b>Черновик анкеты</b> · {p0}", p0=bot.esc(row['vacancy']))
     if d.get("error"):
-        return f"{title}\n\n❌ {bot._e(d['error'])}" + (f"\n{bot._e(d['url'])}" if d.get("url") else ""), [back]
+        return f"{title}\n\n❌ {bot.esc(d['error'])}" + (f"\n{bot.esc(d['url'])}" if d.get("url") else ""), [back]
     pgs = forms.pages(d)
     page %= len(pgs)
     check = sum(1 for i in d["items"] if i["check"])
     head = tr("{p0}\nВопросов: {p1}, из них проверить: {p2} (помечены ⚠️)", p0=title, p1=len(d['items']), p2=check)
     if d.get("note") and page == 0:
-        head += f"\n\n❗ {bot._e(d['note'])}"
-    foot = tr("\n\n🔗 {p0}\nФорму отправляете вы. Правка: кнопка ниже, затем сообщение вида «7: новый ответ».", p0=bot._e(d['url']))
+        head += f"\n\n❗ {bot.esc(d['note'])}"
+    foot = tr("\n\n🔗 {p0}\nФорму отправляете вы. Правка: кнопка ниже, затем сообщение вида «7: новый ответ».", p0=bot.esc(d['url']))
     tail = f"c{rid}:{flt}:{pos}"
     buttons = []
     if len(pgs) > 1:
@@ -261,7 +261,7 @@ def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) 
 
 def _menu_edit(msg: dict, text: str, buttons: list) -> None:
     try:
-        bot._api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
+        bot.api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
              disable_web_page_preview=True,
              reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in r] for r in buttons]})
     except Exception as e:  # noqa: BLE001
@@ -285,7 +285,7 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
         if slow:
             note = tr("📝 Читаю анкету и пишу ответы, это около минуты. Черновик появится в этом сообщении.")
         try:
-            bot._api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=bool(note))
+            bot.api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=bool(note))
         except Exception as e:  # noqa: BLE001
             log.warning("menu answer: %s", e)
         if msg and slow:   # минута работы Claude: в фоне, чтобы бот отвечал на другие сообщения
@@ -324,14 +324,14 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
             if note.startswith("📧"):
                 note += tr(". Письмо с резюме уйдёт в течение 15 минут, об отправке напишу.")
     try:
-        bot._api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=action in ("dm", "mail", "send"))
+        bot.api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190], show_alert=action in ("dm", "mail", "send"))
     except Exception as e:  # noqa: BLE001
         log.warning("menu answer: %s", e)
     if not msg:
         return
     text, buttons = menu_view(flt, pos)
     try:
-        bot._api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
+        bot.api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
              disable_web_page_preview=True,
              reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in r] for r in buttons]})
     except Exception as e:  # noqa: BLE001

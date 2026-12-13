@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from .core import PROFILE, db, kv_get, kv_set
 from .i18n import N_, tr
+from . import llm
 
 log = logging.getLogger("aa.profile")
 QUESTIONS = [
@@ -105,7 +106,6 @@ def on_answer(step: str, text: str) -> None:
 
 
 def _compose(answers: dict, fix: str) -> None:
-    from . import brain
     _send(tr("⏳ Составляю критерии поиска, это до минуты."))
     con = db()
     example = (PROFILE / "criteria.example.md").read_text(encoding="utf-8")
@@ -113,7 +113,7 @@ def _compose(answers: dict, fix: str) -> None:
     qa = "\n".join(tr("{p0}\nОтвет: {p1}", p0=q, p1=answers.get(k, '')) for k, q in QUESTIONS)
     extra = (tr("\n===== Предыдущий вариант =====\n{p0}\n\n===== Поправка пользователя =====\n{p1}\nУчти поправку, остальное оставь как было.", p0=prev, p1=fix) if fix else "")
     try:
-        data = brain._extract_json(brain._claude(COMPOSE.format(example=example, answers=qa, fix=extra),
+        data = llm.extract_json(llm.ask(COMPOSE.format(example=example, answers=qa, fix=extra),
                                                  "profile", timeout=300))
         text = (data or {}).get("criteria", "").strip()
         if not text:
@@ -208,14 +208,13 @@ def on_button(action: str) -> str:
 
 def suggest_alerts() -> None:
     """Claude с веб-поиском подбирает рассылки вакансий под criteria.md."""
-    from . import brain
     p = PROFILE / "criteria.md"
     if not p.exists():
         _send(tr("Сначала заполните, что ищете: /profile"))
         return
     _send(tr("🔎 Ищу площадки с рассылками вакансий под ваши критерии, это пара минут."))
     try:
-        items = brain._extract_json(brain._claude(ALERTS.format(criteria=p.read_text(encoding="utf-8")[:4000]),
+        items = llm.extract_json(llm.ask(ALERTS.format(criteria=p.read_text(encoding="utf-8")[:4000]),
                                                   "alerts", timeout=900, tools="WebSearch"))
         items = [x for x in items if isinstance(x, dict) and str(x.get("url", "")).startswith("http")][:8]
     except Exception as e:  # noqa: BLE001

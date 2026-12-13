@@ -59,12 +59,12 @@ def _slugs(company: str) -> list[str]:
     return list(dict.fromkeys(s for s in out if len(s) >= 3))
 
 
-def _tokens(title: str) -> set[str]:
+def title_tokens(title: str) -> set[str]:
     return {w for w in re.findall(r"\w+", TITLE_NOISE.sub(" ", title.lower())) if len(w) > 1}
 
 
 def _same(a: str, b: str) -> bool:
-    ta, tb = _tokens(a), _tokens(b)
+    ta, tb = title_tokens(a), title_tokens(b)
     return bool(ta) and len(ta & tb) / len(ta) >= 0.75
 
 
@@ -91,13 +91,13 @@ def from_ats(company: str, title: str) -> str:
 
 def from_search(v: Vacancy) -> str | None:
     """Адрес оригинала, "" — поиск его не нашёл, None — поиск не удался (ИИ недоступен)."""
-    from . import brain, llm
+    from . import llm
     r = llm.run(PROMPT.format(company=v.company, title=v.title, location=v.location), "original", timeout=300,
                 tools="WebSearch", check=False)
     if not r.ok:
         return None
     try:
-        url = str((brain._extract_json(r.text) or {}).get("url") or "")
+        url = str((llm.extract_json(r.text) or {}).get("url") or "")
     except Exception:  # noqa: BLE001
         return ""
     host = (urlparse(url).hostname or "").lower()

@@ -33,7 +33,7 @@ AUTO_LOGIN = {"getmatch"}   # входит сам по коду из письм�
 CHROME = {"captcha", "blocked", "login", "no_form"}   # остаётся владельцу (Chrome / вручную)
 
 
-def _cfg() -> dict:
+def config() -> dict:
     return load_config().get("forms", {})
 
 
@@ -65,7 +65,7 @@ def _uploads() -> dict[str, str]:
     return out
 
 
-def _contacts() -> str:
+def contacts_text() -> str:
     lines = []
     for k, label in (("SMTP_NAME_EN", tr("Имя латиницей")), ("SMTP_NAME_RU", tr("Имя кириллицей"))):
         if os.environ.get(k):
@@ -76,7 +76,7 @@ def _contacts() -> str:
     return "\n".join(lines) or tr("нет (спросить владельца)")
 
 
-def _site_login(cmd: str, site: str) -> bool:
+def site_login(cmd: str, site: str) -> bool:
     try:
         r = subprocess.run(["node", str(ROOT / "browser" / "site_login.mjs"), cmd, site], cwd=ROOT,
                            capture_output=True, text=True, timeout=400)
@@ -93,7 +93,7 @@ def _site_login(cmd: str, site: str) -> bool:
 def _ensure_login(site: str, cache: dict, dry: bool = False) -> bool:
     if site in cache:
         return cache[site]
-    ok = _site_login("check", site) or (not dry and site in AUTO_LOGIN and _site_login("login", site))
+    ok = site_login("check", site) or (not dry and site in AUTO_LOGIN and site_login("login", site))
     cache[site] = ok
     if dry:
         return ok
@@ -142,20 +142,20 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
         + tr("\n===== Вакансия =====\n{p0}\n", p0=json.dumps(item, ensure_ascii=False, indent=1))
         + _platform_notes(item["apply_url"])
         + tr("\n===== Описание вакансии (из базы, может быть неполным) =====\n{p0}\n", p0=(r['description'] or '')[:3000])
-        + tr("\n===== Контакты =====\n{p0}\n", p0=_contacts())
+        + tr("\n===== Контакты =====\n{p0}\n", p0=contacts_text())
         + tr("\n===== Файлы =====\n") + "".join(tr("резюме, язык {p0}: {p1}\n", p0=k, p1=v) for k, v in files.items())
         + (tr("сопроводительное письмо файлом (если форма просит файл, а не текст): {p0}\n", p0=lf) if (lf := _letter_file(r)) else "")
-        + tr("\n===== answers.md (ответы владельца) =====\n{p0}\n\n{p1}\n", p0=answers, p1=brain._profile()))
+        + tr("\n===== answers.md (ответы владельца) =====\n{p0}\n\n{p1}\n", p0=answers, p1=brain.profile_text()))
 
 
-def _mcp_config() -> str:
+def mcp_config() -> str:
     """Настройки браузера для Claude. Пути /app/ (Docker) заменяются на папку проекта. [forms] headed = true:
     браузер с окном (для домашнего компьютера), [forms] browser = "chrome": установленный Chrome вместо Chromium."""
     cfg = json.loads((ROOT / "browser" / "forms_mcp.json").read_text(encoding="utf-8"))
     srv = cfg["mcpServers"]["browser"]
     root = str(ROOT).replace("\\", "/").rstrip("/") + "/"
     args = [a.replace("/app/", root) if a.startswith("/app/") else a for a in srv["args"]]
-    f = _cfg()
+    f = config()
     if f.get("headed"):
         out, skip = [], False
         for a in args:
@@ -174,16 +174,16 @@ def _mcp_config() -> str:
     return str(path)
 
 
-def _claude(prompt: str, tag: str, timeout: int) -> dict:
-    from . import brain, llm
-    r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=_mcp_config(), model=_cfg().get("model"),
+def run_form(prompt: str, tag: str, timeout: int) -> dict:
+    from . import llm
+    r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=mcp_config(), model=config().get("model"),
                 tools=["mcp__browser__*", "Bash(python scripts/ask_owner.py:*)", "Bash(python browser/fetch_code.py:*)",
                        "Bash(python run.py salary-hint:*)", "Bash(python run.py platform-notes:*)"], check=False,
                 env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"})
     if not r.ok:
         return {"status": "error", "reason": f"claude: {r.error[:200]}"}
     try:
-        res = brain._extract_json(r.text)
+        res = llm.extract_json(r.text)
     except Exception:  # noqa: BLE001
         return {"status": "error", "reason": tr("в ответе Claude нет JSON")}
     if not isinstance(res, dict):
@@ -220,7 +220,7 @@ def _cleanup() -> None:
                 f.unlink(missing_ok=True)
 
 
-def _busy() -> bool:
+def busy() -> bool:
     run_lock = ROOT / "work" / "run.lock"
     return run_lock.exists() and time.time() - run_lock.stat().st_mtime < 3 * 3600
 
@@ -255,7 +255,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
     if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600:
         log.info("forms: уже идёт")
         return []
-    if _busy() and not only:
+    if busy() and not only:
         log.info("forms: идёт run, пропускаю")
         return []
     LOCK.write_text(str(os.getpid()))
@@ -265,7 +265,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
         _cleanup()
         files = _uploads()
         logins: dict[str, bool] = {}
-        limit = limit or int(_cfg().get("per_run", 5))
+        limit = limit or int(config().get("per_run", 5))
         con = db()
         for r in _items(only)[:limit]:
             ex = _extra(r)
@@ -292,7 +292,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                 continue
             t0 = time.time()
             try:
-                res = _claude(_prompt(r, dry, files), f"v{r['rowid']}", timeout=int(_cfg().get("timeout", 1500)))
+                res = run_form(_prompt(r, dry, files), f"v{r['rowid']}", timeout=int(config().get("timeout", 1500)))
             except subprocess.TimeoutExpired:
                 res = {"status": "error", "reason": tr("не уложился по времени")}
             res.update(id=f"v{r['rowid']}", company=r["company"], title=r["title"], took=int(time.time() - t0))
@@ -346,7 +346,7 @@ def _report(results: list[dict]) -> None:
     for res in results:
         if res.get("status") == "submitted":
             shot = SHOTS / Path(res.get("screenshot") or "").name if res.get("screenshot") else None
-            cap = tr("📨 <b>Отправил форму</b>: {p0} — {p1}", p0=bot._e(res['title']), p1=bot._e(res['company']))
+            cap = tr("📨 <b>Отправил форму</b>: {p0} — {p1}", p0=bot.esc(res['title']), p1=bot.esc(res['company']))
             if shot and shot.is_file():
                 bot.send_photo(shot.read_bytes(), cap, html_caption=True)
             else:
@@ -354,5 +354,5 @@ def _report(results: list[dict]) -> None:
     rest = [r for r in results if r.get("status") != "submitted"]
     if rest:
         bot.send(tr("📝 <b>Формы с сервера</b>\n") + "\n".join(
-            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {bot._e(clip(r['title'], 60))} — {bot._e(r['company'])}"
-            + (f" ({bot._e(clip(r.get('reason', ''), 200))})" if r.get("reason") else "") for r in rest))
+            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {bot.esc(clip(r['title'], 60))} — {bot.esc(r['company'])}"
+            + (f" ({bot.esc(clip(r.get('reason', ''), 200))})" if r.get("reason") else "") for r in rest))

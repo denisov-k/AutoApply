@@ -13,7 +13,7 @@ from ..core import db, kv_get, kv_set
 log = logging.getLogger("aa.bot")
 
 
-def _api(method: str, **params):
+def api(method: str, **params):
     token = os.environ["TG_BOT_TOKEN"]
     r = httpx.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=70)
     data = r.json()
@@ -35,7 +35,7 @@ def send(text: str, buttons: list[list[tuple[str, str]]] | None = None) -> int |
     if buttons:   # тексты и подписи уже на языке пользователя: tr() при сборке сообщения (aa/i18n.py)
         params["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in buttons]}
     try:
-        return _api("sendMessage", **params)["message_id"]
+        return api("sendMessage", **params)["message_id"]
     except Exception as e:  # noqa: BLE001
         log.error("send: %s", e)
         return None
@@ -73,11 +73,11 @@ def send_photo(data: bytes, caption: str = "", html_caption: bool = False) -> in
         return None
 
 
-def _e(s) -> str:
+def esc(s) -> str:
     return html.escape(str(s or ""))
 
 
 # Очередь и команды: модули пакета. Импорт в конце: им нужен транспорт выше (bot.send и т.д.).
 from .queue import (chat_card, forms_howto, form_view, menu_view, send_menu, vacancy_card)  # noqa: E402,F401
-from .commands import (COMMANDS, _handle_callback, _handle_text, _start_claude, live_text, main_view,  # noqa: E402,F401
+from .commands import (COMMANDS, handle_callback, handle_text, start_claude, live_text, main_view,  # noqa: E402,F401
                        process_updates, run_in_progress, serve_forever, set_commands, stats_view)

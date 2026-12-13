@@ -6,15 +6,16 @@ import logging
 import re
 
 from .core import PROFILE, ROOT, Vacancy
+from .llm import LLMError, ask, extract_json
 
 log = logging.getLogger("aa.brain")
 
 
-class BrainError(RuntimeError):
+class BrainError(LLMError):
     pass
 
 
-def _profile() -> str:
+def profile_text() -> str:
     """Профиль кандидата: facts.md (факты), criteria.md (что ищем), tone.md (стиль), resume-versions.md (по желанию)."""
     parts = []
     for name in ("facts.md", "criteria.md", "tone.md"):
@@ -35,56 +36,6 @@ def _claude_health(failed: bool, text: str) -> None:
     llm.health(failed, text)
 
 
-def _claude(prompt: str, tag: str, timeout: int = 1200, tools: str = "") -> str:
-    """Вызов модели через aa/llm.py; при неудаче BrainError (как раньше)."""
-    from . import llm
-    r = llm.run(prompt, tag, timeout=timeout, tools=tools or None, check=False)
-    if not r.ok:
-        raise BrainError(r.error)
-    return r.text
-
-
-def _extract_json(text: str):
-    m = re.search(r"```(?:json)?\s*(.+?)```", text, flags=re.S)
-    if m:
-        text = m.group(1)
-    start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
-    end = max(text.rfind("]"), text.rfind("}"))
-    if start < 0 or end < 0:
-        raise BrainError("в ответе нет JSON")
-    raw = text[start:end + 1]
-    try:
-        return _humanize(json.loads(raw))
-    except json.JSONDecodeError:
-        return _humanize(json.loads(_balance(raw)))   # модель изредка ставит лишнюю или не ту закрывающую скобку
-
-
-def _balance(raw: str) -> str:
-    """Убрать закрывающие скобки, которым нет пары, и дописать недостающие (вне строк)."""
-    out, stack, in_str, esc = [], [], False, False
-    pairs = {"}": "{", "]": "["}
-    for ch in raw:
-        if in_str:
-            out.append(ch)
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch in "{[":
-            stack.append(ch)
-        elif ch in "}]":
-            if not stack or stack[-1] != pairs[ch]:
-                continue   # лишняя или чужая закрывающая скобка
-            stack.pop()
-        out.append(ch)
-    return "".join(out) + "".join("}" if c == "{" else "]" for c in reversed(stack))
-
-
 HUMAN_RULE = ("\nСТИЛЬ ТЕКСТОВ (letter/answer): пиши как живой человек в мессенджере. НИКАКИХ тире «—» и «–» и стрелок «→», "
               "вместо них запятая, точка или двоеточие. Без кавычек-ёлочек, без маркированных списков, без «Кроме того», "
               "«Также хочу отметить», «Буду рад обсудить детали». Обычные короткие фразы.\n"
@@ -95,7 +46,7 @@ HUMAN_RULE = ("\nСТИЛЬ ТЕКСТОВ (letter/answer): пиши как жи
               "Лучше проще и короче, чем гладко и полно.\n")
 
 
-def _human_text(s: str) -> str:
+def human_text(s: str) -> str:
     """Убирает типичные маркеры ИИ-текста: длинные/средние тире, ёлочки, двойные пробелы."""
     s = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", s)          # 3–4 → 3-4
     s = re.sub(r"\s*[—–]\s*", ", ", s)                       # остальные тире → запятая
@@ -107,12 +58,12 @@ def _human_text(s: str) -> str:
     return s
 
 
-def _humanize(obj):
+def humanize(obj):
     if isinstance(obj, dict):
-        return {k: (_human_text(v) if isinstance(v, str) and k in ("letter", "answer", "text", "value") else _humanize(v))
+        return {k: (human_text(v) if isinstance(v, str) and k in ("letter", "answer", "text", "value") else humanize(v))
                 for k, v in obj.items()}
     if isinstance(obj, list):
-        return [_humanize(x) for x in obj]
+        return [humanize(x) for x in obj]
     return obj
 
 
@@ -204,9 +155,9 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
                    f"(role_family head или lead), по рынку вакансии (поле market): по умолчанию {base} и {strong}{by_market}. "
                    f"Если верх вилки явно ниже порога для этой роли и рынка (или ниже порога из criteria.md, если он выше), "
                    f"score не выше 40.")
-    prompt = (SCORE_PROMPT + HUMAN_RULE).replace("{resume_rule}", resume_rule).replace("{salary_rule}", salary_rule).replace("{profile}", _profile()).replace(
+    prompt = (SCORE_PROMPT + HUMAN_RULE).replace("{resume_rule}", resume_rule).replace("{salary_rule}", salary_rule).replace("{profile}", profile_text()).replace(
         "{vacancies}", json.dumps(items, ensure_ascii=False, indent=1))
-    data = _extract_json(_claude(prompt, tag))
+    data = extract_json(ask(prompt, tag))
     if isinstance(data, dict):
         data = data.get("items") or [data]
     by_id = {d.get("id"): d for d in data if isinstance(d, dict)}
@@ -249,9 +200,9 @@ CHAT_PROMPT = """Ты отвечаешь от имени кандидата (п�
 def answer_chats(chats: list[dict]) -> list[dict]:
     if not chats:
         return []
-    prompt = (CHAT_PROMPT + HUMAN_RULE).replace("{profile}", _profile()).replace(
+    prompt = (CHAT_PROMPT + HUMAN_RULE).replace("{profile}", profile_text()).replace(
         "{chats}", json.dumps(chats, ensure_ascii=False, indent=1))
-    data = _extract_json(_claude(prompt, "chats"))
+    data = extract_json(ask(prompt, "chats"))
     return data if isinstance(data, list) else [data]
 
 
@@ -273,7 +224,7 @@ TEST_PROMPT = """Ты заполняешь тест/анкету при откл
 
 
 def answer_test(title: str, questions: list[dict]) -> dict:
-    prompt = ((TEST_PROMPT + HUMAN_RULE).replace("{title}", title).replace("{profile}", _profile())
+    prompt = ((TEST_PROMPT + HUMAN_RULE).replace("{title}", title).replace("{profile}", profile_text())
               .replace("{questions}", json.dumps(questions, ensure_ascii=False, indent=1)))
-    data = _extract_json(_claude(prompt, "test", timeout=600))
+    data = extract_json(ask(prompt, "test", timeout=600))
     return {str(k): v for k, v in data.items()} if isinstance(data, dict) else {}

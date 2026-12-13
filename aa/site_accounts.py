@@ -40,12 +40,12 @@ def status(site: str) -> dict | None:
 def check_all(notify: bool = True) -> None:
     """Проверить входы на все сайты (запускает браузер, до минуты на сайт)."""
     from . import bot, webforms
-    if webforms._busy():
+    if webforms.busy():
         if notify:
             bot.send(tr("Браузер сервера сейчас занят формами, проверю входы позже: /accounts"))
         return
     for site in SITES:
-        webforms._site_login("check", site)
+        webforms.site_login("check", site)
     if notify:
         from .setup_wizard import accounts
         bot.send(*accounts())
@@ -53,7 +53,7 @@ def check_all(notify: bool = True) -> None:
 
 def login_getmatch() -> None:
     from . import bot, webforms
-    ok = webforms._site_login("login", "getmatch")
+    ok = webforms.site_login("login", "getmatch")
     bot.send(tr("✅ Вход в getmatch выполнен.") if ok else
              tr("❌ Войти в getmatch не получилось: код из письма не пришёл или сайт не принял. Попробуйте позже."))
 
@@ -68,14 +68,14 @@ def on_cookies(m: dict, site: str) -> None:
     """Файл cookies от владельца: в профиль браузера сервера, файл удалить."""
     from . import bot, webforms
     try:
-        bot._api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+        bot.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
     except Exception:  # noqa: BLE001
         bot.send(tr("Не смог удалить сообщение с cookies, удалите его сами."))
     doc = m.get("document") or {}
     if (doc.get("file_size") or 0) > 2 * 1024 * 1024:
         bot.send(tr("Файл слишком большой для cookies. Выгрузите cookies только этого сайта."))
         return
-    info = bot._api("getFile", file_id=doc["file_id"])
+    info = bot.api("getFile", file_id=doc["file_id"])
     ext = ".json" if re.search(r"\.json$", doc.get("file_name") or "", re.I) else ".txt"
     dst = WORK_DIR / f"cookies_{secrets.token_hex(8)}{ext}"
 
@@ -84,10 +84,10 @@ def on_cookies(m: dict, site: str) -> None:
             r = httpx.get(f"https://api.telegram.org/file/bot{os.environ['TG_BOT_TOKEN']}/{info['file_path']}", timeout=60)
             r.raise_for_status()
             dst.write_bytes(r.content)
-            webforms._site_login("import", str(dst))
+            webforms.site_login("import", str(dst))
         finally:
             dst.unlink(missing_ok=True)
-        ok = webforms._site_login("check", site)
+        ok = webforms.site_login("check", site)
         bot.send(tr("✅ Вход в {p0} перенесён, файл удалён.", p0=tr(SITES[site])) if ok else
                  tr("❌ Вход в {p0} не появился. Проверьте, что выгружали cookies, будучи вошедшим, и пришлите файл ещё раз: /accounts",
                     p0=tr(SITES[site])))

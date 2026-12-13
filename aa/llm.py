@@ -189,3 +189,56 @@ def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | 
         _kv(session_key, data["session_id"])   # следующий cont продолжит именно этот разговор
     return Result(True, text=result or proc.stdout, cost=data.get("total_cost_usd") if isinstance(data, dict) else None,
                   raw=data if isinstance(data, dict) else {})
+
+
+def ask(prompt: str, tag: str, timeout: int = 1200, tools: str = "") -> str:
+    """Задача модели с ответом текстом; при неудаче LLMError."""
+    r = run(prompt, tag, timeout=timeout, tools=tools or None, check=False)
+    if not r.ok:
+        raise LLMError(r.error)
+    return r.text
+
+
+# ---------------------------------------------------------------- разбор JSON из ответа модели
+
+def extract_json(text: str):
+    """JSON из ответа модели (в ```json``` или посреди текста); строки очищены для людей (brain.humanize)."""
+    from .brain import humanize
+    m = re.search(r"```(?:json)?\s*(.+?)```", text, flags=re.S)
+    if m:
+        text = m.group(1)
+    start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
+    end = max(text.rfind("]"), text.rfind("}"))
+    if start < 0 or end < 0:
+        raise LLMError("в ответе нет JSON")
+    raw = text[start:end + 1]
+    try:
+        return humanize(json.loads(raw))
+    except json.JSONDecodeError:
+        return humanize(json.loads(_balance(raw)))   # модель изредка ставит лишнюю или не ту закрывающую скобку
+
+
+def _balance(raw: str) -> str:
+    """Убрать закрывающие скобки, которым нет пары, и дописать недостающие (вне строк)."""
+    out, stack, in_str, esc = [], [], False, False
+    pairs = {"}": "{", "]": "["}
+    for ch in raw:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append(ch)
+        elif ch in "}]":
+            if not stack or stack[-1] != pairs[ch]:
+                continue   # лишняя или чужая закрывающая скобка
+            stack.pop()
+        out.append(ch)
+    return "".join(out) + "".join("}" if c == "{" else "]" for c in reversed(stack))

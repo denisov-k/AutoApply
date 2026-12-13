@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from . import mail
 from .core import Vacancy, db, kv_get, kv_set, now_iso, upsert_vacancy
 from .i18n import tr
+from . import llm
 
 log = logging.getLogger("aa.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
@@ -160,12 +161,13 @@ def _clean(body: str) -> str:
 
 
 def _classify(rows, vac, sender: str, subject: str, body: str) -> dict:
-    from .brain import HUMAN_RULE, _claude, _extract_json, _profile
+    from .brain import HUMAN_RULE, profile_text
+    from .llm import ask, extract_json
     lst = "\n".join(f"v{r['rowid']} | {r['company']} | {r['title']}" for r in rows[:40])
     hint = tr("\nСкорее всего письмо по вакансии v{p0} ({p1}).\n", p0=vac['rowid'], p1=vac['company']) if vac else ""
     prompt = PROMPT.format(vacancies=lst or "(нет)", hint=hint, sender=sender, subject=subject, body=body,
-                           profile=_profile()) + HUMAN_RULE
-    data = _extract_json(_claude(prompt, "inbox", timeout=600))
+                           profile=profile_text()) + HUMAN_RULE
+    data = extract_json(ask(prompt, "inbox", timeout=600))
     return data if isinstance(data, dict) else {}
 
 
@@ -198,7 +200,7 @@ def reply(row) -> None:
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=sender.split("@")[-1])
     msg.set_content(row["answer"])
-    smtp = mail._connect()
+    smtp = mail.connect()
     try:
         smtp.send_message(msg)
         mail.save_sent(msg)
@@ -310,7 +312,6 @@ def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> Non
     """Письмо-рассылка вакансий: Claude выписывает вакансии, они идут в обычный поиск (source alert)."""
     import hashlib
 
-    from . import brain
     links, html_text = _links(msg)
     if not links:
         return
@@ -318,7 +319,7 @@ def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> Non
     plain = _clean(mail.msg_text(msg))
     prompt = ALERT_PROMPT.format(site=domain, text=(html_text if len(html_text) > len(plain) else plain)[:6000],
                                  links="\n".join(f"[{i}] {t}" for i, (t, _) in enumerate(links)))
-    data = brain._extract_json(brain._claude(prompt, "alert", timeout=300))
+    data = llm.extract_json(llm.ask(prompt, "alert", timeout=300))
     new = 0
     for it in data if isinstance(data, list) else []:
         try:
@@ -427,11 +428,11 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     if kind == "reject":
         con.execute("UPDATE mail_replies SET status='seen' WHERE key=?", (key,))
         con.commit()
-        bot.send(tr("📭 Отказ по почте: {p0}", p0=bot._e(what[:120])))
+        bot.send(tr("📭 Отказ по почте: {p0}", p0=bot.esc(what[:120])))
         return
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     text, buttons = card(row)
-    bot.send(f"<b>{bot._e(what[:120])}</b>\n" + text, buttons)
+    bot.send(f"<b>{bot.esc(what[:120])}</b>\n" + text, buttons)
     if kind == "invite" and vrow:   # приглашение письмом: справка к собеседованию (aa/interview.py)
         try:
             from . import interview

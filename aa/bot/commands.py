@@ -26,7 +26,7 @@ log = logging.getLogger("aa.bot")
 # COMMANDS: префикс команды -> обработчик (m, text, con). Порядок важен: длинные префиксы раньше (/profiles до /profile).
 # AWAITS: вид ожидания ответа (первая часть kv await_edit «вид:ключ») -> Await(обработчик(m, key, text, con), ...).
 # CALLBACKS: вид кнопки (первая часть callback_data «вид:действие:ключ») -> обработчик(cb, action, key, con) -> заметка.
-# Новая команда, анкета или кнопка: функция и одна запись в таблице, без правки _handle_text/_handle_callback.
+# Новая команда, анкета или кнопка: функция и одна запись в таблице, без правки handle_text/handle_callback.
 
 from dataclasses import dataclass
 from typing import Callable
@@ -72,7 +72,7 @@ def awaiting(kind: str, secret: Callable = lambda key: False, exclusive: bool = 
 
 def _delete_message(m: dict) -> None:
     try:
-        bot._api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+        bot.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
     except Exception:  # noqa: BLE001
         bot.send(tr("Не смог удалить сообщение с секретом, удалите его сами."))
 
@@ -179,7 +179,7 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
     return ""
 
 
-def _handle_callback(cb: dict) -> None:
+def handle_callback(cb: dict) -> None:
     data = cb.get("data", "")
     msg = cb.get("message") or {}
     kind, action, key = (data.split(":", 2) + ["", ""])[:3]
@@ -188,9 +188,9 @@ def _handle_callback(cb: dict) -> None:
     if note is None:
         return
     try:
-        bot._api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190])
+        bot.api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190])
         if note and msg and not note.startswith("✏️"):
-            bot._api("editMessageReplyMarkup", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
+            bot.api("editMessageReplyMarkup", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
                  reply_markup={"inline_keyboard": [[{"text": note[:60], "callback_data": "noop"}]]})
     except Exception as e:  # noqa: BLE001
         log.warning("callback reply: %s", e)
@@ -261,7 +261,7 @@ MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: �
 def set_commands() -> None:
     """Список команд в меню Telegram (кнопка «Меню» и подсказки при наборе /). Остальные команды работают."""
     try:
-        bot._api("setMyCommands", commands=[{"command": c, "description": tr(d)} for c, d in MAIN_COMMANDS])
+        bot.api("setMyCommands", commands=[{"command": c, "description": tr(d)} for c, d in MAIN_COMMANDS])
     except Exception as e:  # noqa: BLE001
         log.warning("setMyCommands: %s", e)
 
@@ -277,7 +277,7 @@ def main_view(con) -> tuple[str, list]:
     from .. import profiles
     live = bool(load_config().get("mode", {}).get("live", False))
     lines = ["🏠 <b>AutoApply</b>",
-             tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=bot._e(profiles.active(con)),
+             tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=bot.esc(profiles.active(con)),
                 p1=tr("🚀 боевой") if live else tr("🧪 пробный"))]
     run = con.execute("SELECT started_at, stats, errors FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
     if run:
@@ -357,7 +357,7 @@ def _cmd_claude(m, text, con):
     if not task:
         bot.send(tr("Напишите задачу: <code>/ai обнови список каналов</code>. Новый разговор — /new &lt;задача&gt;."))
         return
-    _start_claude(task, new)
+    start_claude(task, new)
 
 
 def stats_view(con, days: int = 7) -> tuple[str, list]:
@@ -663,7 +663,7 @@ def _aw_chat(m, key, text, con):
 
 # ------------------------------------------------------------------ входящее сообщение
 
-def _handle_text(m: dict) -> None:
+def handle_text(m: dict) -> None:
     """Порядок: файл → команда → ответ на вопрос из формы → капча → ожидаемый ответ → задача для Claude."""
     text = (m.get("text") or "").strip()
     con = db()
@@ -724,7 +724,7 @@ def _handle_text(m: dict) -> None:
         quoted = ((m.get("reply_to_message") or {}).get("text") or (m.get("reply_to_message") or {}).get("caption") or "")
         if quoted:
             text = tr("(Владелец отвечает на сообщение бота: «{p0}»)\n\n{p1}", p0=quoted[:1500], p1=text)
-        _start_claude(text, False)
+        start_claude(text, False)
 
 
 # Чат владельца в боте: помощник по поиску работы, а не разработчик. Разработку ведут не здесь.
@@ -736,7 +736,7 @@ OWNER_ROLE = ("Ты отвечаешь владельцу в Telegram-боте �
 _CLAUDE_LOCK = None
 
 
-def _start_claude(task: str, new: bool) -> None:
+def start_claude(task: str, new: bool) -> None:
     import threading
     global _CLAUDE_LOCK
     if _CLAUDE_LOCK is None:
@@ -759,14 +759,14 @@ def _claude_task(task: str, new: bool) -> None:
                 tools=os.environ.get("AA_CLAUDE_TOOLS", "Read Grep Glob").split(), system=OWNER_ROLE)
     out = (r.text if r.ok else tr("ошибка: {p0}", p0=r.error)).strip() or tr("(пустой ответ)")
     for i in range(0, min(len(out), 16000), 3900):
-        bot.send(bot._e(out[i:i + 3900]))
+        bot.send(bot.esc(out[i:i + 3900]))
 
 
 def process_updates(timeout: int = 0) -> int:
     """Забирает накопившиеся нажатия/сообщения. timeout>0 — long polling."""
     con = db()
     offset = int(kv_get(con, "tg_offset", "0") or 0)
-    updates = bot._api("getUpdates", offset=offset, timeout=timeout, allowed_updates=["message", "callback_query"])
+    updates = bot.api("getUpdates", offset=offset, timeout=timeout, allowed_updates=["message", "callback_query"])
     for u in updates:
         kv_set(con, "tg_offset", str(u["update_id"] + 1))
         m = u.get("message")
@@ -779,9 +779,9 @@ def process_updates(timeout: int = 0) -> int:
             continue  # чужие сообщения игнорируем
         try:
             if cb:
-                _handle_callback(cb)
+                handle_callback(cb)
             elif m:
-                _handle_text(m)
+                handle_text(m)
         except Exception as e:  # noqa: BLE001
             log.exception("update: %s", e)
             try:

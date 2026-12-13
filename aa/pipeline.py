@@ -394,7 +394,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         from aa.core import kv_get, kv_set
         if time.time() - float(kv_get(con, "chats_fail_alert", "0") or 0) > 6 * 3600:
             kv_set(con, "chats_fail_alert", str(time.time()))
-            bot.send(tr("🚨 <b>Автоответы HR на hh не работают</b>: ") + bot._e(str(e)[:300])
+            bot.send(tr("🚨 <b>Автоответы HR на hh не работают</b>: ") + bot.esc(str(e)[:300])
                      + tr(". Переписки копятся без ответа, напишите Claude в бот или в терминал."))
         return
     fresh = [c for c in pending if not con.execute(
@@ -436,7 +436,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             form_chats.append(c)
         if bool(a.get("needs_human")) or dry:
             save(c, answer, "alerted")
-            alert_chat(hh_tool, c, tr("🙋 <b>Нужен ваш ответ</b>: {p0}", p0=bot._e(a.get('why') or '')))
+            alert_chat(hh_tool, c, tr("🙋 <b>Нужен ваш ответ</b>: {p0}", p0=bot.esc(a.get('why') or '')))
             continue
         if not answer:
             save(c, "", "noreply")      # автоответ «изучим резюме» и т.п.
@@ -453,7 +453,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
                               (c["chat_id"], c["message_id"])).fetchone()
             body, buttons = bot.chat_card(row)
-            bot.send(tr("✋ <b>Ответ HR на подтверждение</b> · {p0}\n", p0=bot._e(c['company'])) + body, buttons)
+            bot.send(tr("✋ <b>Ответ HR на подтверждение</b> · {p0}\n", p0=bot.esc(c['company'])) + body, buttons)
             stats["chats_pending"] = stats.get("chats_pending", 0) + 1
             continue
         try:
@@ -462,7 +462,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             auto += 1
             if not c["is_bot"]:
                 last = c["history"].rsplit("\n", 1)[-1][-600:]
-                bot.send(tr("🤖 <b>Ответил HR</b>: {p0} — {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=bot._e(c['vacancy']), p1=bot._e(c['company']), p2=bot._e(last), p3=bot._e(answer[:900])))
+                bot.send(tr("🤖 <b>Ответил HR</b>: {p0} — {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=bot.esc(c['vacancy']), p1=bot.esc(c['company']), p2=bot.esc(last), p3=bot.esc(answer[:900])))
         except Exception as e:  # noqa: BLE001
             if "no_invitation" in str(e) or "not_allowed" in str(e):
                 save(c, answer, "noreply")   # после отказа hh не даёт писать: молча пропускаем
@@ -486,7 +486,7 @@ def alert_chat(hh_tool, c: dict, head: str) -> None:
     from aa import hh
     link = hh.chat_link(hh_tool, c["chat_id"])
     last = c["history"].rsplit("\n", 1)[-1] if c["history"] else ""
-    text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=bot._e(c['vacancy']), p2=bot._e(c['company']), p3=bot._e(last[-1200:]), p4=bot._e(link)))
+    text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=bot.esc(c['vacancy']), p2=bot.esc(c['company']), p3=bot.esc(last[-1200:]), p4=bot.esc(link)))
     key = f"{c['chat_id']}:{c['message_id']}"
     bot.send(text, [[(tr("✍️ Черновик ответа"), f"c:draft:{key}"), (tr("👌 Отвечу сам"), f"c:skip:{key}")]])
 
@@ -517,7 +517,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
             if state in invited:
                 v = n.get("vacancy") or {}
                 prep.append(vid)
-                bot.send(tr("🎉 <b>Приглашение на собеседование!</b>\n<b>{p0}</b> — {p1}\n\n🔗 <a href=\"{p2}\">Вакансия</a> · <a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>", p0=bot._e(v.get('name')), p1=bot._e((v.get('employer') or {}).get('name')), p2=bot._e(v.get('alternate_url'))))
+                bot.send(tr("🎉 <b>Приглашение на собеседование!</b>\n<b>{p0}</b> — {p1}\n\n🔗 <a href=\"{p2}\">Вакансия</a> · <a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>", p0=bot.esc(v.get('name')), p1=bot.esc((v.get('employer') or {}).get('name')), p2=bot.esc(v.get('alternate_url'))))
         con.commit()
     except Exception as e:  # noqa: BLE001
         errors.append(f"статусы hh: {e}")
@@ -589,7 +589,7 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
     if drafts:
         wait.append(tr("💬 Ответы HR на подтверждение: {p0}", p0=drafts))
     if stats.get("chats_need_you"):
-        items = "\n".join(f"   • {bot._e(x)}" for x in stats["chats_need_you"][:10])
+        items = "\n".join(f"   • {bot.esc(x)}" for x in stats["chats_need_you"][:10])
         wait.append(tr("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n") + items)
     lines.append(tr("\n<b>Ждёт вас</b>\n") + ("\n".join(wait) if wait else tr("ничего")))
 
@@ -599,7 +599,7 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
         news = tr(" (за прогон: +{p0} приглаш., +{p1} отказ.)", p0=stats.get('hh_new_invitations', 0), p1=stats.get('hh_new_discards', 0))
     lines.append(tr("\n<b>Ответы на hh</b>\nБез ответа {p0} · приглашений {p1} · отказов {p2}{p3}", p0=st.get('response', 0), p1=st.get('invitation', 0) + st.get('interview', 0), p2=st.get('discard', 0), p3=news))
     if errors:
-        lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {bot._e(e)}" for e in errors[:12]))
+        lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {bot.esc(e)}" for e in errors[:12]))
     return "\n".join(lines)
 
 

@@ -66,7 +66,7 @@ def main() -> None:
     elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
         from aa import webforms
         from aa.owner import ANSWERS
-        print(webforms._contacts())
+        print(webforms.contacts_text())
         print("\n===== answers.md =====\n" + (ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""))
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))

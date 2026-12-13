@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .core import ROOT, SECRETS, db, kv_get, kv_set, now_iso, set_status
 from .i18n import tr
+from . import llm
 
 log = logging.getLogger("aa.tg_dm")
 MSK = timezone(timedelta(hours=3))
@@ -162,13 +163,13 @@ def followup_text(row, days_since: float) -> str:
     lang_name = "английском" if en else "русском"
     title = (json.loads(row["brain"] or "{}").get("title") or row["title"] or "").strip()
     prompt = (
-        f"{brain._profile()}\n\n===== Вакансия =====\n{title}\n{(row['description'] or '')[:4000]}\n\n"
+        f"{brain.profile_text()}\n\n===== Вакансия =====\n{title}\n{(row['description'] or '')[:4000]}\n\n"
         "Кандидат уже написал этому рекрутёру по другой вакансии и теперь коротко добавляет, что ему подходит и эта. "
         f"Напиши ОДНУ фразу на {lang_name} языке, почему он подходит на эту вакансию. "
         "Она продолжает предложение после двоеточия, поэтому начинается со строчной буквы (кроме английского I) "
         "и заканчивается точкой. До 25 слов. Только факты из facts.md, ничего из раздела «Не разглашать», "
         "без тире, стрелок и кавычек-ёлочек, без общих слов про мотивацию. Ответь только этой фразой.")
-    why = brain._human_text(brain._claude(prompt, "dm_followup", timeout=300)).strip().strip('"').strip()
+    why = brain.human_text(llm.ask(prompt, "dm_followup", timeout=300)).strip().strip('"').strip()
     if "\n" in why or not 15 <= len(why) <= 300:
         raise RuntimeError("фраза для дополнения не получилась")
     if why[-1] not in ".!?":
@@ -301,7 +302,7 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
         try:
             from . import bot
             title = (json.loads(r["brain"] or "{}").get("title") or r["title"] or "")[:100]
-            bot.send(tr("✈️ {p0} @{p1} в Telegram: {p2}", p0=tr('Дополнил в чате с') if more else tr('Написал'), p1=bot._e(user), p2=bot._e(title)))
+            bot.send(tr("✈️ {p0} @{p1} в Telegram: {p2}", p0=tr('Дополнил в чате с') if more else tr('Написал'), p1=bot.esc(user), p2=bot.esc(title)))
         except Exception:  # noqa: BLE001
             pass
         time.sleep(random.uniform(20, 60))
@@ -443,14 +444,14 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
         last_in = ch["history"].rsplit("\n", 1)[-1][-600:]
         if a.get("needs_human"):
             kv_set(con, ch["_key"], "alerted")
-            bot.send(tr("🙋 <b>Рекрутер @{p0} — нужен ваш ответ</b>: {p1}\n{p2}\n\n<i>{p3}</i>", p0=bot._e(ch['chat_id']), p1=bot._e(a.get('why') or ''), p2=bot._e(ch['vacancy']), p3=bot._e(last_in)))
+            bot.send(tr("🙋 <b>Рекрутер @{p0} — нужен ваш ответ</b>: {p1}\n{p2}\n\n<i>{p3}</i>", p0=bot.esc(ch['chat_id']), p1=bot.esc(a.get('why') or ''), p2=bot.esc(ch['vacancy']), p3=bot.esc(last_in)))
             continue
         if not answer:
             kv_set(con, ch["_key"], "noreply")
             continue
         if not cfg.get("chats", {}).get("auto_reply", True):
             kv_set(con, ch["_key"], "drafted")
-            bot.send(tr("✋ <b>Рекрутёр @{p0} ответил в Telegram</b>: {p1}\n\n<i>{p2}</i>\n\nЧерновик ответа (отправьте сами в чате с рекрутёром):\n<pre>{p3}</pre>", p0=bot._e(ch['chat_id']), p1=bot._e(ch['vacancy']), p2=bot._e(last_in), p3=bot._e(answer[:1500])))
+            bot.send(tr("✋ <b>Рекрутёр @{p0} ответил в Telegram</b>: {p1}\n\n<i>{p2}</i>\n\nЧерновик ответа (отправьте сами в чате с рекрутёром):\n<pre>{p3}</pre>", p0=bot.esc(ch['chat_id']), p1=bot.esc(ch['vacancy']), p2=bot.esc(last_in), p3=bot.esc(answer[:1500])))
             continue
         try:
             c.send_message(ch["chat_id"], answer)
@@ -459,5 +460,5 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
             continue
         kv_set(con, ch["_key"], now_iso())
         stats["dm_replied"] = stats.get("dm_replied", 0) + 1
-        bot.send(tr("🤖 <b>Ответил рекрутеру @{p0}</b>: {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=bot._e(ch['chat_id']), p1=bot._e(ch['vacancy']), p2=bot._e(last_in), p3=bot._e(answer[:900])))
+        bot.send(tr("🤖 <b>Ответил рекрутеру @{p0}</b>: {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=bot.esc(ch['chat_id']), p1=bot.esc(ch['vacancy']), p2=bot.esc(last_in), p3=bot.esc(answer[:900])))
         time.sleep(random.uniform(20, 60))

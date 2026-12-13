@@ -131,7 +131,7 @@ def msgids() -> list[str]:
 
 def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]:
     """Перевести недостающие шаблоны на язык code. Возвращает (переведено, не удалось)."""
-    from . import brain, llm
+    from . import llm
     if code == "ru" or code not in LANGS:
         return 0, 0
     with _lock:
@@ -144,7 +144,7 @@ def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]
             r = llm.run(PROMPT.format(lang_name=LANGS[code], lang=code, payload=payload), f"i18n_{code}",
                         timeout=900, model=model, check=False)
             try:
-                res = brain._extract_json(r.text) if r.ok else {}
+                res = llm.extract_json(r.text) if r.ok else {}
             except Exception:  # noqa: BLE001
                 res = {}
             for i, s in enumerate(part):

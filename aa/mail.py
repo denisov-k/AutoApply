@@ -30,7 +30,7 @@ def configured() -> bool:
     return bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASSWORD"))
 
 
-def _connect() -> smtplib.SMTP:
+def connect() -> smtplib.SMTP:
     host, port = os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587"))
     ctx = ssl.create_default_context()
     if port == 465:
@@ -111,7 +111,7 @@ def save_sent(msg) -> None:
 
 def check_login() -> None:
     """Проверка адреса и пароля без отправки письма. Бросает исключение, если вход не удался."""
-    _connect().quit()
+    connect().quit()
 
 
 def recipient(row) -> str | None:
@@ -186,7 +186,7 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
         return
     from . import bot
     try:
-        smtp = _connect()
+        smtp = connect()
     except Exception as e:  # noqa: BLE001
         errors.append(f"почта: вход не удался ({type(e).__name__})")
         bot.alert_once("smtp_login", tr("⚠️ Не удалось войти в почту для отправки откликов. Проверьте пароль приложения: scripts/mail_setup.py"))
@@ -215,7 +215,7 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
             set_status(con, r["id"], "applied", f"написал на почту {to}", applied_at=now_iso())
             sent += 1
             title = (json.loads(r["brain"] or "{}").get("title") or r["title"] or "")[:100]
-            bot.send(tr("📧 Отправил письмо на {p0}: {p1}", p0=bot._e(to), p1=bot._e(title)))
+            bot.send(tr("📧 Отправил письмо на {p0}: {p1}", p0=bot.esc(to), p1=bot.esc(title)))
             time.sleep(5)
     finally:
         try:

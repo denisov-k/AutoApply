@@ -45,10 +45,10 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
     """Спросить владельца и ждать ответ до timeout секунд. None: ответа нет (вопрос остаётся открытым,
     поздний ответ реплаем всё равно запишется). "SKIP": владелец сказал пропустить форму."""
     from . import bot
-    head = tr("❓ <b>Вопрос из формы</b>{p0}\n\n", p0=': ' + bot._e(form) if form else '')
+    head = tr("❓ <b>Вопрос из формы</b>{p0}\n\n", p0=': ' + bot.esc(form) if form else '')
     tail = (tr("\n\n<i>Ответьте текстом. Запомню и больше не спрошу. «пропусти»: пропустить эту форму.</i>") if save
             else tr("\n\n<i>Ответьте текстом в течение нескольких минут. «пропусти»: пропустить форму.</i>"))
-    body = head + bot._e(question) + tail
+    body = head + bot.esc(question) + tail
     mid = bot.send_photo(photo, body, html_caption=True) if photo else bot.send(body)
     if not mid:
         return None

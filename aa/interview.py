@@ -70,10 +70,10 @@ def prepare(vid: str, fresh: bool = False, notify: bool = True) -> dict | None:
         return None
     vac = json.dumps({"title": row["title"], "company": row["company"], "location": row["location"], "url": row["url"],
                       "description": (row["description"] or "")[:5000]}, ensure_ascii=False, indent=1)
-    r = llm.run(PROMPT.format(vacancy=vac, chat=_chat(con, row), profile=brain._profile()), "interview",
+    r = llm.run(PROMPT.format(vacancy=vac, chat=_chat(con, row), profile=brain.profile_text()), "interview",
                 timeout=900, tools="WebSearch", check=False)
     try:
-        data = brain._extract_json(r.text) if r.ok else None
+        data = llm.extract_json(r.text) if r.ok else None
     except Exception:  # noqa: BLE001
         data = None
     if not isinstance(data, dict):

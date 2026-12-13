@@ -45,7 +45,7 @@ def _line(i: int, v: Vacancy) -> str:
 
 def keep(vacs: list[Vacancy], tag: str = "triage") -> set[str] | None:
     """id вакансий, которые стоит оценить. None: модель не ответила (тогда работает регулярка)."""
-    from . import brain, llm
+    from . import llm
     crit = PROFILE / "criteria.md"
     criteria = crit.read_text(encoding="utf-8")[:6000] if crit.exists() else ""
     out: set[str] = set()
@@ -54,7 +54,7 @@ def keep(vacs: list[Vacancy], tag: str = "triage") -> set[str] | None:
         r = llm.run(PROMPT.format(criteria=criteria, items="\n".join(_line(i, v) for i, v in enumerate(part))),
                     f"{tag}{start}", timeout=300, model=MODEL, check=False)
         try:
-            idx = brain._extract_json(r.text) if r.ok else None
+            idx = llm.extract_json(r.text) if r.ok else None
         except Exception:  # noqa: BLE001
             idx = None
         if not isinstance(idx, list):

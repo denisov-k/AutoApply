@@ -8,7 +8,7 @@ from unittest import mock
 
 from base import TempEnv, example_config
 
-from aa import brain, core, filters, inbox, profiles, salary
+from aa import core, filters, inbox, llm, profiles, salary
 from aa.core import Vacancy
 
 
@@ -141,9 +141,9 @@ class ProfileSearchCheck(TempEnv):
 
 class ExtractJson(TempEnv):
     def test_variants(self):
-        self.assertEqual(brain._extract_json('```json\n[{"a": 1}]\n```'), [{"a": 1}])
-        self.assertEqual(brain._extract_json('Вот ответ: {"x": "y"} готово'), {"x": "y"})
-        self.assertEqual(brain._extract_json('[{"a": "x } y"}\n}\n]'), [{"a": "x } y"}])   # лишняя скобка от модели
+        self.assertEqual(llm.extract_json('```json\n[{"a": 1}]\n```'), [{"a": 1}])
+        self.assertEqual(llm.extract_json('Вот ответ: {"x": "y"} готово'), {"x": "y"})
+        self.assertEqual(llm.extract_json('[{"a": "x } y"}\n}\n]'), [{"a": "x } y"}])   # лишняя скобка от модели
 
 
 class ResumeByLanguage(TempEnv):

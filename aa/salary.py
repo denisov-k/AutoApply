@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 
 from .core import SECRETS, db, kv_get, kv_set
 from .i18n import tr
+from . import llm
 
 log = logging.getLogger("aa.salary")
 EVERY_DAYS = 30
@@ -240,11 +241,10 @@ def _fetch_adzuna(cfg: dict, country: str, key: tuple[str, str]) -> list[tuple[s
 
 def _leaders(titles: list[str]) -> set[int]:
     """Номера руководящих ролей. Решает Claude по названиям, одним вызовом."""
-    from . import brain
     if not titles:
         return set()
     lst = "\n".join(f"{i}. {t}" for i, t in enumerate(titles))
-    data = brain._extract_json(brain._claude(
+    data = llm.extract_json(llm.ask(
         tr("Ниже названия вакансий. Какие из них руководящие роли (руководят людьми, командой или направлением: руководитель, head, lead, директор, менеджер команды и т.п.)? Ответь только JSON-списком номеров, например [0, 3]. Если таких нет: [].\n\n") + lst, "salary_roles", timeout=300))
     return {int(x) for x in data if str(x).isdigit()} if isinstance(data, list) else set()
 
@@ -449,13 +449,13 @@ def _salary_rows(con, countries: set[str] | None, cur: str | None) -> list[tuple
 
 def _similar(rows: list[tuple], title: str) -> list[tuple]:
     from . import original
-    want = original._tokens(title)
+    want = original.title_tokens(title)
     junior = re.compile(r"intern|werkstudent|student|praktik|stage|stagiair|trainee|junior|ausbildung|azubi", re.I)
     if not junior.search(title):   # стажёры и студенты тянут вилку вниз
         rows = [x for x in rows if not junior.search(x[0])]
 
     def sim(x) -> float:
-        return len(want & original._tokens(x[0])) / len(want) if want else 0.0
+        return len(want & original.title_tokens(x[0])) / len(want) if want else 0.0
     ranked = sorted(rows, key=lambda x: -sim(x))
     close = [x for x in ranked if sim(x) >= 0.5]
     return close if len(close) >= MIN_HINT else [x for x in ranked if sim(x) > 0][:8]

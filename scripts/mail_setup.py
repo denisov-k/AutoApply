@@ -53,7 +53,7 @@ for k, v in (("SMTP_HOST", host), ("SMTP_PORT", port), ("SMTP_USER", user), ("SM
 msg = EmailMessage()
 msg["From"], msg["To"], msg["Subject"] = user, user, tr("autoapply: почта подключена")
 msg.set_content(tr("Тестовое письмо. Отклики на почту теперь можно отправлять кнопкой в меню бота."))
-s = mail._connect()
+s = mail.connect()
 s.send_message(msg)
 s.quit()
 print(tr("\nГотово: вход работает, настройки сохранены, тестовое письмо отправлено на {p0}.", p0=user))

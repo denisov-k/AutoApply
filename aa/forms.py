@@ -11,6 +11,7 @@ import re
 
 from .core import kv_get, kv_set, now_iso
 from .i18n import tr
+from . import llm
 
 log = logging.getLogger("aa.forms")
 FORM_RE = re.compile(r"https?://(?:docs\.google\.com/forms|forms\.gle)/[^\s<>\"]+")
@@ -85,7 +86,7 @@ def draft(con, row, fresh: bool = False) -> dict:
     from . import brain
     ask = [{k: i[k] for k in ("n", "kind", "title", "hint", "section", "options", "required")} for i in form["items"]]
     prompt = (
-        f"{brain._profile()}\n\n===== Вакансия =====\n{row['vacancy']}\n\n===== Переписка с работодателем =====\n"
+        f"{brain.profile_text()}\n\n===== Вакансия =====\n{row['vacancy']}\n\n===== Переписка с работодателем =====\n"
         f"{(row['question'] or '')[-2500:]}\n\n===== Анкета =====\n{form['title']}\n{form['desc']}\n\n"
         f"Вопросы (JSON):\n{json.dumps(ask, ensure_ascii=False, indent=1)}\n\n"
         "Подготовь черновик ответов кандидата на эту анкету. Кандидат сам проверит и отправит форму.\n"
@@ -110,7 +111,7 @@ def draft(con, row, fresh: bool = False) -> dict:
         "Ответь только JSON без пояснений:\n"
         '{"note": "", "answers": [{"n": 1, "answer": "текст или массив вариантов", "check": false, "why": ""}]}')
     try:
-        res = brain._humanize(brain._extract_json(brain._claude(prompt, "form_draft", timeout=600)))
+        res = brain.humanize(llm.extract_json(llm.ask(prompt, "form_draft", timeout=600)))
     except Exception as e:  # noqa: BLE001
         return {"error": tr("черновик не получился: {p0}: {p1}", p0=type(e).__name__, p1=e)[:200], "url": url}
     by = {a.get("n"): a for a in (res.get("answers") or []) if isinstance(a, dict)}
