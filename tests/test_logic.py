@@ -291,6 +291,7 @@ class ProfileEvals(TempEnv):
         self.assertEqual(st["v:2"], ("applied", 80))      # действие общее, не трогается
         self.assertEqual(core.kv_get(con, "profile_requeued"), "0")
         self.assertTrue(core.upsert_vacancy(con, Vacancy(id="v:0", source="ats", url="u", title="t0")))   # нашёл сам
+        con.commit()
         self.assertEqual(self.state()["v:0"], ("new", None))
         self.assertEqual(core.kv_get(con, "alert_suggestions"), "")   # рассылки свои у профиля
         con.execute("UPDATE vacancies SET status='rejected', score=10 WHERE id='v:1'")   # новый профиль оценил
