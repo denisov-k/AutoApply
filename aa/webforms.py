@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -105,6 +106,19 @@ def _ensure_login(site: str, cache: dict, dry: bool = False) -> bool:
     return ok
 
 
+def _letter_file(r) -> str:
+    """Письмо файлом для форм, где его просят загрузить (Personio, Greenhouse): готовит сервер, у модели в браузере
+    нет права писать файлы."""
+    if not r["letter"]:
+        return ""
+    UPLOAD.mkdir(parents=True, exist_ok=True)
+    name = os.environ.get("SMTP_NAME_EN") or "Cover letter"
+    safe = re.sub(r"[^\w .-]+", "", f"{name} - Cover Letter {r['company'] or ''}")[:80].strip()
+    p = UPLOAD / f"{safe}.txt"
+    p.write_text(r["letter"], encoding="utf-8")
+    return str(p)
+
+
 def _prompt(r, dry: bool, files: dict[str, str]) -> str:
     from . import brain
     from .owner import ANSWERS
@@ -122,6 +136,7 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
         + tr("\n===== Описание вакансии (из базы, может быть неполным) =====\n{p0}\n", p0=(r['description'] or '')[:3000])
         + tr("\n===== Контакты =====\n{p0}\n", p0=_contacts())
         + tr("\n===== Файлы =====\n") + "".join(tr("резюме, язык {p0}: {p1}\n", p0=k, p1=v) for k, v in files.items())
+        + (tr("сопроводительное письмо файлом (если форма просит файл, а не текст): {p0}\n", p0=lf) if (lf := _letter_file(r)) else "")
         + tr("\n===== answers.md (ответы владельца) =====\n{p0}\n\n{p1}\n", p0=answers, p1=brain._profile()))
 
 

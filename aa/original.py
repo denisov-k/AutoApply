@@ -94,7 +94,7 @@ def from_ats(company: str, title: str) -> str:
             for kind in kinds:
                 try:
                     for t, url in _jobs(c, kind, slug):
-                        if url and _same(title, t):
+                        if url and _same(title, t) and alive(url):
                             return url
                 except Exception:  # noqa: BLE001 — нет такой компании в этой системе
                     continue
@@ -115,13 +115,21 @@ def from_search(v: Vacancy) -> str:
     from .collectors.common import PLATFORM_RE
     if not url.startswith("http") or AGGREGATOR_RE.search(host) or PLATFORM_RE.search(host):
         return ""
-    try:   # ссылка должна открываться: 404 и 410 значат, что вакансию сняли
+    return url if alive(url) else ""
+
+
+def alive(url: str) -> bool:
+    """Страница вакансии открывается: не 404/410 и не переброс на главную или на другой сайт (так ATS
+    показывают снятую вакансию). Сеть недоступна или 403: считаем живой, проверит браузер."""
+    try:
         with httpx.Client(timeout=15, follow_redirects=True) as c:
-            if c.get(url).status_code in (404, 410):
-                return ""
+            r = c.get(url)
     except Exception:  # noqa: BLE001
-        pass
-    return url
+        return True
+    if r.status_code in (404, 410):
+        return False
+    a, b = urlparse(url), urlparse(str(r.url))
+    return not (r.history and (a.hostname != b.hostname or b.path.strip("/") == ""))
 
 
 def resolve(v: Vacancy) -> str:
