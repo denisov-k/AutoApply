@@ -149,11 +149,19 @@ def chat_card(row) -> tuple[str, list]:
 
 # фильтр меню -> способы отклика (apply_route)
 # подписи короткие: на телефоне в ряду из четырёх кнопок помещается около 8 знаков
-MENU_FILTERS = {"a": (N_("Все"), None), "h": (N_("Чаты hh"), ()), "d": (N_("ЛС"), ("dm",)), "f": (N_("Формы"), ("form",)),
+MENU_FILTERS = {"a": (N_("Вакансии"), None), "h": (N_("Ответы"), ()), "d": (N_("ЛС"), ("dm",)), "f": (N_("Формы"), ("form",)),
                 "o": (N_("Иное"), ("email", "none"))}
-MENU_TITLES = {"a": N_("все"), "h": N_("ответы работодателей на hh"), "d": N_("написать в личку"), "f": N_("формы на сайтах"),
+MENU_TITLES = {"a": N_("вакансии профиля"), "h": N_("ответы работодателей (общие для всех профилей)"), "d": N_("написать в личку"), "f": N_("формы на сайтах"),
                "o": N_("почта или способ не найден")}
 FILTER_ROWS = (("a", "h"), ("d", "f", "o"))   # два ряда: пять кнопок в один ряд на телефоне не помещаются
+
+
+def _menu_title(flt: str) -> str:
+    """Подпись вкладки очереди; у вакансий — чей профиль."""
+    if flt == "h":
+        return tr(MENU_TITLES[flt])
+    from . import profiles
+    return f"{tr(MENU_TITLES[flt])} «{_e(profiles.active())}»"
 
 
 def _chat_rows(con) -> list:
@@ -163,8 +171,9 @@ def _chat_rows(con) -> list:
 
 
 def _menu_items(con, flt: str) -> list:
-    """Единая очередь: чаты hh (они срочнее) и вакансии. Элемент: ('c' | 'v', строка)."""
-    chats = [("c", r) for r in _chat_rows(con)] if flt in ("a", "h") else []
+    """Очередь: вакансии активного профиля, а ответы работодателей (общие для всех профилей) отдельной вкладкой.
+    Элемент: ('c' | 'v', строка)."""
+    chats = [("c", r) for r in _chat_rows(con)] if flt == "h" else []
     return chats + [("v", r) for r in _menu_rows(con, flt)]
 
 
@@ -199,13 +208,13 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
     rows = _menu_items(con, flt)
     filters = [[(f"{tr(MENU_FILTERS[k][0])} {len(_menu_items(con, k))}", f"m:go:{k}:0") for k in line] for line in FILTER_ROWS]
     if not rows:
-        return (header + tr("📥 <b>Очередь</b> · {p0}: пусто.", p0=tr(MENU_TITLES[flt]))).strip(), filters
+        return (header + tr("📥 <b>Очередь</b> · {p0}: пусто.", p0=_menu_title(flt))).strip(), filters
     n = len(rows)
     pos = pos % n
     kind, row = rows[pos]
     nav = [("◀", f"m:go:{flt}:{pos - 1}"), (f"{pos + 1}/{n}", "noop"), ("▶", f"m:go:{flt}:{pos + 1}")]
     if kind == "c":   # ответ работодателя в чате hh
-        text = tr("{p0}📥 <b>Очередь</b> · {p1} · {p2} из {p3}\n\n{p4}", p0=header, p1=tr(MENU_TITLES[flt]), p2=pos + 1, p3=n, p4=menu_chat_card(row))
+        text = tr("{p0}📥 <b>Очередь</b> · {p1} · {p2} из {p3}\n\n{p4}", p0=header, p1=_menu_title(flt), p2=pos + 1, p3=n, p4=menu_chat_card(row))
         tail = f"c{row['rowid']}:{flt}:{pos}"
         first = (tr("✅ Отправить"), f"m:send:{tail}") if row["answer"] else (tr("✍️ Черновик"), f"m:draft:{tail}")
         from . import forms
@@ -217,7 +226,7 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
         return text[:4090], [nav, *form, [first, (tr("✏️ Править"), f"m:edit:{tail}")],
                              [(tr("👌 Сделал сам"), f"m:done:{tail}"), (tr("⏭ Убрать"), f"m:skip:{tail}")], *filters]
     body, _ = vacancy_card(row)
-    text = tr("{p0}📥 <b>Очередь</b> · {p1} · {p2} из {p3}\n\n{p4}", p0=header, p1=tr(MENU_TITLES[flt]), p2=pos + 1, p3=n, p4=body)
+    text = tr("{p0}📥 <b>Очередь</b> · {p1} · {p2} из {p3}\n\n{p4}", p0=header, p1=_menu_title(flt), p2=pos + 1, p3=n, p4=body)
     if len(text) > 4000:  # письмо длинное: режем его, а не теги
         text = text[:3900].rsplit("<pre>", 1)[0] + tr("<i>письмо не поместилось, откройте /letter_%s</i>") % row["rowid"]
     tail = f"{row['rowid']}:{flt}:{pos}"
