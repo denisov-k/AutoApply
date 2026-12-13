@@ -5,9 +5,11 @@ from base import FakeHTTP, TempEnv, example_config, fixture
 
 import httpx
 
-from aa.collectors import arbeitnow, common, russia
-
 from aa import platforms
+from aa.collectors import arbeitnow, common, russia
+from aa.core import Vacancy
+
+
 class Trudvsem(TempEnv):
     def test_parse_and_email_route(self):
         cfg = {"boards": {"ru_queries": ["python"]}, "hh": {}}
@@ -121,3 +123,44 @@ class Platforms(TempEnv):
         self.assertEqual((lv.salary_from, lv.currency, lv.salary_period), (70000, "EUR", "year"))
         self.assertEqual(lv.extra["apply_url"], "https://jobs.lever.co/acme/ab/apply")
         self.assertEqual(g.company, "Acme")
+
+
+class Registry(TempEnv):
+    def test_registry(self):
+        from aa.collectors import by_country, registry
+        names = [s.name for s in registry.SOURCES]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(registry.NAMES[0], "hh")
+        self.assertNotIn("alert", registry.NAMES)          # рассылки собираются из почты, не в run
+        self.assertEqual(sorted(by_country.COUNTRY_SOURCES["RU"]), ["superjob", "trudvsem"])
+        ctx = registry.Ctx(cfg={"telegram": {}}, days=3, b={"weworkremotely": True, "remotive": False})
+        self.assertTrue(registry.enabled(registry.get("wwr"), ctx))      # флаг с другим именем
+        self.assertFalse(registry.enabled(registry.get("remotive"), ctx))
+        self.assertFalse(registry.enabled(registry.get("hh"), ctx))          # без запросов hh не запускается
+        ctx.cfg["hh"] = {"queries": ["Team Lead"]}
+        self.assertTrue(registry.enabled(registry.get("hh"), ctx))
+        self.assertTrue(registry.get("arbeitnow").filters_inside)           # пустой результат после фильтра ролей не тревога
+        v = Vacancy(id="x", source="remotive", url="", title="t", extra={"needs_details": True})
+        self.assertIs(registry.details(v, ctx), v)          # у remotive нет деталей: вакансия как есть
+
+
+class AdzunaAuto(TempEnv):
+    def test_key_enables_for_supported_country(self):
+        from aa.collectors import registry
+        from aa.scoring import salary
+        s = registry.BY_NAME["adzuna"]
+        ctx = lambda b, cs: registry.Ctx(cfg={"salary": {"countries": cs}, "boards": b}, days=3, b=b)   # noqa: E731
+        with mock.patch.object(salary, "_adzuna_key", return_value=("id", "key")), \
+                mock.patch.object(salary, "targets", side_effect=lambda cfg, con=None: cfg["salary"]["countries"]):
+            self.assertTrue(registry.enabled(s, ctx({}, ["NL"])))
+            self.assertFalse(registry.enabled(s, ctx({}, ["RU"])))           # в России Adzuna нет
+            self.assertFalse(registry.enabled(s, ctx({"adzuna": False}, ["NL"])))   # явно выключен
+        with mock.patch.object(salary, "_adzuna_key", return_value=None):
+            self.assertFalse(registry.enabled(s, ctx({}, ["NL"])))
+
+
+class AtsTitleEmpty(TempEnv):
+    def test_empty_exclude_lets_titles_through(self):
+        from aa.collectors.ats import AtsTitle
+        rx = AtsTitle({"filters": {"title_include": ".", "title_exclude": "", "ats_role_include": ".", "ats_role_exclude": ""}})
+        self.assertTrue(rx.search("Senior Engineering Manager"))

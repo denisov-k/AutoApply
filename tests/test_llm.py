@@ -1,15 +1,14 @@
-"""Другие модели вместо Claude (экспериментально): адаптеры на поддельном HTTP, агент, клиент MCP, переключение."""
+"""Клиент модели и разбор её ответов."""
 import json
-import sys
-from pathlib import Path
 from unittest import mock
 
 from base import TempEnv
 
-import httpx
-
-from aa.llm import agent, providers
 from aa import core, llm
+import sys
+from pathlib import Path
+import httpx
+from aa.llm import agent, providers
 
 
 def resp(body: dict) -> bytes:
@@ -145,3 +144,62 @@ class Switch(TempEnv):
         self.assertEqual(r.text, "ответ")
         self.assertEqual(run.call_args[0][1], llm.DEFAULT_MODELS["openai"]["fast"])
         self.assertTrue((self.tmp / "chat_state_openai.json").exists())   # разговор с владельцем продолжится
+
+
+class LLM(TempEnv):
+    def test_command_and_result(self):
+        from aa import llm
+        import subprocess as sp
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return sp.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "ок", "total_cost_usd": 0.01}), stderr="")
+        with mock.patch.object(llm, "exe", return_value="claude"), mock.patch.object(llm.subprocess, "run", fake_run), \
+                mock.patch.object(llm, "health"), mock.patch.object(llm, "WORK_DIR", self.tmp):
+            r = llm.run("привет", "t", tools="Read Grep", cont=True, mcp_config="m.json", model="sonnet")
+        self.assertTrue(r.ok)
+        self.assertEqual((r.text, r.cost), ("ок", 0.01))
+        cmd = calls[0]
+        self.assertNotIn("--continue", cmd)        # свой разговор продолжается через --resume (OwnerChatSession)
+        self.assertEqual(cmd[cmd.index("--allowedTools") + 1:cmd.index("--allowedTools") + 3], ["Read", "Grep"])
+        self.assertIn("--strict-mcp-config", cmd)
+
+    def test_failure(self):
+        from aa import llm
+        import subprocess as sp
+        fail = lambda cmd, **kw: sp.CompletedProcess(cmd, 1, stdout="", stderr="usage limit reached")   # noqa: E731
+        with mock.patch.object(llm, "exe", return_value="claude"), mock.patch.object(llm.subprocess, "run", fail), \
+                mock.patch.object(llm, "health") as health, mock.patch.object(llm, "WORK_DIR", self.tmp):
+            r = llm.run("x", "t", check=False)
+            self.assertFalse(r.ok)
+            health.assert_called_once()
+            with self.assertRaises(llm.LLMError):
+                llm.run("x", "t")
+
+
+class ExtractJson(TempEnv):
+    def test_variants(self):
+        self.assertEqual(llm.extract_json('```json\n[{"a": 1}]\n```'), [{"a": 1}])
+        self.assertEqual(llm.extract_json('Вот ответ: {"x": "y"} готово'), {"x": "y"})
+        self.assertEqual(llm.extract_json('[{"a": "x } y"}\n}\n]'), [{"a": "x } y"}])   # лишняя скобка от модели
+
+
+class OwnerChatSession(TempEnv):
+    def test_resume_own_session(self):
+        from aa import llm
+        import subprocess as sp
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            return sp.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "ок", "session_id": f"s{len(calls)}"}), stderr="")
+        with mock.patch.object(llm, "exe", return_value="claude"), mock.patch.object(llm.subprocess, "run", fake), \
+                mock.patch.object(llm, "health"), mock.patch.object(llm, "WORK_DIR", self.tmp), \
+                mock.patch.object(llm, "provider", return_value="claude"):
+            llm.run("первый вопрос", "owner_chat", cont=False)        # новый разговор владельца
+            llm.run("разбор названий", "triage0")                     # автоматический вызов бота
+            llm.run("второй вопрос", "owner_chat", cont=True)
+        self.assertNotIn("--continue", calls[2])
+        self.assertEqual(calls[2][calls[2].index("--resume") + 1], "s1")   # свой разговор, а не разбор названий
+        self.assertNotIn("--resume", calls[1])
