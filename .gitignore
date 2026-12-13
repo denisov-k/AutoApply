@@ -23,3 +23,10 @@ channels.txt
 companies.txt
 CLAUDE.local.md
 .venv
+
+# Рабочие данные бота на сервере (копии профилей, резервные копии правок)
+profile/profiles/
+profile/search.toml
+profile/*.txt
+*.bak
+*.bak-*

@@ -134,13 +134,13 @@ def _run_other(prov: str, prompt: str, tag: str, tools, mcp_config, model, cont,
 
 def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | None = None,
         mcp_config: str | None = None, model: str | None = None, cont: bool = False, cwd: Path | None = None,
-        env: dict | None = None, check: bool = True, health_check: bool = True) -> Result:
+        env: dict | None = None, check: bool = True, health_check: bool = True, system: str | None = None) -> Result:
     """Один вызов модели. tools: разрешённые инструменты; mcp_config: свои MCP-серверы (только они);
     cont: продолжить прошлый разговор в этой папке; check: бросить LLMError при неудаче.
     Провайдер: provider() — Claude (Claude Code CLI) или, экспериментально, OpenAI / Gemini (aa/agent.py)."""
     prov = provider()
     if prov != "claude":
-        return _run_other(prov, prompt, tag, tools, mcp_config, model, cont, check)
+        return _run_other(prov, (system + "\n\n" + prompt) if system else prompt, tag, tools, mcp_config, model, cont, check)
     path = exe()
     if not path:
         if check:
@@ -161,6 +161,8 @@ def run(prompt: str, tag: str, *, timeout: int = 1200, tools: str | list[str] | 
                                     [tools] if isinstance(tools, str) else tools)]
     if model:
         cmd += ["--model", model]
+    if system:   # роль поверх правил проекта (например, чат владельца: не разработка, а поиск работы)
+        cmd += ["--append-system-prompt", system]
     (WORK_DIR / f"last_prompt_{tag}.txt").write_text(prompt, encoding="utf-8")
     try:
         proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
