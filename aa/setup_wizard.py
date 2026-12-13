@@ -172,6 +172,12 @@ def on_button(action: str, key: str) -> str:
         from . import profile_wizard
         profile_wizard.start()
         return ""
+    if action == "pre":   # профиль в работе или нет: плановый поиск и формы по нему
+        from . import profiles, screens
+        profiles.set_enabled(key, key not in profiles.enabled(db()), db())
+        text, rows = screens.profiles_view(db())
+        _send(text, rows)
+        return tr("готово")
     if action == "prs":   # переключить профиль (aa/profiles.py)
         from . import profiles
         err = profiles.switch(key)

@@ -668,3 +668,30 @@ class OwnerReplyDone(TempEnv):
         core.kv_set(con, "owner_q:60", json.dumps({"q": "Consent?", "scope": "везде", "save": False}))
         owner.take_reply(con, 60, "Yes")
         self.assertIn("уже принят", owner.take_reply(con, 60, "Yes"))
+
+
+class ForEachProfile(TempEnv):
+    def test_visits_enabled_and_restores_active(self):
+        import run
+        from aa import profiles
+        state = {"active": "основной"}
+        seen = []
+
+        def switch(name, con=None, internal=False):
+            state["active"] = name
+            return ""
+        with mock.patch.object(profiles, "active", side_effect=lambda con=None: state["active"]), \
+                mock.patch.object(profiles, "enabled", return_value=["основной", "ЕС виза"]), \
+                mock.patch.object(profiles, "switch", side_effect=switch):
+            run.for_each_profile(lambda: seen.append(state["active"]), mock.Mock(dry_run=False))
+        self.assertEqual(seen, ["основной", "ЕС виза"])
+        self.assertEqual(state["active"], "основной")      # активный профиль вернулся
+
+    def test_single_profile_runs_once(self):
+        import run
+        from aa import profiles
+        seen = []
+        with mock.patch.object(profiles, "active", return_value="основной"), \
+                mock.patch.object(profiles, "enabled", return_value=["основной"]):
+            run.for_each_profile(lambda: seen.append(1), mock.Mock(dry_run=False))
+        self.assertEqual(seen, [1])

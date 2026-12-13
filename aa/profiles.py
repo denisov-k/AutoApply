@@ -102,14 +102,35 @@ def _swap_state(old: str, new: str, con) -> int:
     return requeue
 
 
-def switch(name: str, con=None) -> str:
+def enabled(con=None) -> list[str]:
+    """Профили «в работе»: плановый поиск и формы идут по каждому из них по очереди. По умолчанию только активный."""
+    con = con or db()
+    try:
+        out = [n for n in json.loads(kv_get(con, "profiles_enabled", "") or "[]") if n in names() or n == active(con)]
+    except ValueError:
+        out = []
+    return out or [active(con)]
+
+
+def set_enabled(name: str, on: bool, con=None) -> list[str]:
+    con = con or db()
+    cur = enabled(con)
+    new = [n for n in cur if n != name] + ([name] if on else [])
+    if not new:   # хотя бы один профиль в работе
+        new = [active(con)]
+    kv_set(con, "profiles_enabled", json.dumps(new, ensure_ascii=False))
+    return new
+
+
+def switch(name: str, con=None, internal: bool = False) -> str:
+    """internal: переключение из самого запуска (обход профилей в работе), блокировка запуска не мешает."""
     con = con or db()
     if name == active(con):
         return tr("профиль «{p0}» уже активен", p0=name)
     d = STORE / name
     if not d.is_dir():
         return tr("профиля «{p0}» нет", p0=name)
-    if _busy():
+    if _busy() and not internal:
         return tr("идёт поиск, переключите профиль после него")
     old = active(con)
     save_active(con)

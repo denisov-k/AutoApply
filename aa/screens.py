@@ -44,10 +44,14 @@ def profiles_view(con) -> tuple[str, list]:
     cur, names = profiles.active(con), profiles.names()
     if cur not in names:
         names = sorted(set(names) | {cur})
-    rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}")] for n in names]
+    on = profiles.enabled(con)
+    rows = [[(("✅ " if n == cur else "") + n, f"w:prs:{n}"),
+             ((tr("🟢 в работе") if n in on else tr("⚪ выключен")), f"w:pre:{n}")] for n in names]
     rows += [[(tr("➕ Новый профиль"), "w:prn:")], back("profile")]
     return (tr("🔁 <b>Профили поиска</b>: у каждого свои критерии, факты, стиль писем, настройки поиска и оценки "
-               "вакансий. Активный: <b>{p0}</b>. Нажмите на профиль, чтобы переключиться.", p0=html.escape(cur)), rows)
+               "вакансий. Активный: <b>{p0}</b>, его настраивают кнопки бота; нажмите на профиль, чтобы переключиться. "
+               "🟢 В работе: плановый поиск и формы идут по каждому такому профилю по очереди, отклики по режиму "
+               "профиля (боевой или пробный); нажмите, чтобы включить или выключить.", p0=html.escape(cur)), rows)
 
 
 def ai_view(con) -> tuple[str, list]:

@@ -591,7 +591,9 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
         rows.append((tr(name), found, fit, sent))
     table = [tr("Канал     Новых Подошло Ушло   ")] + [f"{n:<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
     table.append(f"{tr("Итого"):<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
-    lines = [tr("🤖 <b>autoapply{p0}</b> · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60))), "<pre>" + "\n".join(table) + "</pre>"]
+    from aa import profiles
+    prof = f" · {profiles.active(con)}" if len(profiles.enabled(con)) > 1 else ""   # несколько профилей в работе: чей отчёт
+    lines = [tr("🤖 <b>autoapply{p0}</b>{p3} · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60)), p3=prof), "<pre>" + "\n".join(table) + "</pre>"]
     wait = []
     q = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh'").fetchall()
     if q:
@@ -616,6 +618,30 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
     if errors:
         lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {bot._e(e)}" for e in errors[:12]))
     return "\n".join(lines)
+
+
+def for_each_profile(fn, args) -> None:
+    """Выполнить fn по очереди для каждого профиля «в работе» (aa/profiles.py), затем вернуть активный профиль."""
+    from aa import profiles
+    con = db()
+    orig, todo = profiles.active(con), profiles.enabled(con)
+    if len(todo) == 1 and todo[0] == orig:
+        fn()
+        return
+    dry0 = getattr(args, "dry_run", False)
+    try:
+        for name in [orig] + [n for n in todo if n != orig] if orig in todo else todo:
+            if profiles.switch(name, con, internal=True) not in ("", tr("профиль «{p0}» уже активен", p0=name)):
+                log.warning("профиль %s: не переключился", name)
+                continue
+            args.dry_run = dry0   # боевой или пробный режим у каждого профиля свой (cmd_run смотрит [mode] live)
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 — сбой одного профиля не мешает остальным
+                log.exception("профиль %s", name)
+    finally:
+        if profiles.active(con) != orig:
+            profiles.switch(orig, con, internal=True)
 
 
 def cmd_run(args) -> None:
@@ -814,7 +840,7 @@ def main() -> None:
     p.add_argument("--limit", type=int, default=0)
     args = p.parse_args()
     if args.cmd in ("run", "collect"):
-        cmd_run(args)
+        for_each_profile(lambda: cmd_run(args), args)
     elif args.cmd == "watch":
         cmd_watch(args)
     elif args.cmd == "bot":
@@ -844,11 +870,16 @@ def main() -> None:
         from aa import salary
         print(salary.propose(load_config(), force=True))
     elif args.cmd == "forms-auto":
-        # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]
+        # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]; без v123 — по всем профилям в работе
         from aa import webforms
-        dry = args.dry_run or not load_config().get("mode", {}).get("live", False)
-        res = webforms.run(dry=dry, limit=args.limit or None, only=args.target)
-        print(json.dumps(res, ensure_ascii=False, indent=1))
+
+        def one():
+            dry = args.dry_run or not load_config().get("mode", {}).get("live", False)
+            print(json.dumps(webforms.run(dry=dry, limit=args.limit or None, only=args.target), ensure_ascii=False, indent=1))
+        if args.target:
+            one()
+        else:
+            for_each_profile(one, args)
 
 
 if __name__ == "__main__":
