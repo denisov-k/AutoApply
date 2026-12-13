@@ -54,6 +54,11 @@ def active(con=None) -> str:
     return kv_get(con or db(), "profile_active", "") or DEFAULT
 
 
+def mine(con=None) -> tuple[str, tuple]:
+    """Условие SQL «вакансию нашёл активный профиль» (для статистики): колонка vacancies.profile, NULL = основной."""
+    return "coalesce(profile, ?) = ?", (DEFAULT, active(con))
+
+
 def names() -> list[str]:
     out = sorted(p.name for p in STORE.iterdir() if p.is_dir()) if STORE.exists() else []
     return out

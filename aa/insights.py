@@ -32,8 +32,10 @@ PROMPT = """Кандидат откликается на вакансии авт
 
 
 def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
+    from .profiles import mine
+    cond, arg = mine(con)
     rows = con.execute(f"SELECT id, source, title, company, score, hh_state FROM vacancies WHERE status IN ('applied','done') "
-                       f"AND applied_at > datetime('now','-{int(days)} days')").fetchall()
+                       f"AND applied_at > datetime('now','-{int(days)} days') AND {cond}", arg).fetchall()
     mail = {}
     try:
         for r in con.execute("SELECT vacancy_id, kind FROM mail_replies WHERE vacancy_id != ''"):

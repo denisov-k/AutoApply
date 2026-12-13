@@ -304,6 +304,21 @@ class ProfileEvals(TempEnv):
         self.assertEqual(profiles.switch("сезонная"), "")
         self.assertEqual(self.state()["v:1"], ("rejected", 10))
 
+    def test_stats_per_profile(self):
+        from aa.report import stats_text
+        con = core.db()
+        self.assertEqual(profiles.create("сезонная"), "")
+        self.assertTrue(core.upsert_vacancy(con, Vacancy(id="s:1", source="ats", url="u", title="Picker")))
+        self.assertTrue(core.upsert_vacancy(con, Vacancy(id="v:0", source="ats", url="u", title="t0")))   # забрал себе
+        con.commit()
+        mine = dict(con.execute("SELECT id, profile FROM vacancies"))
+        self.assertEqual((mine["s:1"], mine["v:0"], mine["v:1"]), ("сезонная", "сезонная", "основной"))
+        text = stats_text(con)
+        self.assertIn("«сезонная»", text)
+        self.assertRegex(text, r"Итого\s+2\s")   # только найденные этим профилем
+        self.assertEqual(profiles.switch("основной"), "")
+        self.assertNotRegex(stats_text(con), r"Итого\s+2\s")
+
     def test_no_switch_during_run(self):
         (self.tmp / "work").mkdir(exist_ok=True)
         (self.tmp / "work" / "run.lock").write_text("1")

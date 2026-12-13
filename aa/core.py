@@ -192,6 +192,8 @@ def db() -> sqlite3.Connection:
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(vacancies)")}:
+        con.execute("ALTER TABLE vacancies ADD COLUMN profile TEXT")   # чей поиск её нашёл (aa/profiles.py); NULL = основной
     return con
 
 
@@ -208,11 +210,16 @@ def kv_set(con: sqlite3.Connection, k: str, v: str) -> None:
 OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал (aa/profiles.py), пока сам не найдёт
 
 
+def _active(con: sqlite3.Connection) -> str:
+    from .profiles import active
+    return active(con)
+
+
 def _claim(con: sqlite3.Connection, vid: str) -> bool:
     """Вакансию нашёл другой профиль, а теперь её нашёл поиск активного: поставить на оценку."""
     r = con.execute("SELECT status, status_reason FROM vacancies WHERE id=?", (vid,)).fetchone()
     if r and r[0] == "filtered" and r[1] == OTHER_PROFILE:
-        con.execute("UPDATE vacancies SET status='new', status_reason=NULL WHERE id=?", (vid,))
+        con.execute("UPDATE vacancies SET status='new', status_reason=NULL, profile=? WHERE id=?", (_active(con), vid))
         return True
     return False
 
@@ -235,6 +242,7 @@ def upsert_vacancy(con: sqlite3.Connection, v: Vacancy) -> bool:
     d["extra"] = json.dumps(d["extra"], ensure_ascii=False)
     d["remote"] = None if v.remote is None else int(v.remote)
     d["found_at"] = now_iso()
+    d["profile"] = _active(con)
     cols = ",".join(d)
     con.execute(f"INSERT INTO vacancies({cols}) VALUES({','.join('?' * len(d))})", list(d.values()))
     return True

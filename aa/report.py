@@ -12,12 +12,15 @@ GOOD = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_se
 def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
     """Один отчёт за N дней: воронка и исходы откликов по каналам, исходы по оценке ИИ, что ждёт владельца."""
     from .insights import MIN_INVITES, outcomes
+    from . import profiles
     since = f"datetime('now','-{int(days)} days')"
     res = outcomes(con, days)
+    pcond, parg = profiles.mine(con)
     rows = []
     for name, src in CHANNELS:
         name = tr(name)
         cond, arg = ("source=?", (src,)) if src else ("source NOT IN ('hh','tg')", ())
+        cond, arg = f"{cond} AND {pcond}", (*arg, *parg)
 
         def one(extra: str) -> int:
             return con.execute(f"SELECT count(*) FROM vacancies WHERE {cond} AND {extra}", arg).fetchone()[0]
@@ -31,7 +34,10 @@ def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
         (tr("Найд"), tr("Подош"), tr("Откл"), tr("Пригл"), tr("Отказ"), tr("Ждёт")), widths))]
     table += [f"{r[0][:8]:<9}" + "".join(f"{v:>{w}}" for v, w in zip(r[1:], widths)) for r in rows]
     table.append(f"{tr('Итого'):<9}" + "".join(f"{sum(r[i + 1] for r in rows):>{w}}" for i, w in enumerate(widths)))
-    lines = [tr("📊 <b>Статистика за {p0} дней</b>", p0=days), "<pre>" + "\n".join(table) + "</pre>",
+    who = ""
+    if len(set(profiles.names()) | {profiles.active(con)}) > 1:
+        who = tr(" · профиль «{p0}»", p0=profiles.active(con).replace("<", "&lt;"))
+    lines = [tr("📊 <b>Статистика за {p0} дней</b>", p0=days) + who, "<pre>" + "\n".join(table) + "</pre>",
              tr("Найд: новые вакансии. Подош: прошли оценку. Откл: отклик отправлен. Пригл / Отказ: ответы на эти "
                 "отклики. Ждёт: в очереди сейчас.")]
     if res:
@@ -49,7 +55,7 @@ def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
         if unknown:
             lines.append(tr("Исход неизвестен у {p0} откликов: формы и Telegram редко сообщают результат.", p0=unknown))
         fast = con.execute("SELECT count(*) FROM vacancies WHERE hh_state='discard' AND applied_at > " + since +
-                           " AND (julianday(hh_state_at)-julianday(applied_at))*24 < 2").fetchone()[0]
+                           f" AND (julianday(hh_state_at)-julianday(applied_at))*24 < 2 AND {pcond}", parg).fetchone()[0]
         if fast:
             lines.append(tr("Автоотказ на hh в первые 2 часа: {p0}.", p0=fast))
         invites = sum(x["result"] == "invite" for x in res)
