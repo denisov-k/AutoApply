@@ -213,7 +213,7 @@ class LLM(TempEnv):
 
 class Collect(TempEnv):
     def test_collect_by_registry(self):
-        import run
+        from aa import pipeline as run
         from aa import registry
         fake = registry.Source("fake", "Тест", lambda c: iter([Vacancy(id="fake:1", source="fake", url="u", title="Team Lead"),
                                                                Vacancy(id="fake:2", source="fake", url="u", title="Senior Dev")]))
@@ -238,7 +238,7 @@ class Triage(TempEnv):
         return v
 
     def test_triage_replaces_regex(self):
-        import run
+        from aa import pipeline as run
         from aa import triage
         a, b, c = self._new("Engineering Manager", 1), self._new("Бухгалтер", 2), self._new("Junior QA", 3)
         cfg = example_config()
@@ -253,7 +253,7 @@ class Triage(TempEnv):
         self.assertEqual(sorted(v.id for v in keep.call_args[0][0]), [a.id, b.id])
 
     def test_fallback_to_regex(self):
-        import run
+        from aa import pipeline as run
         from aa import triage
         a, b = self._new("Senior Frontend Developer", 1), self._new("Бухгалтер", 2)
         with mock.patch.object(triage, "keep", return_value=None):
@@ -366,7 +366,7 @@ class Subscribe(TempEnv):
 
 class BotQuestionnaire(TempEnv):
     def test_long_answer_to_bot_not_sent(self):
-        import run
+        from aa import pipeline as run
         hours = mock.patch.object(run, "in_work_hours", return_value=True)   # тест не зависит от времени суток
         hours.start()
         self.addCleanup(hours.stop)
@@ -581,7 +581,7 @@ class Original(TempEnv):
         self.assertFalse(original.needed(v2))
 
     def test_not_found_skips(self):
-        import run
+        from aa import pipeline as run
         from aa import original
         con = core.db()
         v = core.Vacancy(id="adzuna:NL:2", source="adzuna", url="https://www.adzuna.nl/details/2", title="Lead", company="Gone")
@@ -689,7 +689,7 @@ class OwnerReplyDone(TempEnv):
 
 class ForEachProfile(TempEnv):
     def test_visits_enabled_and_restores_active(self):
-        import run
+        from aa import pipeline as run
         from aa import profiles
         state = {"active": "основной"}
         seen = []
@@ -705,7 +705,7 @@ class ForEachProfile(TempEnv):
         self.assertEqual(state["active"], "основной")      # активный профиль вернулся
 
     def test_single_profile_runs_once(self):
-        import run
+        from aa import pipeline as run
         from aa import profiles
         seen = []
         with mock.patch.object(profiles, "active", return_value="основной"), \

@@ -193,7 +193,7 @@ def _claude(prompt: str, tag: str, timeout: int) -> dict:
 
 
 def _items(only: str = "") -> list:
-    from run import forms_list   # noqa: PLC0415 — общий список очереди форм
+    from .formqueue import forms_list   # общий список очереди форм
     con = db()
     out = []
     if only.startswith("v"):   # одна вакансия по id, даже не из очереди (проверка на конкретной форме)

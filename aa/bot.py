@@ -591,7 +591,7 @@ def run_in_progress() -> str:
     if not lock.exists() or time.time() - lock.stat().st_mtime > 3 * 3600:
         return ""
     try:
-        from run import _pid_alive   # noqa: PLC0415
+        from .pipeline import _pid_alive
         if not _pid_alive(lock.read_text().strip()):
             return ""
     except Exception:  # noqa: BLE001
