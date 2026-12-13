@@ -169,7 +169,7 @@ def _mcp_config() -> str:
 def _claude(prompt: str, tag: str, timeout: int) -> dict:
     from . import brain, llm
     r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=_mcp_config(), model=_cfg().get("model"),
-                tools=["mcp__browser__*,Bash(python scripts/ask_owner.py:*),Bash(python browser/fetch_code.py:*)"], check=False,
+                tools=["mcp__browser__*", "Bash(python scripts/ask_owner.py:*)", "Bash(python browser/fetch_code.py:*)"], check=False,
                 env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"})
     if not r.ok:
         return {"status": "error", "reason": f"claude: {r.error[:200]}"}
@@ -236,22 +236,6 @@ def _note_block(con, host: str) -> None:
     kv_set(con, "blocked_hosts", json.dumps(data))
 
 
-def _closed(con, url: str) -> bool:
-    """Быстрая проверка до запуска браузера: страница отдаёт проверку Cloudflare «докажите, что вы человек»
-    (заголовок cf-mitigated: challenge или страница проверки) — сразу в Chrome, без попытки. Один голый 403 ничего
-    не значит (многие сайты так отвечают простому запросу, а браузер пускают), поэтому сайт тут не запоминается:
-    это делает только настоящая блокировка в браузере (_note_block из _apply)."""
-    import httpx
-    try:
-        with httpx.Client(timeout=15, follow_redirects=True, headers={"User-Agent": "AutoApply (+https://github.com/denisov-k/AutoApply)"}) as c:
-            r = c.get(url)
-    except Exception:  # noqa: BLE001
-        return False
-    return r.status_code in (403, 429, 503) and (
-        r.headers.get("cf-mitigated", "").lower() == "challenge"
-        or any(m in r.text[:20000] for m in ("challenge-platform", "cf-turnstile", "Just a moment...")))
-
-
 def site_blocked(con, url: str) -> bool:
     """Сайт уже не раз закрывался защитой от ботов за последнюю неделю: не тратить попытку и время."""
     return len(_blocked_hosts(con).get(_host(url), [])) >= BLOCK_LIMIT
@@ -285,7 +269,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                 results.append({"id": f"v{r['rowid']}", "status": "platform", "reason": plat,
                                 "company": r["company"], "title": r["title"]})
                 continue
-            if site_blocked(con, url) or _closed(con, url):   # закрыт защитой: сразу в очередь Chrome, без попытки
+            if site_blocked(con, url):   # сайт уже дважды за неделю закрылся в браузере: сразу в очередь Chrome
                 reason = tr("{p0} закрывается защитой от ботов, сервер его не обходит", p0=_host(url))
                 ex.update(form_route="chrome", form_last={"status": "blocked", "reason": reason, "at": now_iso()})
                 _save_extra(con, r["id"], ex)
