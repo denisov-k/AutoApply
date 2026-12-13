@@ -40,8 +40,9 @@
    - добровольная анкета (пол, раса, ветеран, инвалидность): «Decline to self-identify» / «I don't wish to answer»;
    - другие юридические заявления (NDA, non-compete, отказ от прав и т.п.): спроси владельца.
 6. Капча:
-   - картинка с текстом или сетка картинок (reCAPTCHA / hCaptcha «выберите все ...»): сделай скриншот
-     (`browser_take_screenshot`, файл `/app/work/forms/<id>_captcha.png`) и спроси владельца с `--photo` и `--no-save`
+   - картинка с текстом или сетка картинок (reCAPTCHA / hCaptcha «выберите все ...»): сделай скриншот ТОЛЬКО окна
+     капчи, а не страницы: `browser_take_screenshot` с `element` и `ref` окна (iframe с заданием и сеткой, из
+     `browser_snapshot`), файл `/app/work/forms/<id>_captcha.png`; и спроси владельца с `--photo` и `--no-save`
      (для сетки попроси номера клеток слева направо, сверху вниз). Не вышло за 2 попытки: статус `captcha`;
    - галочка «Я не робот» без картинок, Cloudflare «Проверка браузера», Turnstile, SmartCaptcha: НЕ обходить,
      статус `blocked`. Невидимую reCAPTCHA (ничего не показывает) не трогай, просто отправляй.
