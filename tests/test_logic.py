@@ -613,3 +613,10 @@ class Clip(TempEnv):
     def test_word_boundary(self):
         self.assertEqual(core.clip("Форма не отправлена, ждём ответ", 18), "Форма не…")
         self.assertEqual(core.clip("коротко", 50), "коротко")
+
+
+class AtsTitleEmpty(TempEnv):
+    def test_empty_exclude_lets_titles_through(self):
+        from aa.collectors.ats import AtsTitle
+        rx = AtsTitle({"filters": {"title_include": ".", "title_exclude": "", "ats_role_include": ".", "ats_role_exclude": ""}})
+        self.assertTrue(rx.search("Senior Engineering Manager"))

@@ -68,8 +68,8 @@ class AtsTitle:
 
     def __init__(self, cfg: dict, title_re: str | None = None):
         f = cfg["filters"]
-        self.inc = re.compile(title_re or f["title_include"], re.I)
-        self.exc = re.compile(f["title_exclude"], re.I)
+        self.inc = re.compile(title_re or f.get("title_include") or ".", re.I)
+        self.exc = re.compile(f["title_exclude"], re.I) if f.get("title_exclude") else None   # пустая регулярка = всё
         eng, ex = f.get("ats_role_include"), f.get("ats_role_exclude")
         eng = ATS_ENG if eng is None else eng
         ex = ATS_EXCLUDE if ex is None else ex
@@ -77,7 +77,7 @@ class AtsTitle:
         self.ex2 = re.compile(ex, re.I) if ex else None
 
     def search(self, t: str) -> bool:
-        return bool(self.inc.search(t) and not self.exc.search(t)
+        return bool(self.inc.search(t) and not (self.exc and self.exc.search(t))
                     and (self.eng is None or self.eng.search(t))
                     and (self.ex2 is None or not self.ex2.search(t)))
 
