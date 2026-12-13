@@ -659,3 +659,12 @@ class CompanyDiscovery(TempEnv):
         text = p.read_text(encoding="utf-8")
         self.assertIn("# off", text.splitlines()[0])
         self.assertTrue(text.splitlines()[1].startswith("lever:good"))
+
+
+class OwnerReplyDone(TempEnv):
+    def test_reply_to_answered_question(self):
+        from aa import owner
+        con = core.db()
+        core.kv_set(con, "owner_q:60", json.dumps({"q": "Consent?", "scope": "везде", "save": False}))
+        owner.take_reply(con, 60, "Yes")
+        self.assertIn("уже принят", owner.take_reply(con, 60, "Yes"))

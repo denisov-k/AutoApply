@@ -1094,7 +1094,11 @@ def _handle_text(m: dict) -> None:
         threading.Thread(target=linkadd.add, args=(url,), daemon=True).start()
         return
     if text and not text.startswith("/"):
-        # обычное сообщение = задача для ИИ на сервере (продолжаем текущий разговор)
+        # обычное сообщение = задача для ИИ на сервере (продолжаем текущий разговор); реплай на сообщение бота:
+        # ИИ видит, на что отвечают, иначе короткое «да» ему непонятно
+        quoted = ((m.get("reply_to_message") or {}).get("text") or (m.get("reply_to_message") or {}).get("caption") or "")
+        if quoted:
+            text = tr("(Владелец отвечает на сообщение бота: «{p0}»)\n\n{p1}", p0=quoted[:1500], p1=text)
         _start_claude(text, False)
 
 

@@ -64,6 +64,8 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
 def take_reply(con, reply_to: int | None, text: str) -> str | None:
     """Сообщение владельца в бот. Если это ответ на вопрос из формы, сохраняем и возвращаем подтверждение,
     иначе None (сообщение обрабатывается как обычно)."""
+    if reply_to and kv_get(con, f"owner_done:{reply_to}", ""):
+        return tr("✅ На этот вопрос ответ уже принят, форма продолжает без вас.")
     if reply_to and not kv_get(con, f"owner_q:{reply_to}", ""):
         # реплай на другое сообщение (отчёт, карточку): не приписывать его к открытому вопросу
         if kv_get(con, "owner_wait", "") and len(text) <= 60:
@@ -75,6 +77,7 @@ def take_reply(con, reply_to: int | None, text: str) -> str | None:
         return None
     q = json.loads(raw)
     kv_set(con, f"owner_q:{mid}", "")
+    kv_set(con, f"owner_done:{mid}", "1")   # реплай на закрытый вопрос: «ответ уже принят», а не в чат с ИИ
     if kv_get(con, "owner_wait", "") == mid:
         kv_set(con, "owner_wait", "")
     if SKIP_RE.match(text):
