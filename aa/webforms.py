@@ -221,6 +221,21 @@ def _note_block(con, host: str) -> None:
     kv_set(con, "blocked_hosts", json.dumps(data))
 
 
+def _closed(con, url: str) -> bool:
+    """Быстрая проверка до запуска браузера: страница отвечает серверу 401/403/429/503 (защита от ботов)
+    — запомнить сайт и не тратить попытку. Сеть недоступна: не закрыто, пусть пробует браузер."""
+    import httpx
+    try:
+        with httpx.Client(timeout=15, follow_redirects=True, headers={"User-Agent": "AutoApply (+https://github.com/denisov-k/AutoApply)"}) as c:
+            code = c.get(url).status_code
+    except Exception:  # noqa: BLE001
+        return False
+    if code in (401, 403, 429, 503):
+        _note_block(con, _host(url))
+        return True
+    return False
+
+
 def site_blocked(con, url: str) -> bool:
     """Сайт уже не раз закрывался защитой от ботов за последнюю неделю: не тратить попытку и время."""
     return len(_blocked_hosts(con).get(_host(url), [])) >= BLOCK_LIMIT
@@ -254,7 +269,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                 results.append({"id": f"v{r['rowid']}", "status": "platform", "reason": plat,
                                 "company": r["company"], "title": r["title"]})
                 continue
-            if site_blocked(con, url):   # сайт стабильно закрыт защитой: сразу владельцу, без попытки
+            if site_blocked(con, url) or _closed(con, url):   # закрыт защитой: сразу в очередь Chrome, без попытки
                 reason = tr("{p0} закрывается защитой от ботов, сервер его не обходит", p0=_host(url))
                 ex.update(form_route="chrome", form_last={"status": "blocked", "reason": reason, "at": now_iso()})
                 _save_extra(con, r["id"], ex)

@@ -96,7 +96,8 @@ def page_text(url: str, limit: int = 6000) -> tuple[str, str]:
 
 # Площадки, где отклик идёт внутри самой площадки. Их правила запрещают автоматизировать отклик (у Indeed прямо),
 # поэтому такие вакансии бот не заполняет: готовит письмо и ответы, отправляет владелец (aa/webforms.py).
-PLATFORM_RE = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|adzuna\.[a-z.]+|stepstone\.[a-z.]+|glassdoor\.[a-z.]+|"
+# Агрегаторы с переходом (Adzuna и т.п.) сюда не входят: отклик у них на сайте работодателя.
+PLATFORM_RE = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|stepstone\.[a-z.]+|glassdoor\.[a-z.]+|"
                          r"totaljobs\.com|monster\.[a-z.]+|reed\.co\.uk|xing\.com|superjob\.ru|trudvsem\.ru)$", re.I)
 
 
