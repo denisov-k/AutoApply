@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import db, kv_get, kv_set, load_env  # noqa: E402
 
 load_env()
-from aa import bot, tg_dm  # noqa: E402
+from aa import bot
+from aa.apply import tg_dm  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 from telethon import errors  # noqa: E402
 

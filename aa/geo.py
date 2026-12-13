@@ -10,7 +10,7 @@ import json
 import re
 from functools import lru_cache
 
-from .core import ROOT
+from aa.core import ROOT
 
 REMOTE_RE = re.compile(r"remote|удал[её]нн|anywhere|home.?office|thuiswerk|telearbeit|télétravail|zdaln", re.I)
 CODE_RE = re.compile(r"(?:^|[,(/|;–-])\s*([A-Z]{2})\s*(?=$|[,)/|;])")
@@ -53,5 +53,5 @@ def targets(cfg: dict, con=None) -> list[str]:
     """Страны, вне которых вакансии отсекаются ([filters] only_countries у профиля), иначе []."""
     if not cfg.get("filters", {}).get("only_countries"):
         return []
-    from . import sources
-    return sources.countries(cfg, con)
+    from aa.collectors import by_country
+    return by_country.countries(cfg, con)

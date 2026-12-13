@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from aa.core import load_env  # noqa: E402
-from aa import owner  # noqa: E402
+from aa.apply import owner  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 
 
@@ -33,7 +33,8 @@ def main() -> None:
         print(a.answer)
         return
     question = a.question
-    from aa import geo, salary
+    from aa import geo
+    from aa.scoring import salary
     if salary.SALARY_Q.search(question):   # зарплата: подсказать рыночную вилку по стране из --scope и роли из --form
         cc = sorted(geo.countries_in(a.scope))
         if cc:

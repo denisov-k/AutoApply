@@ -4,8 +4,8 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from ..core import strip_html
-from . import slug_title
+from aa.core import strip_html
+from aa.platforms import slug_title
 
 NAME = "lever"
 HOSTS = r"lever\.co"

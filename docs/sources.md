@@ -1,7 +1,7 @@
 # Источники вакансий
 
 Откуда AutoApply берёт вакансии, что нужно, чтобы источник заработал, куда уходит отклик и какие у источника условия.
-Описание источников в коде: [`aa/registry.py`](../aa/registry.py), сборщики: [`aa/collectors/`](../aa/collectors/).
+Описание источников в коде: [`aa/collectors/registry.py`](../aa/collectors/registry.py), сборщики: [`aa/collectors/`](../aa/collectors/).
 
 ## Как включаются источники
 
@@ -82,6 +82,6 @@ Indeed, LinkedIn Easy Apply, StepStone, Glassdoor, Adzuna, SuperJob и «Раб�
 ## Как добавить источник
 
 1. Модуль в `aa/collectors/` с функцией сбора, которая возвращает `Vacancy` (образец: `arbeitnow.py`).
-2. Запись `Source` в `aa/registry.py`: название, функция сбора, при необходимости подгрузка деталей, страны для
+2. Запись `Source` в `aa/collectors/registry.py`: название, функция сбора, при необходимости подгрузка деталей, страны для
    автоподключения, ключ API (`aa/keys.py` попросит его у пользователя).
 3. Тест разбора на сохранённом ответе источника в `tests/test_sources.py` (`tests/fixtures/`).

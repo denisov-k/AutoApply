@@ -12,12 +12,11 @@ import threading
 import time
 
 
-from .. import bot
-from ..core import ROOT, db, kv_get, kv_set, load_config, load_env, now_iso, set_env, set_status
-from ..i18n import N_, tr
+from aa import bot
+from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env, now_iso, set_env, set_status
+from aa.i18n import N_, tr
 
-from .queue import (_menu_callback, _menu_edit, _menu_items, chat_card, forms_howto, menu_view, send_menu,
-                    vacancy_card)
+from aa.bot.queue import _menu_callback, _menu_edit, _menu_items, chat_card, forms_howto, menu_view, send_menu, vacancy_card
 
 log = logging.getLogger("aa.bot")
 
@@ -100,7 +99,7 @@ def _cb_vacancy(cb, action, key, con):
         kv_set(con, "await_edit", f"v:{key}")
         return tr("✏️ пришлите новый текст письма следующим сообщением")
     if action == "send":
-        from .. import hh
+        from aa.apply import hh
         t = hh.tool()
         resumes = hh.resume_map(t, load_config())
         res = hh.apply(t, row["id"].split(":", 1)[1], resumes.get(row["resume_variant"] or "B"), row["letter"] or "")
@@ -112,20 +111,20 @@ def _cb_vacancy(cb, action, key, con):
 
 
 @callback("w")
-def _cb_wizard(cb, action, key, con):   # мастер настройки, анкеты, профили (aa/setup_wizard.py)
-    from .. import setup_wizard
+def _cb_wizard(cb, action, key, con):   # мастер настройки, анкеты, профили (aa/bot/setup_wizard.py)
+    from aa.bot import setup_wizard
     return setup_wizard.on_button(action, key)
 
 
 @callback("s")
-def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/salary.py)
-    from .. import salary
+def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/scoring/salary.py)
+    from aa.scoring import salary
     return salary.on_button(con, action)
 
 
 @callback("e")
-def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/inbox.py)
-    from .. import inbox
+def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/apply/inbox.py)
+    from aa.apply import inbox
     con.execute(inbox.SCHEMA)
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     if not row:
@@ -160,7 +159,7 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         kv_set(con, "await_edit", f"c:{key}")
         return tr("✏️ пришлите новый текст ответа следующим сообщением")
     if action == "draft":
-        from .. import brain
+        from aa.scoring import brain
         vac, _, comp = (row["vacancy"] or "").partition(" — ")
         res = brain.answer_chats([{"chat_id": int(chat_s), "message_id": int(msg_s), "is_bot": False,
                                    "vacancy": vac, "company": comp, "history": row["question"]}])
@@ -171,7 +170,7 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         bot.send(body, buttons)
         return tr("✍️ черновик готов")
     if action == "send":
-        from .. import hh
+        from aa.apply import hh
         hh.send_chat(hh.tool(), chat_s if str(chat_s).startswith("n") else int(chat_s), row["answer"])
         con.execute("UPDATE chat_replies SET status='sent' WHERE chat_id=? AND message_id=?", where)
         con.commit()
@@ -205,7 +204,7 @@ def run_in_progress() -> str:
     if not lock.exists() or time.time() - lock.stat().st_mtime > 3 * 3600:
         return ""
     try:
-        from ..pipeline import _pid_alive
+        from aa.pipeline import _pid_alive
         if not _pid_alive(lock.read_text().strip()):
             return ""
     except Exception:  # noqa: BLE001
@@ -244,13 +243,13 @@ def _cmd_main(m, text, con):
 
 @command("/accounts")
 def _cmd_accounts(m, text, con):
-    from .. import setup_wizard
+    from aa.bot import setup_wizard
     bot.send(*setup_wizard.accounts())
 
 
 @command("/settings")
 def _cmd_settings(m, text, con):
-    from .. import setup_wizard
+    from aa.bot import setup_wizard
     bot.send(*setup_wizard.settings())
 
 
@@ -274,7 +273,7 @@ def main_view(con) -> tuple[str, list]:
     """Главный экран: режим, профиль, последний поиск, что ждёт владельца, основные действия."""
     from datetime import datetime, timezone
 
-    from .. import profiles
+    from aa import profiles
     live = bool(load_config().get("mode", {}).get("live", False))
     lines = ["🏠 <b>AutoApply</b>",
              tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=bot.esc(profiles.active(con)),
@@ -294,7 +293,7 @@ def main_view(con) -> tuple[str, list]:
     lines.append(tr("Ждёт вас: <b>{p0}</b>", p0=n) if n else tr("Ждёт вас: ничего"))
     buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:"), (tr("🚀 Поиск сейчас"), "mn:run:")],
                [(tr("👤 Профиль"), "mn:go:profile"), (tr("📊 Статистика"), "mn:stats:"), (tr("⚙️ Настройка"), "mn:go:settings")]]
-    from .. import setup_wizard
+    from aa.bot import setup_wizard
     left = len(setup_wizard.steps()[1])
     if left:   # установка не закончена: отдельная кнопка, пока есть шаги
         buttons.insert(0, [(tr("🧰 Установка: осталось шагов {p0}", p0=left), "mn:setup:")])
@@ -303,9 +302,9 @@ def main_view(con) -> tuple[str, list]:
 
 @callback("mn")
 def _cb_main(cb, action, key, con):
-    """Кнопки меню: «go:<экран>» меняет сообщение на месте (aa/screens.py), остальные открывают то же, что команды."""
+    """Кнопки меню: «go:<экран>» меняет сообщение на месте (aa/bot/screens.py), остальные открывают то же, что команды."""
     if action == "go":
-        from ..screens import view
+        from aa.bot.screens import view
         v = view(key, con)
         if v and cb.get("message"):
             _menu_edit(cb["message"], *v)
@@ -322,7 +321,7 @@ def _cb_main(cb, action, key, con):
 @command("/salary")
 def _cmd_salary(m, text, con):
     # /salary: пороги сейчас и по рынку; /salary NL DE: страны поиска, сбор вакансий по ним и предложение
-    from .. import salary
+    from aa.scoring import salary
     codes = [c.upper() for c in re.findall(r"\b[A-Za-z]{2}\b", text[7:])]
     if codes:
         bot.send(tr("💰 Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(codes)))
@@ -362,8 +361,8 @@ def _cmd_claude(m, text, con):
 
 def stats_view(con, days: int = 7) -> tuple[str, list]:
     """Общая статистика: воронка и исходы откликов; период переключается кнопками в том же сообщении."""
-    from ..insights import MIN_INVITES, outcomes
-    from ..report import stats_text
+    from aa.insights import MIN_INVITES, outcomes
+    from aa.report import stats_text
     rows = [[((("✅ " if d == days else "") + tr("{p0} дней", p0=d)), f"st:{d}:") for d in (7, 30, 60)]]
     extra = [(tr("🎯 Собеседования"), "mn:prep:")]
     if sum(x["result"] == "invite" for x in outcomes(con, days)) >= MIN_INVITES:
@@ -379,7 +378,7 @@ def _cmd_stats(m, text, con):
 @callback("st")
 def _cb_stats(cb, action, key, con):
     if action == "advice":
-        from .. import insights
+        from aa import insights
         threading.Thread(target=lambda: bot.send(insights.advice(con=None, days=int(key or 60)) or
                                              tr("Советов пока нет: мало приглашений.")), daemon=True).start()
         return tr("⏳ смотрю, что поправить, до минуты")
@@ -391,7 +390,7 @@ def _cb_stats(cb, action, key, con):
 @command("/prep")
 def _cmd_prep(m, text, con):
     """Подготовка к собеседованию: список приглашений, справка по кнопке."""
-    from .. import interview
+    from aa.apply import interview
     rows = interview.invited(con)
     if not rows:
         bot.send(tr("🎯 Приглашений пока нет. Когда придёт приглашение (hh или письмо), бот сам пришлёт справку к собеседованию."))
@@ -402,13 +401,13 @@ def _cmd_prep(m, text, con):
 
 @callback("lk")
 def _cb_link(cb, action, key, con):
-    from .. import linkadd
+    from aa.apply import linkadd
     return linkadd.force_queue(key) if action == "queue" else ""
 
 
 @callback("ip")
 def _cb_prep(cb, action, key, con):
-    from .. import interview
+    from aa.apply import interview
     row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
     if not row:
         return tr("не найдено")
@@ -422,25 +421,25 @@ def _cb_prep(cb, action, key, con):
 
 @command("/facts")
 def _cmd_facts(m, text, con):
-    from .. import facts_wizard
+    from aa.profiles import facts_wizard
     facts_wizard.start()
 
 
 @command("/profiles")
 def _cmd_profiles(m, text, con):
-    from ..screens import profile_view
+    from aa.bot.screens import profile_view
     bot.send(*profile_view(con))
 
 
 @command("/profile")
 def _cmd_profile(m, text, con):
-    from .. import profile_wizard
+    from aa.profiles import profile_wizard
     profile_wizard.start()
 
 
 @command("/alerts")
 def _cmd_alerts(m, text, con):
-    from .. import profile_wizard, subscribe
+    from aa.profiles import profile_wizard, subscribe
     arg = text[7:].strip().lower()
     if arg == "find":
         threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
@@ -456,7 +455,7 @@ def _cmd_alerts(m, text, con):
 
 @command("/setup")
 def _cmd_setup(m, text, con):
-    from .. import setup_wizard
+    from aa.bot import setup_wizard
     if (kv_get(con, "await_edit") or "").startswith("w:"):
         kv_set(con, "await_edit", "")
     setup_wizard.start(force="all" in text)
@@ -495,9 +494,9 @@ def _cmd_live(m, text, con):
 
 @callback("ai")
 def _cb_ai(cb, action, key, con):
-    """Выбор языковой модели (aa/screens.py, ai_view)."""
-    from .. import keys, llm
-    from ..screens import ai_view
+    """Выбор языковой модели (aa/bot/screens.py, ai_view)."""
+    from aa import keys, llm
+    from aa.bot.screens import ai_view
     if action not in llm.PROVIDER_NAMES:
         return ""
     kv_set(con, "llm_provider", action)
@@ -524,7 +523,7 @@ def _cb_live(cb, action, key, con):
 
 @command("/lang")
 def _cmd_lang(m, text, con):
-    from .. import i18n
+    from aa import i18n
     code = text[5:].strip()
     if code and i18n.set_lang(code, con):
         _lang_ready(code.lower()[:2])
@@ -542,7 +541,7 @@ def _cmd_lang(m, text, con):
 
 @callback("l")
 def _cb_lang(cb, action, key, con):
-    from .. import i18n
+    from aa import i18n
     if not i18n.set_lang(action, con):
         return ""
     _lang_ready(action)
@@ -551,7 +550,7 @@ def _cb_lang(cb, action, key, con):
 
 def _lang_ready(code: str) -> None:
     """Язык выбран. Если каталога ещё нет или он неполный, собрать его в фоне (один раз, дальше мгновенно)."""
-    from .. import i18n
+    from aa import i18n
     n = i18n.missing(code)
     if not n:
         set_commands()
@@ -569,7 +568,8 @@ def _lang_ready(code: str) -> None:
 
 @command("/start")
 def _cmd_start(m, text, con):
-    from .. import i18n, setup_wizard
+    from aa import i18n
+    from aa.bot import setup_wizard
     i18n.detect((m.get("from") or {}).get("language_code"), con)
     set_commands()
     bot.send(tr(START_TEXT))
@@ -580,7 +580,7 @@ def _cmd_start(m, text, con):
 # ------------------------------------------------------------------ ожидания ответа
 
 def _is_secret_step(key: str) -> bool:
-    from .. import setup_wizard
+    from aa.bot import setup_wizard
     return key in setup_wizard.SECRET_STEPS or key.startswith("key_")
 
 
@@ -594,13 +594,13 @@ def _wizard_accepts(key: str, text: str) -> bool:
 
 @awaiting("w", secret=_is_secret_step, exclusive=True, accepts=_wizard_accepts)
 def _aw_wizard(m, key, text, con):   # мастер настройки и анкеты: пароли и ключи удаляются из чата, значения в .env
-    from .. import setup_wizard
+    from aa.bot import setup_wizard
     setup_wizard.on_text(key, text)
 
 
 @awaiting("k", secret=lambda key: True, exclusive=True, accepts=lambda key, text: bool(_KEYPAIR.fullmatch(text)))
 def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить в secrets/
-    from .. import salary
+    from aa.scoring import salary
     err = salary.on_key(text)
     if err:
         kv_set(con, "await_edit", f"k:{key}")
@@ -622,15 +622,15 @@ def _aw_form_answer(m, key, text, con):   # правка ответа в чер�
     if not mm:
         bot.send(tr("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ»."))
         return
-    from .. import forms
+    from aa.apply import hr_forms
     kv_set(con, "await_edit", f"f:{key}")   # режим остаётся: можно прислать следующую правку
-    bot.send(forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
+    bot.send(hr_forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
          + tr(". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету»."))
 
 
 @awaiting("s")
 def _aw_salary(m, key, text, con):
-    from .. import salary
+    from aa.scoring import salary
     bot.send(salary.on_text(con, text))
 
 
@@ -644,7 +644,7 @@ def _aw_letter(m, key, text, con):
 
 @awaiting("e")
 def _aw_mail(m, key, text, con):
-    from .. import inbox
+    from aa.apply import inbox
     con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
     con.commit()
     body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
@@ -670,11 +670,11 @@ def handle_text(m: dict) -> None:
     if m.get("document"):   # файл: резюме (/facts) или cookies сайта (/accounts)
         waiting = kv_get(con, "await_edit") or ""
         if waiting == "w:fx_cv":
-            from .. import facts_wizard
+            from aa.profiles import facts_wizard
             kv_set(con, "await_edit", "")
             facts_wizard.on_document(m)
         elif waiting.startswith("w:cookies_"):
-            from .. import site_accounts
+            from aa.bot import site_accounts
             kv_set(con, "await_edit", "")
             site_accounts.on_cookies(m, waiting.split("_", 1)[1])
         else:
@@ -693,7 +693,7 @@ def handle_text(m: dict) -> None:
         bot.send(tr("Это не похоже на ключ, поэтому ждать его перестал. Прислать ключ позже: /setup."))
         spec, pending = None, ""
     if text and not text.startswith("/") and not (spec and spec.exclusive):
-        from .. import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
+        from aa.apply import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
         note = owner.take_reply(con, (m.get("reply_to_message") or {}).get("message_id"), text)
         if note:
             bot.send(note)
@@ -711,10 +711,10 @@ def handle_text(m: dict) -> None:
         return
     if pending:
         kv_set(con, "await_edit", "")   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
-    from ..linkadd import is_link
+    from aa.apply.linkadd import is_link
     url = is_link(text)
-    if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/linkadd.py)
-        from .. import linkadd
+    if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/apply/linkadd.py)
+        from aa.apply import linkadd
         bot.send(tr("🔎 Смотрю вакансию по ссылке, это до минуты."))
         threading.Thread(target=linkadd.add, args=(url,), daemon=True).start()
         return
@@ -754,7 +754,7 @@ def _claude_locked(task: str, new: bool) -> None:
 def _claude_task(task: str, new: bool) -> None:
     """/ai <задача> (или /claude): ИИ в папке проекта (Claude Code или провайдер из «Настройка» → «ИИ»), разговор продолжается (--continue), пока не /claude_new.
     Права — AA_CLAUDE_TOOLS из .env (на сервере полный набор, на ноутбуке по умолчанию только чтение)."""
-    from .. import llm
+    from aa import llm
     r = llm.run(task, "owner_chat", timeout=60 * 60, cont=not new, check=False,
                 tools=os.environ.get("AA_CLAUDE_TOOLS", "Read Grep Glob").split(), system=OWNER_ROLE)
     out = (r.text if r.ok else tr("ошибка: {p0}", p0=r.error)).strip() or tr("(пустой ответ)")
@@ -785,7 +785,7 @@ def process_updates(timeout: int = 0) -> int:
         except Exception as e:  # noqa: BLE001
             log.exception("update: %s", e)
             try:
-                from ..core import log_incident
+                from aa.core import log_incident
                 log_incident(con, f"бот: {type(e).__name__}: {e}")
             except Exception:  # noqa: BLE001
                 pass

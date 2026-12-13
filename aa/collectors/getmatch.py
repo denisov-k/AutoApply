@@ -7,8 +7,8 @@ import time
 from typing import Iterator
 
 
-from ..core import Vacancy, strip_html
-from .common import _client, _recent, log
+from aa.core import Vacancy, strip_html
+from aa.collectors.common import _client, _recent, log
 
 
 def getmatch(days: int) -> Iterator[Vacancy]:

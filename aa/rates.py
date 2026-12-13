@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from .i18n import tr
+from aa.i18n import tr
 
 log = logging.getLogger("aa.rates")
 URL = "https://open.er-api.com/v6/latest/RUB"
@@ -24,7 +24,7 @@ def live(con=None) -> dict:
     """{'USD': 80.1, ...}: рублей за единицу валюты. Пусто, если курсы ещё не скачивались."""
     if time.time() - _CACHE[0] < 600 and con is None:
         return _CACHE[1]
-    from .core import db, kv_get
+    from aa.core import db, kv_get
     try:
         data = json.loads(kv_get(con or db(), "fx_rates", "") or "{}")
     except Exception:  # noqa: BLE001
@@ -50,8 +50,8 @@ def update(force: bool = False) -> str:
     """Из run: скачать курсы раз в сутки. Возвращает '' или текст ошибки."""
     import httpx
 
-    from . import bot
-    from .core import db, kv_get, kv_set
+    from aa import bot
+    from aa.core import db, kv_get, kv_set
     con = db()
     at = float(kv_get(con, "fx_at", "0") or 0)
     if not force and time.time() - at < EVERY:

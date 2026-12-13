@@ -1,4 +1,4 @@
-"""Поддельный MCP-сервер для тестов aa/mcp_client.py: один инструмент echo."""
+"""Поддельный MCP-сервер для тестов aa/llm/mcp_client.py: один инструмент echo."""
 import json
 import sys
 

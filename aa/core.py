@@ -60,7 +60,7 @@ def load_config() -> dict:
             cfg.setdefault("mode", {})["live"] = live == "1"
     except Exception:  # noqa: BLE001 — нет базы: как в config.toml
         pass
-    search = PROFILE / "search.toml"   # настройки поиска активного профиля (анкета /profile, aa/profiles.py)
+    search = PROFILE / "search.toml"   # настройки поиска активного профиля (анкета /profile, aa/profiles/__init__.py)
     if search.exists():
         try:
             with open(search, "rb") as f:
@@ -72,7 +72,7 @@ def load_config() -> dict:
     sal = cfg.get("salary")
     if isinstance(sal, dict):   # свежие курсы валют (aa/rates.py) поверх значений из config.toml
         try:
-            from .rates import merge
+            from aa.rates import merge
             sal["rates_to_rub"] = merge(sal.get("rates_to_rub") or {})
         except Exception:  # noqa: BLE001
             pass
@@ -193,7 +193,7 @@ def db() -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(vacancies)")}:
-        con.execute("ALTER TABLE vacancies ADD COLUMN profile TEXT")   # чей поиск её нашёл (aa/profiles.py); NULL = основной
+        con.execute("ALTER TABLE vacancies ADD COLUMN profile TEXT")   # чей поиск её нашёл (aa/profiles/__init__.py); NULL = основной
     if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(chat_replies)")}:
         con.execute("ALTER TABLE chat_replies ADD COLUMN profile TEXT")   # профиль вакансии, по которой переписка
     return con
@@ -209,7 +209,7 @@ def kv_set(con: sqlite3.Connection, k: str, v: str) -> None:
     con.commit()
 
 
-OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал (aa/profiles.py), пока сам не найдёт
+OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал (aa/profiles/__init__.py), пока сам не найдёт
 
 
 def chat_profile(con: sqlite3.Connection, vacancy: str, company: str) -> str:
@@ -220,7 +220,7 @@ def chat_profile(con: sqlite3.Connection, vacancy: str, company: str) -> str:
 
 
 def _active(con: sqlite3.Connection) -> str:
-    from .profiles import active
+    from aa.profiles import active
     return active(con)
 
 
@@ -343,7 +343,7 @@ def apply_route(row) -> str:
         ex = json.loads(row["extra"] or "{}")
         return "email" if ex.get("apply_email") else "form"   # источник дал почту для отклика (trudvsem)
     extra = json.loads(row["extra"] or "{}")
-    from .tg_dm import recruiter_username
+    from aa.apply.tg_dm import recruiter_username
     brain = json.loads(row["brain"] or "{}") if "brain" in row.keys() else {}
     contact = f"{row['contact'] or ''} {brain.get('contact') or ''}"
     if recruiter_username(contact, extra.get("channel", "")):

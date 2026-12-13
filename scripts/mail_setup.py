@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import load_env, set_env  # noqa: E402
 
 load_env()
-from aa import mail  # noqa: E402
+from aa.apply import mail  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 
 HOSTS = {"icloud.com": "smtp.mail.me.com", "me.com": "smtp.mail.me.com", "mac.com": "smtp.mail.me.com",

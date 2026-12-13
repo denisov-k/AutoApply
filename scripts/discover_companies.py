@@ -4,7 +4,7 @@ Workable, Recruitee, Personio, Teamtailor).
 Кандидаты: Claude через веб-поиск предлагает компании под целевые роли из profile/criteria.md, плюс
 до CC_PER_RUN компаний из списков, собранных из открытого архива веба (scripts/discover_ats_cc.py). Каждую проверяем
 по открытому API: есть вакансии, подходящие по фильтру названий и стране. Подходящие названия (до PER_COMPANY
-от компании) проходят быстрый разбор моделью (aa/triage.py), как при обычном сборе. Компании идут по порядку:
+от компании) проходят быстрый разбор моделью (aa/scoring/triage.py), как при обычном сборе. Компании идут по порядку:
 сначала с признаками визы и переезда, затем с большей долей подходящих вакансий; добавляются, пока вакансии
 к оценке укладываются в VACANCY_BUDGET. Остальные подходящие ждут в очереди профиля (kv co_pending) и
 добираются ежедневным запуском --if-pending. Компании без толку за YIELD_DAYS дней отключаются.
@@ -26,7 +26,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aa import bot  # noqa: E402
 from aa import platforms  # noqa: E402
-from aa.boards import ATS_LINE, AtsTitle  # noqa: E402
+from aa.collectors.ats import ATS_LINE, AtsTitle
 from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 
@@ -133,7 +133,7 @@ def check(c: httpx.Client, ats: str, slug: str, title_rx: AtsTitle, where: list[
 def _triaged(found: list[dict]) -> dict[str, int]:
     """Сколько вакансий каждой компании пройдёт быстрый разбор названий (до PER_COMPANY от компании).
     Модель не ответила: считаем все подходящие по названию."""
-    from aa import triage
+    from aa.scoring import triage
     from aa.core import Vacancy
     vacs, owner = [], {}
     for f in found:

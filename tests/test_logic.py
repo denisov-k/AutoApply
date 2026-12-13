@@ -8,7 +8,9 @@ from unittest import mock
 
 from base import TempEnv, example_config
 
-from aa import core, filters, inbox, llm, profiles, salary
+from aa import core, llm, profiles
+from aa.scoring import filters, salary
+from aa.apply import inbox
 from aa.core import Vacancy
 
 
@@ -129,7 +131,7 @@ class ConfigOverlay(TempEnv):
 
 class ProfileSearchCheck(TempEnv):
     def test_check_search(self):
-        from aa.profile_wizard import _check_search
+        from aa.profiles.profile_wizard import _check_search
         ok, note = _check_search({"title_include": "kas|oogst", "examples": ["Kasmedewerker", "Oogstmedewerker"]})
         self.assertEqual((ok["title_include"], note), ("kas|oogst", ""))
         bad, note = _check_search({"title_include": "kas", "examples": ["Oogstmedewerker"]})
@@ -148,7 +150,7 @@ class ExtractJson(TempEnv):
 
 class ResumeByLanguage(TempEnv):
     def test_resume_for(self):
-        from aa import tg_dm
+        from aa.apply import tg_dm
         prof = self.tmp / "profile"
         for n in ("resume.pdf", "resume_en.pdf", "resume_nl.pdf"):
             (prof / n).write_bytes(b"x")
@@ -162,12 +164,12 @@ class ResumeByLanguage(TempEnv):
 
 class Registry(TempEnv):
     def test_registry(self):
-        from aa import registry, sources
+        from aa.collectors import by_country, registry
         names = [s.name for s in registry.SOURCES]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(registry.NAMES[0], "hh")
         self.assertNotIn("alert", registry.NAMES)          # рассылки собираются из почты, не в run
-        self.assertEqual(sorted(sources.COUNTRY_SOURCES["RU"]), ["superjob", "trudvsem"])
+        self.assertEqual(sorted(by_country.COUNTRY_SOURCES["RU"]), ["superjob", "trudvsem"])
         ctx = registry.Ctx(cfg={"telegram": {}}, days=3, b={"weworkremotely": True, "remotive": False})
         self.assertTrue(registry.enabled(registry.get("wwr"), ctx))      # флаг с другим именем
         self.assertFalse(registry.enabled(registry.get("remotive"), ctx))
@@ -214,7 +216,7 @@ class LLM(TempEnv):
 class Collect(TempEnv):
     def test_collect_by_registry(self):
         from aa import pipeline as run
-        from aa import registry
+        from aa.collectors import registry
         fake = registry.Source("fake", "Тест", lambda c: iter([Vacancy(id="fake:1", source="fake", url="u", title="Team Lead"),
                                                                Vacancy(id="fake:2", source="fake", url="u", title="Senior Dev")]))
         off = registry.Source("off", "Выключен", lambda c: iter([Vacancy(id="off:1", source="off", url="u", title="x")]))
@@ -239,7 +241,7 @@ class Triage(TempEnv):
 
     def test_triage_replaces_regex(self):
         from aa import pipeline as run
-        from aa import triage
+        from aa.scoring import triage
         a, b, c = self._new("Engineering Manager", 1), self._new("Бухгалтер", 2), self._new("Junior QA", 3)
         cfg = example_config()
         stats = {}
@@ -254,7 +256,7 @@ class Triage(TempEnv):
 
     def test_fallback_to_regex(self):
         from aa import pipeline as run
-        from aa import triage
+        from aa.scoring import triage
         a, b = self._new("Senior Frontend Developer", 1), self._new("Бухгалтер", 2)
         with mock.patch.object(triage, "keep", return_value=None):
             stats = {}
@@ -334,14 +336,14 @@ class NoTokenInLogs(TempEnv):
 
 class Subscribe(TempEnv):
     def test_flow_without_consent_and_with(self):
-        from aa import subscribe
+        from aa.profiles import subscribe
         con = core.db()
         core.kv_set(con, "alert_suggestions", json.dumps([{"name": "Uitzendbureau.nl", "url": "https://www.uitzendbureau.nl"},
                                                            {"name": "Indeed", "url": "https://nl.indeed.com/x"}]))
         with mock.patch.dict(os.environ, {"SMTP_USER": "me@example.com"}), \
                 mock.patch.object(subscribe, "subscribe_one", side_effect=[{"status": "confirm_pending", "sender_hint": "uitzendbureau.nl"},
                                                                             {"status": "account", "reason": "вход"}]) as one, \
-                mock.patch("aa.bot.send"), mock.patch("aa.webforms.LOCK", self.tmp / "forms.lock"):
+                mock.patch("aa.bot.send"), mock.patch("aa.apply.webforms.LOCK", self.tmp / "forms.lock"):
             self.assertEqual(subscribe.tick({"mode": {"live": False}}), [])   # без согласия ничего
             one.assert_not_called()
             subscribe.set_consent(True, con)
@@ -352,7 +354,7 @@ class Subscribe(TempEnv):
         self.assertEqual(data["uitzendbureau.nl"]["status"], "confirm_pending")
 
     def test_confirm_link(self):
-        from aa import subscribe
+        from aa.profiles import subscribe
         import httpx
         con = core.db()
         core.kv_set(con, "alert_subs", json.dumps({"uitzendbureau.nl": {"status": "confirm_pending", "sender": "uitzendbureau.nl"}}))
@@ -370,7 +372,8 @@ class BotQuestionnaire(TempEnv):
         hours = mock.patch.object(run, "in_work_hours", return_value=True)   # тест не зависит от времени суток
         hours.start()
         self.addCleanup(hours.stop)
-        from aa import brain, hh
+        from aa.scoring import brain
+        from aa.apply import hh
         chat = {"chat_id": "n1", "message_id": 1, "is_bot": True, "vacancy": "AI", "company": "X", "state": "response",
                 "history": "Работодатель: подготовил несколько вопросов\nРаботодатель: Готовы к переезду?"}
         long = "Здравствуйте! Да, готов к переезду, переезжаю один, визы не нужны."
@@ -417,7 +420,7 @@ class InsightsAndInterview(TempEnv):
 
     def test_reminders(self):
         from datetime import datetime, timedelta
-        from aa import interview
+        from aa.apply import interview
         con = core.db()
         at = (datetime.now(interview.MSK) + timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M")
         interview._schedule(con, "hh:1", at, {"title": "Тимлид", "company": "К"})
@@ -453,13 +456,14 @@ class OwnerChatSession(TempEnv):
 
 class LinkAdd(TempEnv):
     def test_is_link(self):
-        from aa.linkadd import is_link, HH_RE
+        from aa.apply.linkadd import is_link, HH_RE
         self.assertEqual(is_link(" https://example.com/jobs/1 "), "https://example.com/jobs/1")
         self.assertEqual(is_link("посмотри https://example.com"), "")
         self.assertEqual(HH_RE.search("https://hh.ru/vacancy/140402477?from=x").group(1), "140402477")
 
     def test_add_scores_and_queues(self):
-        from aa import brain, linkadd
+        from aa.scoring import brain
+        from aa.apply import linkadd
         v = Vacancy(id="link:abc", source="link", url="https://ex.com/j", title="Greenhouse worker", company="Agro",
                     description="текст", extra={"apply_url": "https://ex.com/j", "owner_request": True})
         sent = []
@@ -467,7 +471,7 @@ class LinkAdd(TempEnv):
                 mock.patch.object(brain, "score_batch", return_value=[{"score": 75, "letter": "Здравствуйте", "reason": "ок"}]), \
                 mock.patch("aa.bot.send", lambda t, b=None: sent.append((t, b)) or 42), \
                 mock.patch("aa.core.load_config", return_value=example_config()), \
-                mock.patch("aa.linkadd.load_config", return_value=example_config()):
+                mock.patch("aa.apply.linkadd.load_config", return_value=example_config()):
             linkadd.add("https://ex.com/j")
         row = core.db().execute("SELECT status, tg_message_id FROM vacancies WHERE id='link:abc'").fetchone()
         self.assertEqual((row["status"], row["tg_message_id"]), ("queued", 42))
@@ -476,7 +480,7 @@ class LinkAdd(TempEnv):
 
 class BlockedSites(TempEnv):
     def test_skip_after_two_blocks(self):
-        from aa import webforms
+        from aa.apply import webforms
         con = core.db()
         url = "https://wantapply.com/job-1"
         self.assertFalse(webforms.site_blocked(con, url))
@@ -494,7 +498,7 @@ class BlockedSites(TempEnv):
 class AlertsFolder(TempEnv):
     def test_move_uses_move_or_copy(self):
         from unittest import mock
-        from aa import inbox
+        from aa.apply import inbox
         im = mock.MagicMock()
         im.select.return_value = ("OK", [b"1"])
         im.uid.return_value = ("OK", [b""])
@@ -532,7 +536,7 @@ class Geo(TempEnv):
         self.assertEqual(geo.targets({"filters": {}}), [])
 
     def test_alert_suggestions_of_all_profiles(self):
-        from aa import inbox
+        from aa.apply import inbox
         con = core.db()
         core.kv_set(con, "profile_kv:грядки NL", json.dumps({"alert_suggestions": json.dumps([{"url": "https://www.youngcapital.nl/x"}])}))
         self.assertEqual(inbox._alert_domain(con, "mail.youngcapital.nl"), "suggested")
@@ -541,7 +545,8 @@ class Geo(TempEnv):
 
 class AdzunaAuto(TempEnv):
     def test_key_enables_for_supported_country(self):
-        from aa import registry, salary
+        from aa.collectors import registry
+        from aa.scoring import salary
         s = registry.BY_NAME["adzuna"]
         ctx = lambda b, cs: registry.Ctx(cfg={"salary": {"countries": cs}, "boards": b}, days=3, b=b)   # noqa: E731
         with mock.patch.object(salary, "_adzuna_key", return_value=("id", "key")), \
@@ -555,7 +560,7 @@ class AdzunaAuto(TempEnv):
 
 class EmptyFilters(TempEnv):
     def test_empty_exclude_does_not_match_everything(self):
-        from aa import filters
+        from aa.scoring import filters
         cfg = core.load_config()
         cfg["filters"].update(title_include=".", title_exclude="", exclude_employers="")
         v = core.Vacancy(id="x:1", source="ats", url="https://x", title="Senior Backend Engineer", company="X")
@@ -565,7 +570,7 @@ class EmptyFilters(TempEnv):
 
 class Original(TempEnv):
     def test_helpers(self):
-        from aa import original
+        from aa.apply import original
         self.assertEqual(original._slugs("Scout24 GmbH"), ["scout24"])
         self.assertIn("onlinedoctor", original._slugs("OnlineDoctor AG"))
         self.assertIn("rijk-zwaan", original._slugs("Rijk Zwaan Production B.V."))
@@ -573,7 +578,7 @@ class Original(TempEnv):
         self.assertFalse(original._same("Team Lead Engineering", "Software Architect (d/f/m)"))
 
     def test_needed_for_aggregators(self):
-        from aa import original
+        from aa.apply import original
         v = core.Vacancy(id="adzuna:NL:1", source="adzuna", url="https://www.adzuna.nl/details/1", title="X", company="Y",
                          extra={"apply_url": "https://www.adzuna.nl/land/ad/1"})
         self.assertTrue(original.needed(v))
@@ -582,7 +587,7 @@ class Original(TempEnv):
 
     def test_not_found_skips(self):
         from aa import pipeline as run
-        from aa import original
+        from aa.apply import original
         con = core.db()
         v = core.Vacancy(id="adzuna:NL:2", source="adzuna", url="https://www.adzuna.nl/details/2", title="Lead", company="Gone")
         core.upsert_vacancy(con, v)
@@ -596,7 +601,7 @@ class Original(TempEnv):
 
 class SalaryHint(TempEnv):
     def test_hint_from_similar_roles(self):
-        from aa import salary
+        from aa.scoring import salary
         con = core.db()
         for i, (t, lo, hi) in enumerate([("Team Lead Engineering", 90000, 110000), ("Engineering Team Lead", 95000, 115000),
                                          ("Team Lead Backend", 85000, 100000), ("Marketing Manager", 50000, 60000),
@@ -615,7 +620,7 @@ class SalaryHint(TempEnv):
 
 class OwnerReply(TempEnv):
     def test_reply_to_other_message_not_bound_to_question(self):
-        from aa import owner
+        from aa.apply import owner
         con = core.db()
         core.kv_set(con, "owner_q:50", json.dumps({"q": "Work authorisation?", "scope": "DE", "save": True}))
         core.kv_set(con, "owner_wait", "50")
@@ -649,7 +654,7 @@ class CompanyDiscovery(TempEnv):
                "fit": [{"title": f"Engineer {i}", "location": "Berlin", "text": ""} for i in range(60)]}
         visa = {"it": {"ats": "lever", "slug": "visa", "name": "Visa"}, "total": 20,
                 "fit": [{"title": "Backend Engineer", "location": "Amsterdam", "text": "We offer visa sponsorship"}]}
-        from aa import triage
+        from aa.scoring import triage
         with mock.patch.object(triage, "keep", return_value=None):          # модель не ответила: считаем все
             passed = dc._triaged([big, visa])
         self.assertEqual(passed, {"big": dc.PER_COMPANY, "visa": 1})       # от компании не больше PER_COMPANY
@@ -680,7 +685,7 @@ class CompanyDiscovery(TempEnv):
 
 class OwnerReplyDone(TempEnv):
     def test_reply_to_answered_question(self):
-        from aa import owner
+        from aa.apply import owner
         con = core.db()
         core.kv_set(con, "owner_q:60", json.dumps({"q": "Consent?", "scope": "везде", "save": False}))
         owner.take_reply(con, 60, "Yes")
@@ -716,7 +721,7 @@ class ForEachProfile(TempEnv):
 
 class TgContacts(unittest.TestCase):
     def test_author_in_url_and_mini_app_are_not_recruiters(self):
-        from aa.tg_dm import USER_RE
+        from aa.apply.tg_dm import USER_RE
         from aa.collectors.telegram import CONTACT_RE
         text = "https://teletype.in/@remoteit/FZu, https://t.me/tribute/app, пишите @jane_hr или t.me/bob_smith"
         self.assertEqual([m.group(1) for m in USER_RE.finditer(text)], ["jane_hr", "bob_smith"])
@@ -726,7 +731,7 @@ class TgContacts(unittest.TestCase):
 class RepostPages(unittest.TestCase):
     def test_teletype_link_needs_original(self):
         from unittest import mock
-        from aa import original
+        from aa.apply import original
         from aa.core import Vacancy
         v = Vacancy(id="tg:x/1", source="tg", url="https://t.me/x/1", title="Dev", extra={"apply_url": "https://teletype.in/@a/b"})
         self.assertTrue(original.needed(v))
@@ -745,7 +750,7 @@ class AnswersNoDuplicates(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from unittest import mock
-        from aa import owner
+        from aa.apply import owner
         p = Path(tempfile.mkdtemp()) / "answers.md"
         with mock.patch.object(owner, "ANSWERS", p):
             for _ in range(3):
@@ -760,7 +765,7 @@ class AnswersNoDuplicates(unittest.TestCase):
 class OriginalUnsure(unittest.TestCase):
     def test_blocked_site_not_found_goes_to_chrome_aggregator_is_closed(self):
         from unittest import mock
-        from aa import original
+        from aa.apply import original
         from aa.core import Vacancy
         blocked = Vacancy(id="x", source="tg", url="u", title="Dev", company="Acme", extra={"apply_url": "https://wantapply.com/dev"})
         agg = Vacancy(id="y", source="adzuna", url="https://www.adzuna.de/details/1", title="Dev", company="Acme")
@@ -772,7 +777,7 @@ class OriginalUnsure(unittest.TestCase):
 
     def test_bamboohr_jobs(self):
         from unittest import mock
-        from aa import original
+        from aa.apply import original
         c = mock.Mock()
         c.get.return_value = mock.Mock(status_code=200, json=lambda: {"result": [{"id": "178", "jobOpeningName": "Node.js Developer"}]})
         self.assertEqual(original._jobs(c, "bamboohr", "robo"), [("Node.js Developer", "https://robo.bamboohr.com/careers/178")])
@@ -781,7 +786,7 @@ class OriginalUnsure(unittest.TestCase):
 class CheckQueue(TempEnv):
     def test_closed_ats_vacancy_removed_aggregator_kept(self):
         from unittest import mock
-        from aa import original
+        from aa.apply import original
         con = core.db()
         for vid, url in (("a:1", "https://jobs.ashbyhq.com/Acme/1"), ("a:2", "https://www.adzuna.de/details/2"),
                          ("a:3", "https://boards.greenhouse.io/acme/jobs/3")):

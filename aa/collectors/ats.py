@@ -6,9 +6,9 @@ import re
 import time
 from typing import Iterator
 
-from .. import platforms
-from ..core import ROOT, Vacancy, db
-from .common import _client, _recent, log
+from aa import platforms
+from aa.core import ROOT, Vacancy, db
+from aa.collectors.common import _client, _recent, log
 
 
 ATS_KINDS = platforms.names()
@@ -92,7 +92,7 @@ NEW_PER_COMPANY = 10   # крупная компания не забивает �
 def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
     """Вакансии с карьерных страниц; одинаковые вакансии одной компании по разным странам склеиваются в одну.
     Представитель группы: вакансия с наименьшим id, чтобы от прогона к прогону он не менялся."""
-    from .. import geo
+    from aa import geo
     where = geo.targets(cfg)   # профиль «только эти страны»: вакансии из других стран не оцениваем
     groups: dict[str, list[Vacancy]] = {}
     for v in _ats_raw(cfg, days, title_re):
@@ -150,18 +150,7 @@ def _ats_raw(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
             time.sleep(0.5)
 
 
-# Совместимость со старыми именами (aa/boards.py, scripts/discover_companies.py)
-ATS_FEED = {n: getattr(platforms.get(n), "FEED", "") for n in platforms.names() if getattr(platforms.get(n), "FEED", "")}
-
-
-def ats_feed(c, kind: str, slug: str) -> tuple[str, list[dict]]:
-    """Вакансии компании в одном виде: см. aa/platforms/__init__.py."""
-    return platforms.feed(c, kind, slug)
-
-
 def ats_details(v: Vacancy) -> Vacancy:
     """Дозагрузить текст вакансии, если система отдаёт его только по одной (Greenhouse, SmartRecruiters)."""
     return platforms.details(v)
 
-
-sr_details = ats_details

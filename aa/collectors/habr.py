@@ -6,8 +6,8 @@ from typing import Iterator
 
 from bs4 import BeautifulSoup
 
-from ..core import Vacancy
-from .common import _client, _recent, log
+from aa.core import Vacancy
+from aa.collectors.common import _client, _recent, log
 
 
 def habr(queries: list[str], days: int) -> Iterator[Vacancy]:

@@ -9,13 +9,13 @@ import re
 import threading
 
 
-from .. import bot
-from ..core import EMAIL_RE, apply_route, db, kv_set, now_iso, set_status
-from ..i18n import N_, tr
+from aa import bot
+from aa.core import EMAIL_RE, apply_route, db, kv_set, now_iso, set_status
+from aa.i18n import N_, tr
 
 log = logging.getLogger("aa.bot")
 
-from ..registry import TITLES as SOURCE_NAMES   # названия источников из реестра
+from aa.collectors.registry import TITLES as SOURCE_NAMES   # названия источников из реестра
 
 def forms_howto() -> str:
     """Подсказка для форм в Chrome. AA_SSH в .env: ваша команда подключения к серверу (например ssh root@1.2.3.4)."""
@@ -42,7 +42,7 @@ def vacancy_card(row) -> tuple[str, list]:
     route = apply_route(row)
     lines.append(f"🔗 {bot.esc(extra.get('post') or row['url'])}")
     if route == "dm":
-        from ..tg_dm import recruiter_username
+        from aa.apply.tg_dm import recruiter_username
         user = recruiter_username(f"{row['contact'] or ''} {b.get('contact') or ''}", extra.get("channel", ""))
         lines.append(tr("✈️ Отклик: написать в Telegram @{p0}", p0=bot.esc(user)))
     elif route == "form":
@@ -55,7 +55,7 @@ def vacancy_card(row) -> tuple[str, list]:
         if extra.get("thin"):
             lines.append(tr("⚠️ Сайт не отдал описание боту: оценка только по названию, письмо общее. Проверьте вакансию по ссылке."))
     elif route == "hh":
-        from ..core import hh_link_id
+        from aa.core import hh_link_id
         lines.append(tr("🤖 Отклик: бот сам откликнется на hh в рабочие часы (https://hh.ru/vacancy/{p0})", p0=hh_link_id(row)))
     elif route == "email":
         m = EMAIL_RE.search(f"{row['contact'] or ''} {b.get('contact') or ''}")
@@ -90,7 +90,7 @@ FILTER_ROWS = (("a", "d", "f", "o"),)   # четыре кнопки: больш�
 
 def _menu_title(flt: str) -> str:
     """Подпись вкладки очереди и чьи в ней вакансии, если профилей несколько."""
-    from .. import profiles
+    from aa import profiles
     if len(set(profiles.names()) | {profiles.active()}) < 2:
         return tr(MENU_TITLES[flt])
     return tr("{p0} · профиль «{p1}»", p0=tr(MENU_TITLES[flt]), p1=bot.esc(profiles.active()))
@@ -98,7 +98,7 @@ def _menu_title(flt: str) -> str:
 
 def _chat_rows(con) -> list:
     """Ответы работодателей на hh, где что-то нужно от владельца: сначала «нужен ваш ответ», потом черновики."""
-    from ..profiles import mine
+    from aa.profiles import mine
     cond, arg = mine(con)
     return con.execute(f"SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') AND {cond} "
                        "ORDER BY status='alerted' DESC, created_at DESC", arg).fetchall()
@@ -151,12 +151,12 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
         text = tr("{p0}📥 <b>Очередь</b> · {p1} · {p2} из {p3}\n\n{p4}", p0=header, p1=_menu_title(flt), p2=pos + 1, p3=n, p4=menu_chat_card(row))
         tail = f"c{row['rowid']}:{flt}:{pos}"
         first = (tr("✅ Отправить"), f"m:send:{tail}") if row["answer"] else (tr("✍️ Черновик"), f"m:draft:{tail}")
-        from .. import forms
-        locked = forms.blocked(con, row["rowid"])
+        from aa.apply import hr_forms
+        locked = hr_forms.blocked(con, row["rowid"])
         if locked:   # анкета закрыта входом в Google: черновик не сделать, сразу говорим, что делать
             text = (text + tr("\n\n🔒 <b>Анкета требует входа в Google</b>: бот её прочитать не может. Заполните в своём "
                               "браузере или через Claude in Chrome: {p0}", p0=bot.esc(locked)))[:4090]
-        form = [[(tr("📝 Ответы на анкету"), f"m:form:{tail}")]] if forms.form_url(row["question"]) and not locked else []
+        form = [[(tr("📝 Ответы на анкету"), f"m:form:{tail}")]] if hr_forms.form_url(row["question"]) and not locked else []
         return text[:4090], [nav, *form, [first, (tr("✏️ Править"), f"m:edit:{tail}")],
                              [(tr("👌 Сделал сам"), f"m:done:{tail}"), (tr("⏭ Убрать"), f"m:skip:{tail}")], *filters]
     body, _ = vacancy_card(row)
@@ -173,7 +173,7 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
     if route == "dm":  # есть рекрутёр: бот сам напишет ему с аккаунта владельца
         buttons.insert(1, [(tr("✈️ Написать рекрутёру"), f"m:dm:{tail}")])
     elif route == "email":  # в посте только почта: бот отправит письмо с резюме с ящика владельца
-        from .. import mail
+        from aa.apply import mail
         if mail.configured():
             buttons.insert(1, [(tr("📧 Отправить письмо"), f"m:mail:{tail}")])
     return text, buttons
@@ -205,7 +205,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
         kv_set(con, "await_edit", f"c:{row['chat_id']}:{row['message_id']}")
         return tr("✏️ пришлите новый текст ответа следующим сообщением")
     if action == "draft":
-        from .. import brain
+        from aa.scoring import brain
         vac, _, comp = (row["vacancy"] or "").partition(" — ")
         try:
             res = brain.answer_chats([{"chat_id": row["chat_id"], "message_id": row["message_id"], "is_bot": False,
@@ -221,7 +221,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
     if action == "send":
         if not row["answer"]:
             return tr("❌ нет текста ответа")
-        from .. import hh
+        from aa.apply import hh
         try:
             cid = row["chat_id"]
             hh.send_chat(hh.tool(), cid if str(cid).startswith("n") else int(cid), row["answer"])
@@ -234,17 +234,17 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
 
 def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) -> tuple[str, list]:
     """Черновик ответов на анкету от HR: страницы с вопросами и ответами. Отправляет форму владелец сам."""
-    from .. import forms
+    from aa.apply import hr_forms
     con = db()
     row = con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rid,)).fetchone()
     back = [(tr("↩️ К сообщению работодателя"), f"m:go:{flt}:{pos}")]
     if not row:
         return tr("Чат не найден."), [back]
-    d = forms.draft(con, row, fresh)
+    d = hr_forms.draft(con, row, fresh)
     title = tr("📝 <b>Черновик анкеты</b> · {p0}", p0=bot.esc(row['vacancy']))
     if d.get("error"):
         return f"{title}\n\n❌ {bot.esc(d['error'])}" + (f"\n{bot.esc(d['url'])}" if d.get("url") else ""), [back]
-    pgs = forms.pages(d)
+    pgs = hr_forms.pages(d)
     page %= len(pgs)
     check = sum(1 for i in d["items"] if i["check"])
     head = tr("{p0}\nВопросов: {p1}, из них проверить: {p2} (помечены ⚠️)", p0=title, p1=len(d['items']), p2=check)
@@ -275,13 +275,13 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
     note = ""
     parts = key.split(":")
     if action in ("form", "fedit", "fnew"):   # черновик анкеты от HR
-        from .. import forms
+        from aa.apply import hr_forms
         rid, flt, pos = parts[0][1:], parts[1], int(parts[2] or 0)
         page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         if action == "fedit":
             kv_set(con, "await_edit", f"f:{rid}")
             note = tr("✏️ Пришлите сообщение вида «7: новый ответ». Для вариантов: текст варианта, несколько через точку с запятой.")
-        slow = action == "fnew" or (action == "form" and forms.get(con, rid) is None)
+        slow = action == "fnew" or (action == "form" and hr_forms.get(con, rid) is None)
         if slow:
             note = tr("📝 Читаю анкету и пишу ответы, это около минуты. Черновик появится в этом сообщении.")
         try:
@@ -314,12 +314,12 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
             kv_set(con, "await_edit", f"v:{rid}")
             note = tr("✏️ пришлите новый текст письма следующим сообщением")
         elif action == "dm":
-            from .. import tg_dm
+            from aa.apply import tg_dm
             note = tg_dm.queue_dm(con, row)
             if note.startswith("✈️"):
                 note += tr(". Сообщение уйдёт в рабочие часы (11-19 МСК), о доставке напишу.")
         elif action == "mail":
-            from .. import mail
+            from aa.apply import mail
             note = mail.queue(con, row)
             if note.startswith("📧"):
                 note += tr(". Письмо с резюме уйдёт в течение 15 минут, об отправке напишу.")

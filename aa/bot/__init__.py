@@ -8,7 +8,7 @@ import time
 
 import httpx
 
-from ..core import db, kv_get, kv_set
+from aa.core import db, kv_get, kv_set
 
 log = logging.getLogger("aa.bot")
 
@@ -78,6 +78,11 @@ def esc(s) -> str:
 
 
 # Очередь и команды: модули пакета. Импорт в конце: им нужен транспорт выше (bot.send и т.д.).
-from .queue import (chat_card, forms_howto, form_view, menu_view, send_menu, vacancy_card)  # noqa: E402,F401
-from .commands import (COMMANDS, handle_callback, handle_text, start_claude, live_text, main_view,  # noqa: E402,F401
-                       process_updates, run_in_progress, serve_forever, set_commands, stats_view)
+from aa.bot.queue import chat_card, form_view, forms_howto, menu_view, send_menu, vacancy_card  # noqa: E402
+from aa.bot.commands import (COMMANDS, handle_callback, handle_text, live_text, main_view,  # noqa: E402
+                             process_updates, run_in_progress, serve_forever, set_commands, start_claude, stats_view)
+
+__all__ = ["api", "chat_id", "send", "send_photo", "alert_once", "alert_clear", "esc",
+           "chat_card", "form_view", "forms_howto", "menu_view", "send_menu", "vacancy_card",
+           "COMMANDS", "handle_callback", "handle_text", "live_text", "main_view", "process_updates",
+           "run_in_progress", "serve_forever", "set_commands", "start_claude", "stats_view"]

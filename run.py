@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from aa import bot  # noqa: E402
 from aa.core import db, load_config, load_env, setup_logging  # noqa: E402
-from aa.formqueue import forms_list, forms_mark  # noqa: E402
+from aa.apply.formqueue import forms_list, forms_mark  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 from aa.pipeline import cmd_run, cmd_watch, for_each_profile  # noqa: E402
 from aa.report import incidents_text, stats_text  # noqa: E402
@@ -55,7 +55,7 @@ def main() -> None:
     elif args.cmd == "forms":
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd == "salary-hint":   # salary-hint DE "Team Lead Engineering": рыночная вилка для формы
-        from aa import salary
+        from aa.scoring import salary
         h = salary.form_hint(args.target or "", " ".join(args.rest or []))
         if args.value:   # для форм: только середина рынка числом; данных мало — код выхода 1
             if not h:
@@ -64,8 +64,8 @@ def main() -> None:
         else:
             print(salary.hint_text(h))
     elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
-        from aa import webforms
-        from aa.owner import ANSWERS
+        from aa.apply import webforms
+        from aa.apply.owner import ANSWERS
         print(webforms.contacts_text())
         print("\n===== answers.md =====\n" + (ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""))
     elif args.cmd in ("forms-done", "forms-skip"):
@@ -79,23 +79,23 @@ def main() -> None:
         from aa import platforms
         print(platforms.forms_notes(args.target, chrome="chrome" in args.rest) or tr("особенностей этой площадки не записано"))
     elif args.cmd == "check-queue":   # раз в день: снять из очереди вакансии, закрытые у работодателя
-        from aa import original
+        from aa.apply import original
 
-        def check():   # очередь у каждого профиля своя (aa/profiles.py), проверяем все включённые
+        def check():   # очередь у каждого профиля своя (aa/profiles/__init__.py), проверяем все включённые
             gone = original.check_queue(db())
             print(tr("снято закрытых: {p0}", p0=len(gone)) + "".join("\n- " + t for t in gone))
         for_each_profile(check, args)
     elif args.cmd == "setup":
         # первый запуск: токен бота и владелец; дальше настройка продолжается в боте (/setup)
-        from aa import setup_wizard
+        from aa.bot import setup_wizard
         setup_wizard.terminal()
     elif args.cmd == "salary":
         # пороги зарплаты: текущие и по рынку; предложение уходит в бот
-        from aa import salary
+        from aa.scoring import salary
         print(salary.propose(load_config(), force=True))
     elif args.cmd == "forms-auto":
         # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]; без v123 — по всем профилям в работе
-        from aa import webforms
+        from aa.apply import webforms
 
         def one():
             dry = args.dry_run or not load_config().get("mode", {}).get("live", False)

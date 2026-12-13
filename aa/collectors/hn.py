@@ -6,8 +6,8 @@ import re
 from typing import Iterator
 
 
-from ..core import Vacancy, strip_html
-from .common import _client, _parse_money, _recent
+from aa.core import Vacancy, strip_html
+from aa.collectors.common import _client, _parse_money, _recent
 
 
 def hn_hiring(days: int) -> Iterator[Vacancy]:

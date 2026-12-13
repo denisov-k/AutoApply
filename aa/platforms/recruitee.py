@@ -1,7 +1,7 @@
 """Recruitee (*.recruitee.com)."""
 from __future__ import annotations
 
-from ..core import strip_html
+from aa.core import strip_html
 
 NAME = "recruitee"
 HOSTS = r"recruitee\.com"

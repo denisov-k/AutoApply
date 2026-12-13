@@ -17,7 +17,7 @@ import re
 import threading
 from pathlib import Path
 
-from .core import ROOT, WORK_DIR, db, kv_get, kv_set
+from aa.core import ROOT, WORK_DIR, db, kv_get, kv_set
 
 log = logging.getLogger("aa.i18n")
 LANGS = {"ru": "Русский", "en": "English", "de": "Deutsch", "nl": "Nederlands", "pl": "Polski", "fr": "Français",
@@ -131,7 +131,7 @@ def msgids() -> list[str]:
 
 def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]:
     """Перевести недостающие шаблоны на язык code. Возвращает (переведено, не удалось)."""
-    from . import llm
+    from aa import llm
     if code == "ru" or code not in LANGS:
         return 0, 0
     with _lock:

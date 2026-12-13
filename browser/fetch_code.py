@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import load_env  # noqa: E402
-from aa.mail import folders, imap, msg_text  # noqa: E402
+from aa.apply.mail import folders, imap, msg_text  # noqa: E402
 
 CODE_RE = re.compile(r"(?<![\d#])(\d{4,8})(?!\d)")
 NEAR_RE = re.compile(r"(?:код|code|пароль|password|pin)\D{0,40}?(?<!\d)(\d{4,8})(?!\d)", re.I)

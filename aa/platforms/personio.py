@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from ..core import strip_html
+from aa.core import strip_html
 
 NAME = "personio"
 HOSTS = r"personio\.(de|com)"

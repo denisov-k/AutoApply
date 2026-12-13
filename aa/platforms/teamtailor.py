@@ -4,7 +4,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
-from ..core import strip_html
+from aa.core import strip_html
 
 NAME = "teamtailor"
 HOSTS = r"teamtailor\.com"

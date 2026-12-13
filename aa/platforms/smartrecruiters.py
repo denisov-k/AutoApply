@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from ..core import strip_html
+from aa.core import strip_html
 
 NAME = "smartrecruiters"
 HOSTS = r"smartrecruiters\.com"
@@ -47,7 +47,7 @@ def feed(c, slug: str) -> tuple[str, list[dict]]:
 
 def details(v):
     """Текст вакансии SmartRecruiters отдаёт только по одной."""
-    from ..collectors.common import _client
+    from aa.collectors.common import _client
     ref = v.extra.pop("ref", None)
     v.extra.pop("needs_details", None)
     if not ref:

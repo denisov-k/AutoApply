@@ -1,7 +1,7 @@
 """BambooHR (*.bamboohr.com/careers)."""
 from __future__ import annotations
 
-from . import slug_title
+from aa.platforms import slug_title
 
 NAME = "bamboohr"
 HOSTS = r"bamboohr\.com"

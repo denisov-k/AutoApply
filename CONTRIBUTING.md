@@ -14,7 +14,7 @@ python -m unittest discover -s tests
 
 ## Новый источник вакансий
 
-Модуль со сборщиком в `aa/collectors/`, запись `Source` в `aa/registry.py` и тест на сохранённом ответе источника.
+Модуль со сборщиком в `aa/collectors/`, запись `Source` в `aa/collectors/registry.py` и тест на сохранённом ответе источника.
 Подробно: [docs/sources.md](docs/sources.md#как-добавить-источник).
 
 ## Новая строка интерфейса бота

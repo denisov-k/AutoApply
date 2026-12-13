@@ -7,8 +7,8 @@ from urllib.parse import quote_plus
 
 from bs4 import BeautifulSoup
 
-from ..core import Vacancy
-from .common import _client, _parse_money, log
+from aa.core import Vacancy
+from aa.collectors.common import _client, _parse_money, log
 
 
 def linkedin(queries: list[str], days: int) -> Iterator[Vacancy]:

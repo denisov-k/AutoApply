@@ -8,7 +8,8 @@ from base import TempEnv
 
 import httpx
 
-from aa import agent, core, llm, providers
+from aa.llm import agent, providers
+from aa import core, llm
 
 
 def resp(body: dict) -> bytes:
@@ -108,7 +109,7 @@ class Agent(TempEnv):
 
 class MCP(TempEnv):
     def test_client_with_fake_server(self):
-        from aa.mcp_client import MCPClient
+        from aa.llm.mcp_client import MCPClient
         c = MCPClient(sys.executable, [str(Path(__file__).with_name("fake_mcp_server.py"))], timeout=20)
         try:
             self.assertEqual([t["name"] for t in c.tools()], ["echo"])

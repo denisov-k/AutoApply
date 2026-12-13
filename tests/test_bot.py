@@ -25,7 +25,7 @@ class Router(TempEnv):
     def test_longer_prefix_wins(self):
         names = [p for p, _ in bot.COMMANDS]
         self.assertLess(names.index("/profiles"), names.index("/profile"))
-        with mock.patch("aa.profile_wizard.start") as start:
+        with mock.patch("aa.profiles.profile_wizard.start") as start:
             bot.handle_text(msg("/profile"))
         start.assert_called_once()
 
@@ -35,7 +35,7 @@ class Router(TempEnv):
 
     def test_secret_await_deletes_message_and_skips_forms(self):
         core.kv_set(self.con, "await_edit", "w:mail_pass")
-        with mock.patch("aa.setup_wizard.on_text") as on_text, mock.patch("aa.owner.take_reply") as take:
+        with mock.patch("aa.bot.setup_wizard.on_text") as on_text, mock.patch("aa.apply.owner.take_reply") as take:
             bot.handle_text(msg("app-password"))
         on_text.assert_called_once_with("mail_pass", "app-password")
         take.assert_not_called()                       # пароль не уходит в ответ на вопрос из формы
@@ -44,14 +44,14 @@ class Router(TempEnv):
 
     def test_non_secret_await(self):
         core.kv_set(self.con, "await_edit", "s:")
-        with mock.patch("aa.salary.on_text", return_value="ok") as on_text, mock.patch("aa.owner.take_reply", return_value=None):
+        with mock.patch("aa.scoring.salary.on_text", return_value="ok") as on_text, mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot.handle_text(msg("300000"))
         on_text.assert_called_once()
         self.assertNotIn("deleteMessage", self.api)
 
     def test_unknown_await_is_reset(self):
         core.kv_set(self.con, "await_edit", "zz:1")
-        with mock.patch("aa.owner.take_reply", return_value=None):
+        with mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot.handle_text(msg("привет"))
         self.assertEqual(core.kv_get(self.con, "await_edit"), "")
         self.assertEqual(self.sent, ["CLAUDE:привет"])
@@ -62,13 +62,13 @@ class Router(TempEnv):
 
     def test_cookies_file_goes_to_site_import(self):
         core.kv_set(core.db(), "await_edit", "w:cookies_habr")
-        with mock.patch("aa.site_accounts.on_cookies") as on_cookies:
+        with mock.patch("aa.bot.site_accounts.on_cookies") as on_cookies:
             bot.handle_text(msg(document={"file_id": "x", "file_name": "cookies.txt"}))
         on_cookies.assert_called_once()
         self.assertEqual(on_cookies.call_args[0][1], "habr")
 
     def test_callback_dispatch(self):
-        with mock.patch("aa.setup_wizard.on_button", return_value="готово") as on_button:
+        with mock.patch("aa.bot.setup_wizard.on_button", return_value="готово") as on_button:
             bot.handle_callback({"id": "1", "data": "w:prs:основной", "message": {"chat": {"id": 1}, "message_id": 5}})
         on_button.assert_called_once_with("prs", "основной")
         self.assertIn("answerCallbackQuery", self.api)
@@ -190,7 +190,7 @@ class KeyAwait(TempEnv):
     def test_chat_message_is_not_a_key(self):
         con = core.db()
         core.kv_set(con, "await_edit", "w:key_superjob")
-        with mock.patch("aa.keys.on_text") as on_text, mock.patch("aa.owner.take_reply", return_value=None):
+        with mock.patch("aa.keys.on_text") as on_text, mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot.handle_text(msg("как дела?"))
         on_text.assert_not_called()
         self.assertNotIn("deleteMessage", self.api)                      # обычное сообщение не удаляется
@@ -260,7 +260,7 @@ class InstallVsSettings(TempEnv):
             self._patches.append(p)
 
     def test_install_button_only_while_steps_left(self):
-        from aa import setup_wizard
+        from aa.bot import setup_wizard
         with mock.patch.object(setup_wizard, "steps", return_value=(["x"], [[("a", "w:hh:")]])):
             datas = [d for row in bot.main_view(core.db())[1] for _, d in row]
         self.assertIn("mn:setup:", datas)
@@ -271,13 +271,13 @@ class InstallVsSettings(TempEnv):
         self.assertIn("mn:go:profile", datas)
 
     def test_settings_screen(self):
-        from aa import setup_wizard
+        from aa.bot import setup_wizard
         text, rows = setup_wizard.settings()
         datas = [d for row in rows for _, d in row]
         for d in ("mn:lang:", "mn:live:", "mn:go:accounts", "mn:go:main"):
             self.assertIn(d, datas)
         self.assertNotIn("w:profile:", datas)                       # профильное не в общей настройке
-        from aa.screens import profile_view
+        from aa.bot.screens import profile_view
         text, rows = profile_view(core.db())
         pdatas = [d for row in rows for _, d in row]
         for d in ("w:facts:", "w:profile:", "mn:alerts:", "w:pf_lists:", "mn:salary:", "mn:go:profiles", "mn:go:main"):
@@ -314,10 +314,10 @@ class Navigation(TempEnv):
 
 class FormDraftButton(TempEnv):
     def test_slow_draft_runs_in_background(self):
-        from aa import forms
+        from aa.apply import hr_forms
         calls = []
         started = []
-        with mock.patch.object(forms, "get", return_value=None), mock.patch.object(bot, "api", lambda m, **kw: calls.append(m) or {}), \
+        with mock.patch.object(hr_forms, "get", return_value=None), mock.patch.object(bot, "api", lambda m, **kw: calls.append(m) or {}), \
                 mock.patch.object(bot_queue, "form_view", return_value=("т", [])) as fv, \
                 mock.patch.object(bot_queue.threading, "Thread", lambda target, daemon: started.append(target) or mock.Mock()):
             bot.handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
@@ -326,8 +326,8 @@ class FormDraftButton(TempEnv):
         self.assertEqual(len(started), 1)
 
     def test_cached_draft_opens_at_once(self):
-        from aa import forms
-        with mock.patch.object(forms, "get", return_value={"items": []}), mock.patch.object(bot, "api", return_value={}), \
+        from aa.apply import hr_forms
+        with mock.patch.object(hr_forms, "get", return_value={"items": []}), mock.patch.object(bot, "api", return_value={}), \
                 mock.patch.object(bot_queue, "form_view", return_value=("т", [])) as fv:
             bot.handle_callback({"id": "1", "data": "m:form:c5:a:0", "message": {"chat": {"id": 1}, "message_id": 2}})
         fv.assert_called_once()
@@ -335,7 +335,7 @@ class FormDraftButton(TempEnv):
 
 class LockedForm(TempEnv):
     def test_card_shows_lock_instead_of_button(self):
-        from aa import forms
+        from aa.apply import hr_forms
         con = core.db()
         con.execute("INSERT INTO chat_replies (chat_id, message_id, vacancy, question, answer, status, created_at) VALUES (?,?,?,?,?,?,?)",
                     ("n1", 1, "ML Engineer — Х", "Работодатель: заполните https://forms.gle/abc", "Спасибо", "pending", "2026"))
@@ -347,10 +347,10 @@ class LockedForm(TempEnv):
         text, buttons = bot.menu_view("a", 0)
         self.assertNotIn("m:form:", str(buttons))
         self.assertIn("входа в Google", text)
-        self.assertEqual(forms.blocked(con, rid), "https://forms.gle/abc")
+        self.assertEqual(hr_forms.blocked(con, rid), "https://forms.gle/abc")
 
     def test_profile_screen_has_no_duplicate_new(self):
-        from aa.screens import profile_view
+        from aa.bot.screens import profile_view
         (self.tmp / "config.toml").write_bytes((core.ROOT / "config.example.toml").read_bytes())
         with mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"):
             _, rows = profile_view(core.db())

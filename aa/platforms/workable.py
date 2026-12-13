@@ -1,7 +1,7 @@
 """Workable (apply.workable.com)."""
 from __future__ import annotations
 
-from ..core import strip_html
+from aa.core import strip_html
 
 NAME = "workable"
 HOSTS = r"workable\.com"

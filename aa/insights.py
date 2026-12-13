@@ -10,8 +10,8 @@ from __future__ import annotations
 import html
 import time
 
-from .core import db, kv_get, kv_set
-from .i18n import tr
+from aa.core import db, kv_get, kv_set
+from aa.i18n import tr
 
 WINDOW_DAYS = 60
 MIN_INVITES = 3   # меньше — выводы о том, что работает, делать рано
@@ -32,7 +32,7 @@ PROMPT = """Кандидат откликается на вакансии авт
 
 
 def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
-    from .profiles import mine
+    from aa.profiles import mine
     cond, arg = mine(con)
     rows = con.execute(f"SELECT id, source, title, company, score, hh_state FROM vacancies WHERE status IN ('applied','done') "
                        f"AND applied_at > datetime('now','-{int(days)} days') AND {cond}", arg).fetchall()
@@ -64,8 +64,8 @@ def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
 
 def advice(con=None, days: int = WINDOW_DAYS) -> str:
     """Что поправить в критериях: ИИ сравнивает приглашённые и отклонённые отклики. "" если приглашений мало."""
-    from . import llm
-    from .core import PROFILE
+    from aa import llm
+    from aa.core import PROFILE
     con = con or db()
     items = outcomes(con, days)
     inv = [x for x in items if x["result"] == "invite"]
@@ -84,7 +84,7 @@ def advice(con=None, days: int = WINDOW_DAYS) -> str:
 def weekly() -> None:
     """Из watch: по понедельникам после 10:00 МСК, раз в неделю."""
     from datetime import datetime, timedelta, timezone
-    from . import bot
+    from aa import bot
     now = datetime.now(timezone(timedelta(hours=3)))
     con = db()
     if now.weekday() != 0 or now.hour < 10:
@@ -92,7 +92,7 @@ def weekly() -> None:
     if time.time() - float(kv_get(con, "insights_sent", "0") or 0) < 6 * 86400:
         return
     kv_set(con, "insights_sent", str(time.time()))
-    from .report import stats_text
+    from aa.report import stats_text
     if outcomes(con, 7) or outcomes(con):
         bot.send(tr("🗓 <b>Итоги недели</b>\n\n") + stats_text(con, 7))
         tip = advice(con)

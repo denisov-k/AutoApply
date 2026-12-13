@@ -12,12 +12,12 @@ import re
 import time
 import traceback
 
-from . import bot, brain, filters
-from .core import (ROOT, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, log_incident, now_iso,
-                   set_status, upsert_vacancy)
-from .formqueue import queue_form
-from .i18n import N_, tr
-from .registry import NAMES as ALL_SOURCES   # порядок сбора из реестра источников
+from aa import bot
+from aa.scoring import brain, filters
+from aa.core import ROOT, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, log_incident, now_iso, set_status, upsert_vacancy
+from aa.apply.formqueue import queue_form
+from aa.i18n import N_, tr
+from aa.collectors.registry import NAMES as ALL_SOURCES   # порядок сбора из реестра источников
 
 log = logging.getLogger("aa")
 LOCK = ROOT / "work" / "run.lock"
@@ -51,9 +51,9 @@ def row_to_vac(r) -> Vacancy:
 # ---------------------------------------------------------------- 1. сбор
 
 def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_tool) -> None:
-    """Сбор по реестру источников (aa/registry.py)."""
-    from aa import registry
-    from aa import sources as by_country
+    """Сбор по реестру источников (aa/collectors/registry.py)."""
+    from aa.collectors import registry
+    from aa.collectors import by_country
     con = db()
     b = dict(cfg["boards"])
     for src in by_country.auto(cfg, con):   # источники по стране пользователя, если не выключены явно
@@ -85,9 +85,9 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
 # ---------------------------------------------------------------- 2. предфильтр + детали
 
 def _to_original(con, v) -> bool:
-    """Ссылка агрегатора или закрытого сайта: найти оригинал у работодателя (aa/original.py). False: не нашёлся,
+    """Ссылка агрегатора или закрытого сайта: найти оригинал у работодателя (aa/apply/original.py). False: не нашёлся,
     вакансия снята (у работодателя её нет, скорее всего закрыта или только у агентства)."""
-    from aa import original
+    from aa.apply import original
     if not original.needed(v):
         return True
     url = original.resolve(v)
@@ -106,10 +106,10 @@ def _to_original(con, v) -> bool:
 
 
 def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
-    from aa import registry
+    from aa.collectors import registry
     con = db()
     ctx = registry.Ctx(cfg=cfg, days=cfg["limits"]["lookback_days"], b=cfg.get("boards", {}), hh_tool=hh_tool)
-    from aa import triage
+    from aa.scoring import triage
     rows = con.execute("SELECT * FROM vacancies WHERE status='new' ORDER BY found_at DESC").fetchall()
     use_triage = triage.enabled(cfg)
     passed, cands = 0, []
@@ -120,7 +120,7 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
             set_status(con, v.id, "filtered", reason)
             continue
         cands.append(v)
-    if use_triage and cands:   # названия смотрит модель (aa/triage.py); не ответила: регулярка title_include
+    if use_triage and cands:   # названия смотрит модель (aa/scoring/triage.py); не ответила: регулярка title_include
         kept = triage.keep(cands)
         if kept is None:
             kept = {v.id for v in cands if filters.prefilter(v, cfg)[0]}
@@ -132,7 +132,7 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
         cands = [v for v in cands if v.id in kept]
     for v in cands:
         try:
-            v = registry.details(v, ctx)   # дочитать вакансию (aa/registry.py)
+            v = registry.details(v, ctx)   # дочитать вакансию (aa/collectors/registry.py)
             if v.source == "hh":
                 if v.extra.get("archived"):
                     set_status(con, v.id, "filtered", "архивная")
@@ -223,7 +223,7 @@ def score(cfg: dict, stats: dict, errors: list[str]) -> None:
 
 def apply_with_test(hh_tool, v: Vacancy, resume_id: str, letter: str, errors: list[str]) -> str:
     """Отклик на вакансию с тестом: вопросы → ИИ отвечает по профилю → отправка."""
-    from aa import hh
+    from aa.apply import hh
     try:
         payload, questions, referer = hh.get_test(hh_tool, v.extra["hh_id"], resume_id, letter)
         answers = brain.answer_test(v.title, questions)
@@ -240,7 +240,7 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     lim = cfg["limits"]
     resumes = {}
     if hh_tool is not None:
-        from aa import hh
+        from aa.apply import hh
         try:
             resumes = hh.resume_map(hh_tool, cfg)
         except Exception as e:  # noqa: BLE001
@@ -251,7 +251,7 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     for r in rows:
         v = row_to_vac(r)
         if v.source == "tg":
-            from aa import tg_dm
+            from aa.apply import tg_dm
             tgc = cfg["telegram"]
             user = tg_dm.recruiter_username(v.contact or (json.loads(r["brain"] or "{}").get("contact") or ""), v.extra.get("channel", ""))
             if tgc.get("auto_dm") and tg_dm.configured() and user and (r["score"] or 0) >= tgc.get("auto_dm_min_score", 65) and not dry:
@@ -310,7 +310,7 @@ def crossmatch_hh(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool)
     Нет контакта — hh-копия единственный канал, вакансия становится 'applied'."""
     if hh_tool is None or dry or not in_work_hours(cfg):
         return
-    from aa import hh
+    from aa.apply import hh
     con = db()
     resumes = hh.resume_map(hh_tool, cfg)
     done = 0
@@ -384,7 +384,7 @@ def push_queue(cfg: dict, stats: dict) -> None:
 def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     if hh_tool is None:
         return
-    from aa import hh
+    from aa.apply import hh
     con = db()
     try:
         pending = hh.pending_chats(hh_tool)
@@ -475,15 +475,15 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
                           (c["chat_id"], c["message_id"])).fetchone()
         if row:
             try:
-                from aa import forms
-                d = forms.draft(con, row)
+                from aa.apply import hr_forms
+                d = hr_forms.draft(con, row)
                 stats["forms_drafted"] = stats.get("forms_drafted", 0) + (0 if d.get("error") else 1)
             except Exception as e:  # noqa: BLE001
                 log.warning("черновик анкеты %s: %s", c["chat_id"], e)
 
 
 def alert_chat(hh_tool, c: dict, head: str) -> None:
-    from aa import hh
+    from aa.apply import hh
     link = hh.chat_link(hh_tool, c["chat_id"])
     last = c["history"].rsplit("\n", 1)[-1] if c["history"] else ""
     text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=bot.esc(c['vacancy']), p2=bot.esc(c['company']), p3=bot.esc(last[-1200:]), p4=bot.esc(link)))
@@ -496,10 +496,10 @@ def alert_chat(hh_tool, c: dict, head: str) -> None:
 def track(stats: dict, errors: list[str], hh_tool) -> None:
     if hh_tool is None:
         return
-    from aa import hh
+    from aa.apply import hh
     con = db()
     changed = {"invitation": 0, "discard": 0}
-    prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/interview.py)
+    prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/apply/interview.py)
     try:
         for n in hh.negotiations(hh_tool):
             vid = f"hh:{(n.get('vacancy') or {}).get('id')}"
@@ -523,7 +523,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
         errors.append(f"статусы hh: {e}")
     for vid in prep:
         try:
-            from aa import interview
+            from aa.apply import interview
             interview.prepare(vid)
         except Exception as e:  # noqa: BLE001
             errors.append(f"подготовка к собеседованию: {e}")
@@ -535,7 +535,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
 
 def hh_login_ok(t) -> bool:
     """Проверка входа в hh. Два провала подряд (не сетевой сбой) → предупреждение владельцу."""
-    from aa import hh
+    from aa.apply import hh
     from aa.core import kv_get, kv_set
     ok = hh.is_logged_in(t)
     con = db()
@@ -604,7 +604,7 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
 
 
 def for_each_profile(fn, args) -> None:
-    """Выполнить fn по очереди для каждого профиля «в работе» (aa/profiles.py), затем вернуть активный профиль."""
+    """Выполнить fn по очереди для каждого профиля «в работе» (aa/profiles/__init__.py), затем вернуть активный профиль."""
     from aa import profiles
     con = db()
     orig, todo = profiles.active(con), profiles.enabled(con)
@@ -650,7 +650,7 @@ def cmd_run(args) -> None:
             log.warning("bot updates: %s", e)
         hh_tool = None
         if "hh" in sources:
-            from aa import hh
+            from aa.apply import hh
             t = hh.tool()
             hh_tool = t if hh_login_ok(t) else None
         collect(cfg, sources, stats, errors, hh_tool)
@@ -662,7 +662,7 @@ def cmd_run(args) -> None:
             push_queue(cfg, stats)
             chats(stats, errors, hh_tool, args.dry_run)
             if not args.dry_run:
-                from aa import mail, tg_dm
+                from aa.apply import mail, tg_dm
                 tg_dm.send_pending(cfg, stats, errors)
                 mail.send_pending(cfg, stats, errors)
             track(stats, errors, hh_tool)
@@ -674,7 +674,7 @@ def cmd_run(args) -> None:
             except Exception as e:  # noqa: BLE001
                 errors.append(f"курсы валют: {e}")
             try:
-                from aa import salary
+                from aa.scoring import salary
                 salary.tick(load_config())   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
             except Exception as e:  # noqa: BLE001
                 errors.append(f"пороги зарплаты: {e}")
@@ -712,22 +712,23 @@ def cmd_watch(args) -> None:
         cfg = load_config()
         dry = not cfg.get("mode", {}).get("live", False)
         try:
-            from aa import inbox
+            from aa.apply import inbox
             inbox.poll(cfg, stats, errors)   # ответы работодателей на почту (не зависит от входа в hh)
             try:
-                from aa import subscribe
-                subscribe.tick(cfg)   # подписки на рассылки вакансий, если владелец разрешил (aa/subscribe.py)
+                from aa.profiles import subscribe
+                subscribe.tick(cfg)   # подписки на рассылки вакансий, если владелец разрешил (aa/profiles/subscribe.py)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"подписки на рассылки: {e}")
             try:
-                from aa import insights, interview
+                from aa import insights
+                from aa.apply import interview
                 interview.remind()    # напоминания о собеседованиях
                 insights.weekly()     # по понедельникам: что работает
             except Exception as e:  # noqa: BLE001
                 errors.append(f"собеседования и разбор: {e}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"почта: ответы: {e}")
-        from aa import hh
+        from aa.apply import hh
         t = hh.tool()
         if not hh_login_ok(t):
             return
@@ -735,7 +736,7 @@ def cmd_watch(args) -> None:
         track(stats, errors, t)
         if not dry:
             try:
-                from aa import followups
+                from aa.apply import followups
                 followups.run_hh(cfg, stats, errors, t, dry)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"hh: напоминания: {e}")
@@ -745,7 +746,7 @@ def cmd_watch(args) -> None:
                     log.info("watch: подняли резюме в поиске: %s", n)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"hh: поднять резюме: {e}")
-            from aa import mail, tg_dm
+            from aa.apply import mail, tg_dm
             tg_dm.send_pending(cfg, stats, errors)
             mail.send_pending(cfg, stats, errors)
         if errors:

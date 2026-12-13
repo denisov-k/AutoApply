@@ -6,13 +6,13 @@ from typing import Iterator
 
 import httpx
 
-from ..core import Vacancy, strip_html
+from aa.core import Vacancy, strip_html
 
 
 def adzuna(cfg: dict, days: int) -> Iterator[Vacancy]:
     """Adzuna: вакансии по странам из официального API. Ссылка ведёт через Adzuna к исходной вакансии
-    (обычно сайт работодателя или агентства). Ключ бот просит сам (aa/salary.py)."""
-    from ..salary import ADZUNA, _adzuna_key, _queries, remind_key, targets
+    (обычно сайт работодателя или агентства). Ключ бот просит сам (aa/scoring/salary.py)."""
+    from aa.scoring.salary import ADZUNA, _adzuna_key, _queries, remind_key, targets
     b = cfg.get("boards", {})
     countries = [c.upper() for c in (b.get("adzuna_countries") or targets(cfg))]
     countries = [c for c in countries if c in ADZUNA]

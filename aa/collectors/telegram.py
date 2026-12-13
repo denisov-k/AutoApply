@@ -11,8 +11,8 @@ from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from ..core import ROOT, Vacancy
-from .common import _clean_url, _client, _recent, log, page_text
+from aa.core import ROOT, Vacancy
+from aa.collectors.common import _clean_url, _client, _recent, log, page_text
 
 
 def tg_channels(cfg: dict) -> list[str]:

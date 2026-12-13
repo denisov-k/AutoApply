@@ -1,0 +1,73 @@
+"""Очередь форм для браузера владельца (Claude in Chrome): отклики через сайты и анкеты от HR.
+
+run.py forms / forms-done / forms-skip; prompts/chrome_forms.md. Анкеты по ссылкам от HR копятся в
+work/forms_queue.json (queue_form).
+"""
+from __future__ import annotations
+
+import json
+
+from aa import bot
+from aa.core import ROOT, apply_route, db, now_iso, set_status
+from aa.i18n import tr
+
+FORMS_QUEUE = ROOT / "work" / "forms_queue.json"
+
+
+def forms_list() -> list[dict]:
+    """Всё, что заполняется в браузере владельца: отклики через сайты и анкеты от HR."""
+    from aa import platforms
+    con = db()
+    items = []
+    for r in con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC").fetchall():
+        if apply_route(r) != "form":  # Telegram-вакансии попадают сюда, только если в посте есть ссылка на отклик
+            continue
+        extra = json.loads(r["extra"] or "{}")
+        items.append({"id": f"v{r['rowid']}", "kind": "vacancy", "source": r["source"], "score": r["score"],
+                      "company": r["company"], "title": r["title"], "url": r["url"],
+                      "apply_url": extra.get("apply_url") or r["url"], "lang": r["lang"], "letter": r["letter"] or "",
+                      "thin": bool(extra.get("thin")),
+                      # особенности карьерной системы формы (aa/platforms); пусто — площадка неизвестна
+                      "form_notes": platforms.forms_notes(extra.get("apply_url") or r["url"], chrome=True),
+                      # отклик внутри площадки (Indeed, LinkedIn...): не заполнять, владелец отправляет сам
+                      "platform_apply": extra.get("platform_apply") or "",
+                      # server: форму ещё пробует отправить сервер (forms-auto); Chrome берёт только server=false
+                      "server": extra.get("form_route") != "chrome" and extra.get("form_tries", 0) < 3})
+    if FORMS_QUEUE.exists():
+        for i, q in enumerate(json.loads(FORMS_QUEUE.read_text(encoding="utf-8"))):
+            if not q.get("done"):
+                items.append({"id": f"hr{i}", "kind": "hr_form", "title": q.get("title"), "url": q.get("url"),
+                              "apply_url": q.get("url"), "letter": ""})
+    return items
+
+
+def forms_mark(item_id: str, done: bool) -> str:
+    if item_id.startswith("v"):
+        con = db()
+        row = con.execute("SELECT id FROM vacancies WHERE rowid=?", (item_id[1:],)).fetchone()
+        if not row:
+            return tr("не найдено")
+        if done:
+            set_status(con, row["id"], "done", "форма отправлена из Chrome", applied_at=now_iso())
+        else:
+            set_status(con, row["id"], "skipped", "форма пропущена")
+        return "ok"
+    if item_id.startswith("hr") and FORMS_QUEUE.exists():
+        q = json.loads(FORMS_QUEUE.read_text(encoding="utf-8"))
+        i = int(item_id[2:])
+        if 0 <= i < len(q):
+            q[i]["done"] = True
+            q[i]["result"] = "sent" if done else "skipped"
+            FORMS_QUEUE.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
+            return "ok"
+    return tr("не найдено")
+
+
+def queue_form(url: str, title: str) -> None:
+    """Анкеты по ссылкам от HR — в очередь Chrome-пачки (work/forms_queue.json)."""
+    p = FORMS_QUEUE
+    q = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    if not any(x["url"] == url for x in q):
+        q.append({"url": url, "title": title, "at": now_iso(), "done": False})
+        p.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
+        bot.send(tr("📝 HR прислал анкету: {p0}\nДобавил в очередь на заполнение в Chrome, список по /forms.", p0=bot.esc(title)))

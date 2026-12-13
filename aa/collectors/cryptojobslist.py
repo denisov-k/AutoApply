@@ -8,8 +8,8 @@ from typing import Iterator
 import feedparser
 from bs4 import BeautifulSoup
 
-from ..core import Vacancy, strip_html
-from .common import _client, _recent
+from aa.core import Vacancy, strip_html
+from aa.collectors.common import _client, _recent
 
 
 def cryptojobslist(days: int) -> Iterator[Vacancy]:

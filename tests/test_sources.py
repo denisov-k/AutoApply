@@ -5,14 +5,14 @@ from base import FakeHTTP, TempEnv, example_config, fixture
 
 import httpx
 
-from aa import boards
+from aa.collectors import arbeitnow, common, russia
 
-
+from aa import platforms
 class Trudvsem(TempEnv):
     def test_parse_and_email_route(self):
         cfg = {"boards": {"ru_queries": ["python"]}, "hh": {}}
         with FakeHTTP({"opendata.trudvsem.ru": (200, fixture("trudvsem.json"))}).patch():
-            vs = list(boards.trudvsem(cfg, 3))
+            vs = list(russia.trudvsem(cfg, 3))
         self.assertEqual(len(vs), 2)
         a, b = vs
         self.assertTrue(a.id.startswith("trudvsem:") and a.title and a.company)
@@ -29,7 +29,7 @@ class Arbeitnow(TempEnv):
         cfg = example_config()
         # первая страница из фикстуры, дальше пусто (как у настоящего API, когда вакансии кончились)
         with FakeHTTP({"page=1": (200, fixture("arbeitnow.json")), "arbeitnow.com": (200, b'{"data": []}')}).patch():
-            vs = list(boards.arbeitnow(cfg, 36500))
+            vs = list(arbeitnow.arbeitnow(cfg, 36500))
         # в фикстуре 2 инженерные роли и 1 другая: строгий фильтр ролей оставляет инженерные
         self.assertEqual(len(vs), 2)
         for v in vs:
@@ -53,7 +53,7 @@ class AtsFeeds(TempEnv):
                                    ("recruitee", "11bitstudios"), ("personio", "1komma5grad"),
                                    ("teamtailor", "polestar")):
                     with self.subTest(kind=kind):
-                        name, jobs = boards.ats_feed(c, kind, slug)
+                        name, jobs = platforms.feed(c, kind, slug)
                         self.assertTrue(name)
                         self.assertGreaterEqual(len(jobs), 1)
                         for j in jobs:
@@ -66,23 +66,23 @@ class AtsFeeds(TempEnv):
     def test_recruitee_401(self):
         with FakeHTTP({"recruitee.com": (401, b"{}")}).patch():
             with httpx.Client() as c, self.assertRaisesRegex(RuntimeError, "ключ работодателя"):
-                boards.ats_feed(c, "recruitee", "x")
+                platforms.feed(c, "recruitee", "x")
 
 
 class SuperJob(TempEnv):
     def test_without_key_asks_and_yields_nothing(self):
         from aa import keys
         with mock.patch.object(keys, "get", return_value=None), mock.patch.object(keys, "remind") as remind:
-            self.assertEqual(list(boards.superjob({"hh": {"queries": ["python"]}}, 3)), [])
+            self.assertEqual(list(russia.superjob({"hh": {"queries": ["python"]}}, 3)), [])
         remind.assert_called_once_with("superjob")
 
 
 class Platform(TempEnv):
     def test_platform_of(self):
-        self.assertEqual(boards.platform_of("https://nl.indeed.com/viewjob?jk=1"), "nl.indeed.com")
-        self.assertEqual(boards.platform_of("https://www.superjob.ru/vakansii/x.html"), "www.superjob.ru")
-        self.assertIsNone(boards.platform_of("https://job-boards.greenhouse.io/x/jobs/1"))
-        self.assertIsNone(boards.platform_of(None))
+        self.assertEqual(common.platform_of("https://nl.indeed.com/viewjob?jk=1"), "nl.indeed.com")
+        self.assertEqual(common.platform_of("https://www.superjob.ru/vakansii/x.html"), "www.superjob.ru")
+        self.assertIsNone(common.platform_of("https://job-boards.greenhouse.io/x/jobs/1"))
+        self.assertIsNone(common.platform_of(None))
 
 
 class Platforms(TempEnv):
