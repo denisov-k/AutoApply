@@ -12,10 +12,11 @@ APP="$(cd "$(dirname "$0")/.." && pwd)"
 COMPOSE="$APP/deploy/docker/docker-compose.yml"
 WAIT_MIN=30
 cd "$APP"
+git() { command git -c safe.directory="*" "$@"; }   # каталог принадлежит пользователю контейнера, не root
 
 echo "== код: $REMOTE/$BRANCH"
 before="$(git rev-parse --short HEAD)"
-git -c safe.directory='*' pull -q --ff-only "$REMOTE" "$BRANCH"
+git pull -q --ff-only "$REMOTE" "$BRANCH"
 after="$(git rev-parse --short HEAD)"
 echo "   $before → $after"
 
