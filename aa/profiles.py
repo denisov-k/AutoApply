@@ -1,12 +1,13 @@
 """Профили поиска: несколько наборов «кто я и что ищу» на одном сервере, переключение в боте (/profiles).
 
-Профиль = файлы criteria.md, facts.md, tone.md, search.toml (настройки поиска, которые составляет анкета
+Профиль = файлы criteria.md, search.toml (настройки поиска, которые составляет анкета
 /profile: запросы, фильтры по названию, страны) и свои списки channels.txt и companies.txt (Telegram-каналы и
 компании для сайтов, их подбирают scripts/discover_channels.py и discover_companies.py под этот профиль). Рабочие файлы лежат в profile/, копии профилей в
 profile/profiles/<имя>/. Переключение: текущие файлы сохраняются в свой профиль, файлы выбранного профиля
 копируются в profile/. Файла нет в профиле (например, search.toml у профиля, настроенного вручную через
 config.toml): он убирается и из profile/, тогда действуют настройки config.toml.
-Резюме PDF, answers.md и база вакансий общие для всех профилей. Оценка вакансий у каждого профиля своя:
+Факты о кандидате (facts.md), стиль писем (tone.md), резюме PDF, answers.md и база вакансий общие
+для всех профилей: человек один, меняется только то, что он ищет. Оценка вакансий у каждого профиля своя:
 при переключении результаты за WINDOW_DAYS дней (статус, оценка, письмо) сохраняются в vacancy_eval под старым
 профилем, у нового восстанавливаются его собственные, а что он ещё не оценивал, ставится в очередь на оценку
 ближайшим запуском. Вакансии с действием (отклик, отправлено, пропущено) общие и не трогаются.
@@ -22,7 +23,7 @@ import time
 from .core import PROFILE, ROOT, db, kv_get, kv_set
 from .i18n import tr
 
-FILES = ("criteria.md", "facts.md", "tone.md", "search.toml", "channels.txt", "companies.txt")
+FILES = ("criteria.md", "search.toml", "channels.txt", "companies.txt")
 LISTS = {"channels.txt": "# Telegram-каналы с вакансиями этого профиля, по одному на строку. Подбирает\n# scripts/discover_channels.py (раз в неделю и кнопкой после анкеты /profile).\n",
          "companies.txt": "# Компании этого профиля: <система>:<slug>  # Название. Подбирает scripts/discover_companies.py\n# (раз в неделю и кнопкой после анкеты /profile). Системы: greenhouse, lever, ashby,\n# smartrecruiters, workable, recruitee, personio, teamtailor.\n"}
 STORE = PROFILE / "profiles"
