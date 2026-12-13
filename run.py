@@ -806,8 +806,9 @@ def forms_mark(item_id: str, done: bool) -> str:
 def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary", "setup"])
+    p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup"])
     p.add_argument("target", nargs="?", default="")
+    p.add_argument("rest", nargs="*", default=[])   # salary-hint: название роли
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--only", default="")
     p.add_argument("--limit", type=int, default=0)
@@ -824,6 +825,9 @@ def main() -> None:
         print(incidents_text(db()))
     elif args.cmd == "forms":
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
+    elif args.cmd == "salary-hint":   # salary-hint DE "Team Lead Engineering": рыночная вилка для формы
+        from aa import salary
+        print(salary.hint_text(salary.form_hint(args.target or "", " ".join(args.rest or []))))
     elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
         from aa import webforms
         from aa.owner import ANSWERS

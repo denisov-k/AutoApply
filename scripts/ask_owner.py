@@ -32,8 +32,15 @@ def main() -> None:
         owner.remember(a.question, a.answer, a.scope)
         print(a.answer)
         return
+    question = a.question
+    from aa import geo, salary
+    if salary.SALARY_Q.search(question):   # зарплата: подсказать рыночную вилку по стране из --scope и роли из --form
+        cc = sorted(geo.countries_in(a.scope))
+        if cc:
+            role = a.form.split(",", 1)[-1].strip() if a.form else ""
+            question += "\n\n" + salary.hint_text(salary.form_hint(cc[0], role))
     photo = Path(a.photo).read_bytes() if a.photo else None
-    ans = owner.ask(a.question, a.form, photo, save=not a.no_save, scope=a.scope, timeout=min(a.timeout, 570))
+    ans = owner.ask(question, a.form, photo, save=not a.no_save, scope=a.scope, timeout=min(a.timeout, 570))
     if ans is None:
         print(tr("НЕТ ОТВЕТА: владелец не ответил, форму отложить (поздний ответ сохранится в answers.md)"))
         sys.exit(2)

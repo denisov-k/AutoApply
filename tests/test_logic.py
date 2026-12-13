@@ -573,3 +573,21 @@ class Original(TempEnv):
         with mock.patch.object(original, "resolve", return_value="https://x.jobs.personio.de/job/1"):
             self.assertTrue(run._to_original(con, v))
         self.assertIn("personio", con.execute("SELECT extra FROM vacancies WHERE id=?", (v.id,)).fetchone()[0])
+
+
+class SalaryHint(TempEnv):
+    def test_hint_from_similar_roles(self):
+        from aa import salary
+        con = core.db()
+        for i, (t, lo, hi) in enumerate([("Team Lead Engineering", 90000, 110000), ("Engineering Team Lead", 95000, 115000),
+                                         ("Team Lead Backend", 85000, 100000), ("Marketing Manager", 50000, 60000),
+                                         ("Junk", 1, 1)]):
+            core.upsert_vacancy(con, core.Vacancy(id=f"adzuna:DE:{i}", source="adzuna", url=f"https://x/{i}", title=t,
+                                                  company="C", location="Berlin, DE", salary_from=lo, salary_to=hi,
+                                                  currency="EUR", salary_period="year", extra={"country": "DE"}))
+        h = salary.form_hint("DE", "Team Lead Engineering", con)
+        self.assertTrue(h["similar"])
+        self.assertEqual(h["n"], 3)
+        self.assertGreaterEqual(h["low"], 90000)
+        self.assertIn("EUR", salary.hint_text(h))
+        self.assertIsNone(salary.form_hint("FR", "Team Lead", con))
