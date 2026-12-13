@@ -149,19 +149,19 @@ def chat_card(row) -> tuple[str, list]:
 
 # фильтр меню -> способы отклика (apply_route)
 # подписи короткие: на телефоне в ряду из четырёх кнопок помещается около 8 знаков
-MENU_FILTERS = {"a": (N_("Вакансии"), None), "h": (N_("Ответы"), ()), "d": (N_("ЛС"), ("dm",)), "f": (N_("Формы"), ("form",)),
+MENU_FILTERS = {"a": (N_("Все"), None), "d": (N_("ЛС"), ("dm",)), "f": (N_("Формы"), ("form",)),
                 "o": (N_("Иное"), ("email", "none"))}
-MENU_TITLES = {"a": N_("вакансии профиля"), "h": N_("ответы работодателей (общие для всех профилей)"), "d": N_("написать в личку"), "f": N_("формы на сайтах"),
+MENU_TITLES = {"a": N_("все"), "d": N_("написать в личку"), "f": N_("формы на сайтах"),
                "o": N_("почта или способ не найден")}
-FILTER_ROWS = (("a", "h"), ("d", "f", "o"))   # два ряда: пять кнопок в один ряд на телефоне не помещаются
+FILTER_ROWS = (("a", "d", "f", "o"),)   # четыре кнопки: больше в ряд на телефоне не помещается
 
 
 def _menu_title(flt: str) -> str:
-    """Подпись вкладки очереди; у вакансий — чей профиль."""
-    if flt == "h":
-        return tr(MENU_TITLES[flt])
+    """Подпись вкладки очереди и чьи в ней вакансии, если профилей несколько."""
     from . import profiles
-    return f"{tr(MENU_TITLES[flt])} «{_e(profiles.active())}»"
+    if len(set(profiles.names()) | {profiles.active()}) < 2:
+        return tr(MENU_TITLES[flt])
+    return tr("{p0} · профиль «{p1}»", p0=tr(MENU_TITLES[flt]), p1=_e(profiles.active()))
 
 
 def _chat_rows(con) -> list:
@@ -171,9 +171,9 @@ def _chat_rows(con) -> list:
 
 
 def _menu_items(con, flt: str) -> list:
-    """Очередь: вакансии активного профиля, а ответы работодателей (общие для всех профилей) отдельной вкладкой.
+    """Единая очередь: ответы работодателей на hh (они срочнее, общие для всех профилей) и вакансии активного профиля.
     Элемент: ('c' | 'v', строка)."""
-    chats = [("c", r) for r in _chat_rows(con)] if flt == "h" else []
+    chats = [("c", r) for r in _chat_rows(con)] if flt == "a" else []
     return chats + [("v", r) for r in _menu_rows(con, flt)]
 
 
