@@ -106,7 +106,7 @@ class Language(TempEnv):
     def test_msgids_from_code(self):
         ids = self.i18n.msgids()
         self.assertIn("✅ Язык интерфейса: {p0}", ids)
-        self.assertIn("Все", ids)                         # N_ у констант модуля тоже в каталоге
+        self.assertIn("Вакансии", ids)                    # N_ у констант модуля тоже в каталоге
         self.assertGreater(len(ids), 300)
 
     def test_build_rejects_broken(self):
@@ -340,10 +340,10 @@ class LockedForm(TempEnv):
                     ("n1", 1, "ML Engineer — Х", "Работодатель: заполните https://forms.gle/abc", "Спасибо", "pending", "2026"))
         con.commit()
         rid = con.execute("SELECT rowid FROM chat_replies").fetchone()[0]
-        text, buttons = bot.menu_view("a", 0)
+        text, buttons = bot.menu_view("h", 0)
         self.assertIn("m:form:", str(buttons))                       # анкету ещё не проверяли: кнопка есть
         core.kv_set(con, f"form_blocked:{rid}", "https://forms.gle/abc")
-        text, buttons = bot.menu_view("a", 0)
+        text, buttons = bot.menu_view("h", 0)
         self.assertNotIn("m:form:", str(buttons))
         self.assertIn("входа в Google", text)
         self.assertEqual(forms.blocked(con, rid), "https://forms.gle/abc")
