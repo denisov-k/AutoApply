@@ -64,7 +64,12 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
 def take_reply(con, reply_to: int | None, text: str) -> str | None:
     """Сообщение владельца в бот. Если это ответ на вопрос из формы, сохраняем и возвращаем подтверждение,
     иначе None (сообщение обрабатывается как обычно)."""
-    mid = str(reply_to) if reply_to and kv_get(con, f"owner_q:{reply_to}", "") else kv_get(con, "owner_wait", "")
+    if reply_to and not kv_get(con, f"owner_q:{reply_to}", ""):
+        # реплай на другое сообщение (отчёт, карточку): не приписывать его к открытому вопросу
+        if kv_get(con, "owner_wait", "") and len(text) <= 60:
+            return tr("Не понял, к какому вопросу это ответ. Ответьте реплаем на само сообщение «❓ Вопрос из формы».")
+        return None
+    mid = str(reply_to) if reply_to else kv_get(con, "owner_wait", "")
     raw = kv_get(con, f"owner_q:{mid}", "") if mid else ""
     if not raw:
         return None

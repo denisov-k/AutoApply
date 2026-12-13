@@ -591,3 +591,16 @@ class SalaryHint(TempEnv):
         self.assertGreaterEqual(h["low"], 90000)
         self.assertIn("EUR", salary.hint_text(h))
         self.assertIsNone(salary.form_hint("FR", "Team Lead", con))
+
+
+class OwnerReply(TempEnv):
+    def test_reply_to_other_message_not_bound_to_question(self):
+        from aa import owner
+        con = core.db()
+        core.kv_set(con, "owner_q:50", json.dumps({"q": "Work authorisation?", "scope": "DE", "save": True}))
+        core.kv_set(con, "owner_wait", "50")
+        msg = owner.take_reply(con, 77, "75 000 EUR")            # реплай на отчёт, а не на вопрос
+        self.assertIn("реплаем", msg)
+        self.assertEqual(core.kv_get(con, "owner_a:50", ""), "")
+        self.assertIn("✅", owner.take_reply(con, 50, "No"))       # реплай на сам вопрос
+        self.assertEqual(core.kv_get(con, "owner_a:50", ""), "No")
