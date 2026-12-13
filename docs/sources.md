@@ -84,4 +84,4 @@ Indeed, LinkedIn Easy Apply, StepStone, Glassdoor, Adzuna, SuperJob и «Раб�
 1. Модуль в `aa/collectors/` с функцией сбора, которая возвращает `Vacancy` (образец: `arbeitnow.py`).
 2. Запись `Source` в `aa/collectors/registry.py`: название, функция сбора, при необходимости подгрузка деталей, страны для
    автоподключения, ключ API (`aa/keys.py` попросит его у пользователя).
-3. Тест разбора на сохранённом ответе источника в `tests/test_sources.py` (`tests/fixtures/`).
+3. Тест разбора на сохранённом ответе источника в `tests/test_collectors.py` (`tests/fixtures/`).
