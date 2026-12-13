@@ -49,7 +49,7 @@ def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
             g[1] += x["result"] == "invite"
             g[2] += x["result"] == "reject"
         sc = [f"{tr('Оценка'):<9}{tr('Откл'):>5}{tr('Пригл'):>6}{tr('Отказ'):>6}"]
-        sc += [f"{b:<9}{g[0]:>5}{g[1]:>6}{g[2]:>6}" for b, g in sorted(buckets.items(), reverse=True)]
+        sc += [f"{b:<9}{g[0]:>5}{g[1]:>6}{g[2]:>6}" for b, g in sorted(buckets.items(), key=lambda kv: "80+ 70-79 60-69 <60".split().index(kv[0]))]
         # «<» экранируется после выравнивания: иначе «&lt;» считался бы в ширину строки и сдвигал колонки
         lines += ["", tr("<b>По оценке ИИ</b>"), "<pre>" + "\n".join(sc).replace("<", "&lt;") + "</pre>"]
         unknown = sum(x["result"] == "unknown" for x in res)
