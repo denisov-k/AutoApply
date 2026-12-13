@@ -45,6 +45,9 @@ SKIP_SENDERS = re.compile(r"hh\.ru|headhunter|getmatch\.ru$|apple\.com|icloud\.c
 JOB_RE = re.compile(r"interview|application|applied|candida|position|role|offer|assessment|assignment|recruit|hiring|"
                     r"собеседован|отклик|вакан|кандидат|оффер|тестов|резюме|созвон|рекрут", re.I)
 # Автоответ «получили отклик» по теме письма: без Claude
+# Служебные письма с кодом для отклика или входа: не ответ работодателя, владельцу не показываются
+CODE_MAIL_RE = re.compile(r"security code|verification code|confirmation code|one.?time (pass)?code|OTP|"
+                          r"verify your (email|application)|код подтверждения|код для входа|одноразовый код", re.I)
 ACK_RE = re.compile(r"thanks? (you )?for (applying|your (job )?application|your interest)|application (was )?received|"
                     r"received your (application|resume|cv)|got your application|we got it|"
                     r"благодарим за отклик|спасибо за отклик|ваш отклик получен|получили ваш отклик", re.I)
@@ -379,6 +382,11 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         con.commit()
         if moves is not None:
             moves.append(uid)
+        return
+    if CODE_MAIL_RE.search(subject):   # код подтверждения для формы: его берёт сам сервер (browser/fetch_code.py)
+        con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (key, msg.get("Message-ID", ""), sender, subject, "", "code", "", "", "", "seen", now_iso(), ""))
+        con.commit()
         return
     src = _alert_domain(con, domain) if alerts else ""
     if src == "suggested" or (src == "known" and ALERT_RE.search(subject)):
