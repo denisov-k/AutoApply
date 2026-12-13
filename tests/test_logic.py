@@ -738,3 +738,20 @@ class RepostPages(unittest.TestCase):
         with mock.patch("httpx.Client") as cl, mock.patch.object(original, "alive", return_value=True):
             cl.return_value.__enter__.return_value.get.return_value = resp
             self.assertEqual(original.resolve(v), "https://jobs.ashbyhq.com/Acme/123")
+
+
+class AnswersNoDuplicates(unittest.TestCase):
+    def test_same_answer_once_new_answer_replaces(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from aa import owner
+        p = Path(tempfile.mkdtemp()) / "answers.md"
+        with mock.patch.object(owner, "ANSWERS", p):
+            for _ in range(3):
+                owner.remember("Work authorisation?", "No", "DE")
+            owner.remember("Phone?", "+7 1", "везде")
+            owner.remember("Work authorisation?", "Yes, Blue Card", "DE")
+        lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("- [")]
+        self.assertEqual(len(lines), 2)
+        self.assertIn("Yes, Blue Card", lines[0])

@@ -25,8 +25,19 @@ def remember(question: str, answer: str, scope: str = tr("везде")) -> None:
         ANSWERS.write_text(HEADER, encoding="utf-8")
     q = " ".join(question.split())
     a = " ".join(answer.split())
+    head = f"- [{scope or tr("везде")}] {q} → "
+    line = f"{head}{a} ({date.today().isoformat()})\n"
+    lines = ANSWERS.read_text(encoding="utf-8").splitlines(keepends=True)
+    same = [i for i, ln in enumerate(lines) if ln.lower().startswith(head.lower())]
+    if any(lines[i][len(head):].rsplit(" (", 1)[0].strip() == a for i in same):
+        return   # тот же ответ уже записан: формы спрашивают одно и то же много раз
+    if same:     # тот же вопрос в той же области с новым ответом: заменить старый
+        lines[same[0]] = line
+        lines = [ln for i, ln in enumerate(lines) if i not in same[1:]]
+        ANSWERS.write_text("".join(lines), encoding="utf-8")
+        return
     with ANSWERS.open("a", encoding="utf-8") as f:
-        f.write(f"- [{scope or tr("везде")}] {q} → {a} ({date.today().isoformat()})\n")
+        f.write(line)
 
 
 def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = True,
