@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from aa.core import PROFILE, ROOT
 
+
 def path(name: str):
     """Файл подсказки: свой из profile/prompts/, иначе из prompts/ репозитория."""
     own = PROFILE / "prompts" / f"{name}.md"
     return own if own.exists() else ROOT / "prompts" / f"{name}.md"
+
 
 def load(name: str) -> str:
     return path(name).read_text(encoding="utf-8")
