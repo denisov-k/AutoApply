@@ -8,12 +8,12 @@ from urllib.parse import quote_plus
 from bs4 import BeautifulSoup
 
 from aa.core import Vacancy
-from aa.collectors.common import _client, _parse_money, log
+from aa.collectors.common import http_client, parse_money, log
 
 
 def linkedin(queries: list[str], days: int) -> Iterator[Vacancy]:
     tpr = f"r{days * 86400}"
-    with _client() as c:
+    with http_client() as c:
         for q in queries:
             url = ("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
                    f"?keywords={quote_plus(q)}&location=Worldwide&f_WT=2&f_TPR={tpr}&start=0")
@@ -32,7 +32,7 @@ def linkedin(queries: list[str], days: int) -> Iterator[Vacancy]:
                 company = card.select_one(".base-search-card__subtitle")
                 loc = card.select_one(".job-search-card__location")
                 sal = card.select_one(".job-search-card__salary-info")
-                lo, hi, cur, per = _parse_money(sal.get_text(" ", strip=True) if sal else None)
+                lo, hi, cur, per = parse_money(sal.get_text(" ", strip=True) if sal else None)
                 t = card.select_one("time")
                 yield Vacancy(
                     id=f"linkedin:{job_id}", source="linkedin", url=link["href"].split("?")[0],
@@ -45,7 +45,7 @@ def linkedin(queries: list[str], days: int) -> Iterator[Vacancy]:
 
 
 def linkedin_details(v: Vacancy) -> Vacancy:
-    with _client() as c:
+    with http_client() as c:
         r = c.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{v.extra['job_id']}")
         if r.status_code == 200:
             soup = BeautifulSoup(r.text, "html.parser")

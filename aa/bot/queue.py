@@ -39,7 +39,7 @@ def _chat_rows(con) -> list:
                        "ORDER BY status='alerted' DESC, created_at DESC", arg).fetchall()
 
 
-def _menu_items(con, flt: str) -> list:
+def menu_items(con, flt: str) -> list:
     """Единая очередь активного профиля: ответы работодателей на hh (они срочнее) и вакансии.
     Элемент: ('c' | 'v', строка)."""
     chats = [("c", r) for r in _chat_rows(con)] if flt == "a" else []
@@ -74,8 +74,8 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
     """Текст и кнопки меню: одна вакансия из очереди + листание, фильтр по источнику, действия."""
     con = db()
     flt = flt if flt in MENU_FILTERS else "a"
-    rows = _menu_items(con, flt)
-    filters = [[(f"{tr(MENU_FILTERS[k][0])} {len(_menu_items(con, k))}", f"m:go:{k}:0") for k in line] for line in FILTER_ROWS]
+    rows = menu_items(con, flt)
+    filters = [[(f"{tr(MENU_FILTERS[k][0])} {len(menu_items(con, k))}", f"m:go:{k}:0") for k in line] for line in FILTER_ROWS]
     if not rows:
         return (header + tr("📥 <b>Очередь</b> · {p0}: пусто.", p0=_menu_title(flt))).strip(), filters
     n = len(rows)
@@ -194,7 +194,7 @@ def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) 
     return f"{head}\n\n{pgs[page]}{foot}", buttons
 
 
-def _menu_edit(msg: dict, text: str, buttons: list) -> None:
+def menu_edit(msg: dict, text: str, buttons: list) -> None:
     try:
         telegram.api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text[:4096], parse_mode="HTML",
              disable_web_page_preview=True,
@@ -204,7 +204,7 @@ def _menu_edit(msg: dict, text: str, buttons: list) -> None:
             log.warning("menu edit: %s", e)
 
 
-def _menu_callback(cb: dict, action: str, key: str) -> None:
+def menu_callback(cb: dict, action: str, key: str) -> None:
     msg = cb.get("message") or {}
     con = db()
     note = ""
@@ -224,10 +224,10 @@ def _menu_callback(cb: dict, action: str, key: str) -> None:
         except Exception as e:  # noqa: BLE001
             log.warning("menu answer: %s", e)
         if msg and slow:   # минута работы Claude: в фоне, чтобы бот отвечал на другие сообщения
-            threading.Thread(target=lambda: _menu_edit(msg, *form_view(rid, flt, pos, page, fresh=action == "fnew")),
+            threading.Thread(target=lambda: menu_edit(msg, *form_view(rid, flt, pos, page, fresh=action == "fnew")),
                              daemon=True).start()
         elif msg:
-            _menu_edit(msg, *form_view(rid, flt, pos, page))
+            menu_edit(msg, *form_view(rid, flt, pos, page))
         return
     if action == "go":
         flt, pos = parts[0], int(parts[1] or 0)

@@ -7,11 +7,11 @@ from typing import Iterator
 from bs4 import BeautifulSoup
 
 from aa.core import Vacancy
-from aa.collectors.common import _client, _recent, log
+from aa.collectors.common import http_client, is_recent, log
 
 
 def habr(queries: list[str], days: int) -> Iterator[Vacancy]:
-    with _client() as c:
+    with http_client() as c:
         for q in queries:
             r = c.get("https://career.habr.com/api/frontend/vacancies",
                       params={"q": q, "remote": "true", "sort": "date", "type": "all", "page": 1})
@@ -20,7 +20,7 @@ def habr(queries: list[str], days: int) -> Iterator[Vacancy]:
                 continue
             for j in r.json().get("list", []):
                 ts = (j.get("publishedDate") or {}).get("date")
-                if not _recent(ts, days):
+                if not is_recent(ts, days):
                     continue
                 sal = j.get("salary") or {}
                 yield Vacancy(
@@ -35,7 +35,7 @@ def habr(queries: list[str], days: int) -> Iterator[Vacancy]:
 
 
 def habr_details(v: Vacancy) -> Vacancy:
-    with _client() as c:
+    with http_client() as c:
         r = c.get(v.url)
         if r.status_code == 200:
             soup = BeautifulSoup(r.text, "html.parser")

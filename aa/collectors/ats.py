@@ -8,7 +8,7 @@ from typing import Iterator
 
 from aa import platforms
 from aa.core import ROOT, Vacancy, db
-from aa.collectors.common import _client, _recent, log
+from aa.collectors.common import http_client, is_recent, log
 
 
 ATS_KINDS = platforms.names()
@@ -125,14 +125,14 @@ def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
 
 def _ats_raw(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
     rx = AtsTitle(cfg, title_re)
-    with _client() as c:
+    with http_client() as c:
         for kind, slug, name in ats_companies(cfg):
             try:
                 mod = platforms.get(kind)
                 company, jobs = mod.feed(c, slug)
                 prefix = getattr(mod, "ID", kind)
                 for j in jobs:
-                    if not rx.search(j["title"]) or not _recent(j["posted"], days):
+                    if not rx.search(j["title"]) or not is_recent(j["posted"], days):
                         continue
                     lo, hi, cur, per = j.get("salary") or (None, None, None, "month")
                     extra = {"ats": kind, "slug": slug, "apply_url": j["apply_url"]}

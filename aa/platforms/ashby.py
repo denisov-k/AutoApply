@@ -16,7 +16,7 @@ NOTES = """Если после отправки Ashby пишет, что зая�
 
 
 def feed(c, slug: str) -> tuple[str, list[dict]]:
-    from aa.collectors.common import _parse_money
+    from aa.collectors.common import parse_money
     r = c.get(API.format(slug), params={"includeCompensation": "true"})
     r.raise_for_status()
     out = []
@@ -25,7 +25,7 @@ def feed(c, slug: str) -> tuple[str, list[dict]]:
             continue
         locs = [j.get("location") or ""] + [x.get("location", "") for x in (j.get("secondaryLocations") or [])]
         comp = (j.get("compensation") or {}).get("compensationTierSummary") or ""
-        lo, hi, cur, period = _parse_money(comp)
+        lo, hi, cur, period = parse_money(comp)
         desc = j.get("descriptionPlain") or strip_html(j.get("descriptionHtml"))
         if comp:
             desc += f"\nCompensation: {comp}"

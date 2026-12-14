@@ -56,9 +56,9 @@ def _adzuna_on(ctx: Ctx) -> bool:
     """Adzuna: явный флаг [boards] adzuna, иначе включён сам, если есть ключ и у профиля страны, где Adzuna работает."""
     if "adzuna" in ctx.b:
         return bool(ctx.b["adzuna"])
-    from aa.scoring.salary import ADZUNA, _adzuna_key, targets
+    from aa.scoring.salary import ADZUNA, adzuna_key, targets
     countries = ctx.b.get("adzuna_countries") or targets(ctx.cfg)
-    return bool(_adzuna_key()) and any(str(c).upper() in ADZUNA for c in countries)
+    return bool(adzuna_key()) and any(str(c).upper() in ADZUNA for c in countries)
 
 
 SOURCES: list[Source] = [
@@ -114,8 +114,8 @@ def has_key(s: Source) -> bool:
     if not s.key:
         return True
     if s.key == "adzuna":
-        from aa.scoring.salary import _adzuna_key
-        return bool(_adzuna_key())
+        from aa.scoring.salary import adzuna_key
+        return bool(adzuna_key())
     from aa import keys
     return bool(keys.get(s.key))
 

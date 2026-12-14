@@ -175,7 +175,7 @@ def _snaps(con) -> dict:
         return {}
 
 
-def _queries(cfg: dict, latin: bool) -> list[str]:
+def search_queries(cfg: dict, latin: bool) -> list[str]:
     qs = cfg.get("salary", {}).get("queries") or cfg.get("hh", {}).get("queries") or []
     return [q for q in qs if not latin or q.isascii()]
 
@@ -186,7 +186,7 @@ def _title_ok(cfg: dict, title: str) -> bool:
         f.get("title_exclude") and re.search(f["title_exclude"], title, re.I))
 
 
-def _adzuna_key() -> tuple[str, str] | None:
+def adzuna_key() -> tuple[str, str] | None:
     import os
     if os.environ.get("ADZUNA_APP_ID") and os.environ.get("ADZUNA_APP_KEY"):
         return os.environ["ADZUNA_APP_ID"], os.environ["ADZUNA_APP_KEY"]
@@ -201,7 +201,7 @@ def _fetch_hh(cfg: dict, area: int) -> list[tuple[str, float]]:
     t = hh.tool()
     rates = cfg["salary"]["rates_to_rub"]
     out, seen = [], set()
-    for q in _queries(cfg, False):
+    for q in search_queries(cfg, False):
         res = t.api_client.get("/vacancies", {"text": q, "search_field": "name", "area": area, "per_page": 100,
                                               "only_with_salary": True, "period": 30})
         for it in res.get("items") or []:
@@ -222,7 +222,7 @@ def _fetch_adzuna(cfg: dict, country: str, key: tuple[str, str]) -> list[tuple[s
         raise RuntimeError(f"нет курса {cur} в [salary.rates_to_rub] config.toml")
     out, seen = [], set()
     with httpx.Client(timeout=30) as c:
-        for q in _queries(cfg, True):
+        for q in search_queries(cfg, True):
             r = c.get(f"https://api.adzuna.com/v1/api/jobs/{country.lower()}/search/1",
                       params={"app_id": key[0], "app_key": key[1], "what": q, "results_per_page": 50,
                               "max_days_old": 120, "salary_include_unknown": 0})
@@ -257,10 +257,10 @@ def snapshot(cfg: dict, country: str, con=None) -> str:
     if country in HH_AREAS:
         rows, src = _fetch_hh(cfg, HH_AREAS[country]), tr("hh.ru за 30 дней")
     elif country in ADZUNA:
-        key = _adzuna_key()
+        key = adzuna_key()
         if not key:
             return "need_key"
-        if not _queries(cfg, True):
+        if not search_queries(cfg, True):
             return tr("{p0}: нужны поисковые запросы на английском, [salary] queries в config.toml", p0=country)
         rows, src = _fetch_adzuna(cfg, country, key), tr("Adzuna за 4 месяца")
     else:

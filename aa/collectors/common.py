@@ -20,11 +20,11 @@ log = logging.getLogger("aa.boards")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
 
 
-def _client() -> httpx.Client:
+def http_client() -> httpx.Client:
     return httpx.Client(headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9,ru;q=0.8"}, timeout=30, follow_redirects=True)
 
 
-def _recent(ts: str | None, days: int) -> bool:
+def is_recent(ts: str | None, days: int) -> bool:
     if not ts:
         return True
     try:
@@ -36,7 +36,7 @@ def _recent(ts: str | None, days: int) -> bool:
     return dt >= datetime.now(timezone.utc) - timedelta(days=days)
 
 
-def _parse_money(s: str | None) -> tuple[float | None, float | None, str | None, str]:
+def parse_money(s: str | None) -> tuple[float | None, float | None, str | None, str]:
     """'$120k - $150k' / '$8,000/month' → (from, to, currency, period)."""
     if not s:
         return None, None, None, "month"
@@ -61,7 +61,7 @@ def _parse_money(s: str | None) -> tuple[float | None, float | None, str | None,
     return lo, hi, cur, period
 
 
-def _clean_url(u: str) -> str:
+def clean_url(u: str) -> str:
     """Убирает utm-метки: по ним удобнее сравнивать и не тащим трекинг в формы."""
     u = html.unescape(u or "").strip()
     if "?" not in u:
@@ -73,7 +73,7 @@ def _clean_url(u: str) -> str:
 
 def page_text(url: str, limit: int = 6000) -> tuple[str, str]:
     """Текст страницы вакансии по ссылке (после редиректов) и её конечный адрес."""
-    with _client() as c:
+    with http_client() as c:
         r = c.get(url, follow_redirects=True)
     if r.status_code != 200:
         return "", url
@@ -87,11 +87,11 @@ def page_text(url: str, limit: int = 6000) -> tuple[str, str]:
             if isinstance(d, dict) and d.get("@type") == "JobPosting" and d.get("description"):
                 org = (d.get("hiringOrganization") or {}).get("name", "") if isinstance(d.get("hiringOrganization"), dict) else ""
                 desc = BeautifulSoup(html.unescape(d["description"]), "html.parser").get_text("\n", strip=True)
-                return f"{d.get('title', '')}\n{org}\n{desc}"[:limit], _clean_url(str(r.url))
+                return f"{d.get('title', '')}\n{org}\n{desc}"[:limit], clean_url(str(r.url))
     for tag in soup(["script", "style", "nav", "header", "footer", "noscript", "svg", "form"]):
         tag.decompose()
     main = soup.find("main") or soup.find("article") or soup.body or soup
-    return main.get_text("\n", strip=True)[:limit], _clean_url(str(r.url))
+    return main.get_text("\n", strip=True)[:limit], clean_url(str(r.url))
 
 
 # Площадки, где отклик идёт внутри самой площадки. Их правила запрещают автоматизировать отклик (у Indeed прямо),

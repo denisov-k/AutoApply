@@ -115,11 +115,11 @@ def accounts() -> tuple[str, list]:
     """Аккаунты и ключи: строка статуса и кнопка на каждый, в одном виде."""
     from aa import keys
     from aa.apply import mail
-    from aa.bot import site_accounts as sa
-    from aa.scoring.salary import _adzuna_key
+    from aa.apply import webforms
+    from aa.scoring.salary import adzuna_key
 
     def site(name: str) -> bool | None:
-        st = sa.status(name)
+        st = webforms.login_status(name)
         return st["ok"] if st else None
 
     # (название, назначение, подключено: True/False/None=не проверялось, кнопка, способ входа)
@@ -130,7 +130,7 @@ def accounts() -> tuple[str, list]:
         ("Telegram", N_("сообщения рекрутёрам с вашего аккаунта"), (SECRETS / "tg_user.session").exists(), "w:tg:",
          N_("ключи my.telegram.org и QR")),
         ("SuperJob", N_("вакансии SuperJob"), bool(keys.get("superjob")), "w:key:superjob", N_("ключ API")),
-        ("Adzuna", N_("вакансии за рубежом, платный"), bool(_adzuna_key()), "w:adzuna:", N_("ключ API")),
+        ("Adzuna", N_("вакансии за рубежом, платный"), bool(adzuna_key()), "w:adzuna:", N_("ключ API")),
         ("OpenAI", N_("ИИ вместо Claude, экспериментально"), bool(keys.get("openai")), "w:key:openai", N_("ключ API")),
         ("Gemini", N_("ИИ вместо Claude, экспериментально"), bool(keys.get("gemini")), "w:key:gemini", N_("ключ API")),
         (tr("Хабр Карьера"), N_("вакансии и отклики на Хабре"), site("habr"), "w:cookies:habr", N_("файл cookies")),

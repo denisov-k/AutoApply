@@ -32,8 +32,8 @@ def is_link(text: str) -> str:
 
 def _page(url: str) -> Vacancy | None:
     from aa.collectors import common
-    from aa.collectors.common import _client
-    with _client() as c:
+    from aa.collectors.common import http_client
+    with http_client() as c:
         r = c.get(url, follow_redirects=True)
     if r.status_code != 200:
         return None

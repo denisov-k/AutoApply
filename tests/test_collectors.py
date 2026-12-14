@@ -150,12 +150,12 @@ class AdzunaAuto(TempEnv):
         from aa.scoring import salary
         s = registry.BY_NAME["adzuna"]
         ctx = lambda b, cs: registry.Ctx(cfg={"salary": {"countries": cs}, "boards": b}, days=3, b=b)   # noqa: E731
-        with mock.patch.object(salary, "_adzuna_key", return_value=("id", "key")), \
+        with mock.patch.object(salary, "adzuna_key", return_value=("id", "key")), \
                 mock.patch.object(salary, "targets", side_effect=lambda cfg, con=None: cfg["salary"]["countries"]):
             self.assertTrue(registry.enabled(s, ctx({}, ["NL"])))
             self.assertFalse(registry.enabled(s, ctx({}, ["RU"])))           # в России Adzuna нет
             self.assertFalse(registry.enabled(s, ctx({"adzuna": False}, ["NL"])))   # явно выключен
-        with mock.patch.object(salary, "_adzuna_key", return_value=None):
+        with mock.patch.object(salary, "adzuna_key", return_value=None):
             self.assertFalse(registry.enabled(s, ctx({}, ["NL"])))
 
 

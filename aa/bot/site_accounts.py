@@ -7,16 +7,14 @@ getmatch: бот входит сам по коду из письма. Хабр �
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import secrets
 import threading
-import time
 
 import httpx
 
-from aa.core import WORK_DIR, db, kv_get, kv_set
+from aa.core import WORK_DIR, db, kv_set
 from aa.i18n import N_, tr
 from aa import telegram
 
@@ -25,17 +23,6 @@ COOKIE_HOWTO = N_("🍪 <b>Вход в {p0}</b>: сайт показывает �
                   "cookies этого сайта расширением (например, «Get cookies.txt LOCALLY» → Export) и пришлите файл сюда. "
                   "Бот удалит сообщение, перенесёт вход в браузер сервера и удалит файл. В файле ваш вход на сайт: "
                   "никому больше его не отправляйте. Отменить: /setup")
-
-
-def record(site: str, ok: bool) -> None:
-    kv_set(db(), f"site_login:{site}", json.dumps({"ok": ok, "at": time.time()}))
-
-
-def status(site: str) -> dict | None:
-    try:
-        return json.loads(kv_get(db(), f"site_login:{site}", "") or "null")
-    except ValueError:
-        return None
 
 
 def check_all(notify: bool = True) -> None:

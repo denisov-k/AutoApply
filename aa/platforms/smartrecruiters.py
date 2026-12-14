@@ -47,12 +47,12 @@ def feed(c, slug: str) -> tuple[str, list[dict]]:
 
 def details(v):
     """Текст вакансии SmartRecruiters отдаёт только по одной."""
-    from aa.collectors.common import _client
+    from aa.collectors.common import http_client
     ref = v.extra.pop("ref", None)
     v.extra.pop("needs_details", None)
     if not ref:
         return v
-    with _client() as c:
+    with http_client() as c:
         r = c.get(ref)
         if r.status_code == 200:
             j = r.json()

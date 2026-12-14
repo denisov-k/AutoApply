@@ -8,11 +8,11 @@ from typing import Iterator
 
 
 from aa.core import Vacancy, strip_html
-from aa.collectors.common import _client, _recent, log
+from aa.collectors.common import http_client, is_recent, log
 
 
 def getmatch(days: int) -> Iterator[Vacancy]:
-    with _client() as c:
+    with http_client() as c:
         for page in range(12):
             r = None
             for attempt in range(3):
@@ -27,7 +27,7 @@ def getmatch(days: int) -> Iterator[Vacancy]:
             if not offers:
                 return
             for o in offers:
-                if not o.get("is_active", True) or not _recent(o.get("published_at"), days):
+                if not o.get("is_active", True) or not is_recent(o.get("published_at"), days):
                     continue
                 loc = ", ".join(str(x.get("name") or x) if isinstance(x, dict) else str(x)
                                 for x in (o.get("location_items") or []))

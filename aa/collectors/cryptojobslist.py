@@ -9,11 +9,11 @@ import feedparser
 from bs4 import BeautifulSoup
 
 from aa.core import Vacancy, strip_html
-from aa.collectors.common import _client, _recent
+from aa.collectors.common import http_client, is_recent
 
 
 def cryptojobslist(days: int) -> Iterator[Vacancy]:
-    with _client() as c:
+    with http_client() as c:
         r = c.get("https://cryptojobslist.com/rss")
         r.raise_for_status()
     feed = feedparser.parse(r.text)
@@ -21,7 +21,7 @@ def cryptojobslist(days: int) -> Iterator[Vacancy]:
         ts = None
         if e.get("published_parsed"):
             ts = datetime(*e.published_parsed[:6], tzinfo=timezone.utc).isoformat()
-        if not _recent(ts, days):
+        if not is_recent(ts, days):
             continue
         title = e.get("title", "")
         company = e.get("author", "")
@@ -37,7 +37,7 @@ def cryptojobslist(days: int) -> Iterator[Vacancy]:
 
 
 def cryptojobslist_details(v: Vacancy) -> Vacancy:
-    with _client() as c:
+    with http_client() as c:
         r = c.get(v.url)
         if r.status_code == 200:
             soup = BeautifulSoup(r.text, "html.parser")

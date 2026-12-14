@@ -12,16 +12,16 @@ from aa.core import Vacancy, strip_html
 def adzuna(cfg: dict, days: int) -> Iterator[Vacancy]:
     """Adzuna: вакансии по странам из официального API. Ссылка ведёт через Adzuna к исходной вакансии
     (обычно сайт работодателя или агентства). Ключ бот просит сам (aa/scoring/salary.py)."""
-    from aa.scoring.salary import ADZUNA, _adzuna_key, _queries, remind_key, targets
+    from aa.scoring.salary import ADZUNA, adzuna_key, search_queries, remind_key, targets
     b = cfg.get("boards", {})
     countries = [c.upper() for c in (b.get("adzuna_countries") or targets(cfg))]
     countries = [c for c in countries if c in ADZUNA]
-    key = _adzuna_key()
+    key = adzuna_key()
     if not key:
         if countries:
             remind_key(countries)
         return
-    queries = b.get("adzuna_queries") or _queries(cfg, True)
+    queries = b.get("adzuna_queries") or search_queries(cfg, True)
     with httpx.Client(timeout=30) as c:
         for cc in countries:
             for q in queries:

@@ -27,8 +27,8 @@ def form_url(text: str) -> str:
 
 def fetch(url: str) -> dict | None:
     """Вопросы формы. None, если форма требует входа в Google или не открылась."""
-    from aa.collectors.common import _client
-    with _client() as c:
+    from aa.collectors.common import http_client
+    with http_client() as c:
         r = c.get(url, follow_redirects=True)
     m = re.search(r"FB_PUBLIC_LOAD_DATA_\s*=\s*(.*?);\s*</script>", r.text, re.S)
     if r.status_code != 200 or not m:

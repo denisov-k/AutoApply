@@ -16,7 +16,7 @@ from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env, now_iso, se
 from aa.i18n import N_, tr
 
 from aa.bot.cards import chat_card, forms_howto, vacancy_card
-from aa.bot.queue import _menu_callback, _menu_edit, _menu_items, menu_view, send_menu
+from aa.bot.queue import menu_callback, menu_edit, menu_items, menu_view, send_menu
 from aa import telegram
 
 log = logging.getLogger("aa.bot")
@@ -81,7 +81,7 @@ def _delete_message(m: dict) -> None:
 
 @callback("m")
 def _cb_menu(cb, action, key, con):
-    _menu_callback(cb, action, key)
+    menu_callback(cb, action, key)
     return None   # меню отвечает само
 
 
@@ -267,7 +267,7 @@ def set_commands() -> None:
 
 
 def _waiting(con) -> int:
-    return len(_menu_items(con, "a"))
+    return len(menu_items(con, "a"))
 
 
 def main_view(con) -> tuple[str, list]:
@@ -308,7 +308,7 @@ def _cb_main(cb, action, key, con):
         from aa.bot.screens import view
         v = view(key, con)
         if v and cb.get("message"):
-            _menu_edit(cb["message"], *v)
+            menu_edit(cb["message"], *v)
         return ""
     fn = {"queue": _cmd_queue, "run": _cmd_run, "setup": _cmd_setup, "profiles": _cmd_profiles,
           "stats": _cmd_stats, "lang": _cmd_lang, "live": _cmd_live, "alerts": _cmd_alerts,
@@ -384,7 +384,7 @@ def _cb_stats(cb, action, key, con):
                                              tr("Советов пока нет: мало приглашений.")), daemon=True).start()
         return tr("⏳ смотрю, что поправить, до минуты")
     if action.isdigit() and cb.get("message"):
-        _menu_edit(cb["message"], *stats_view(con, int(action)))
+        menu_edit(cb["message"], *stats_view(con, int(action)))
     return ""
 
 
@@ -504,7 +504,7 @@ def _cb_ai(cb, action, key, con):
     if action != "claude" and not keys.get(action):
         keys.ask(action)   # ключ спросим сразу; пока его нет, вызовы модели вернут понятную ошибку
     if cb.get("message"):
-        _menu_edit(cb["message"], *ai_view(con))
+        menu_edit(cb["message"], *ai_view(con))
     return tr("🧠 {p0}", p0=llm.PROVIDER_NAMES[action])
 
 

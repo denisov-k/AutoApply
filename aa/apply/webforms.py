@@ -79,14 +79,24 @@ def contacts_text() -> str:
     return "\n".join(lines) or tr("нет (спросить владельца)")
 
 
+def record_login(site: str, ok: bool) -> None:
+    kv_set(db(), f"site_login:{site}", json.dumps({"ok": ok, "at": time.time()}))
+
+
+def login_status(site: str) -> dict | None:
+    try:
+        return json.loads(kv_get(db(), f"site_login:{site}", "") or "null")
+    except ValueError:
+        return None
+
+
 def site_login(cmd: str, site: str) -> bool:
     try:
         r = subprocess.run(["node", str(ROOT / "browser" / "site_login.mjs"), cmd, site], cwd=ROOT,
                            capture_output=True, text=True, timeout=400)
         log.info("site_login %s %s: %s %s", cmd, site, r.returncode, (r.stdout + r.stderr).strip()[:300])
         if cmd in ("check", "login"):
-            from aa.bot.site_accounts import record
-            record(site, r.returncode == 0)
+            record_login(site, r.returncode == 0)
         return r.returncode == 0
     except Exception as e:  # noqa: BLE001
         log.warning("site_login %s %s: %s", cmd, site, e)

@@ -12,7 +12,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from aa.core import ROOT, Vacancy
-from aa.collectors.common import _clean_url, _client, _recent, log, page_text
+from aa.collectors.common import clean_url, http_client, is_recent, log, page_text
 
 
 def tg_channels(cfg: dict) -> list[str]:
@@ -50,14 +50,14 @@ def _tg_pages(c: httpx.Client, ch: str, days: int, max_pages: int = 8):
         yield from posts
         ids = [int(p["data-post"].rsplit("/", 1)[-1]) for p in posts if p.get("data-post", "").rsplit("/", 1)[-1].isdigit()]
         oldest = posts[0].select_one("time[datetime]")
-        if not ids or (oldest and not _recent(oldest.get("datetime"), days)):
+        if not ids or (oldest and not is_recent(oldest.get("datetime"), days)):
             return
         before = min(ids)
         time.sleep(1)
 
 
 def telegram(channels: list[str], days: int, max_posts: int) -> Iterator[Vacancy]:
-    with _client() as c:
+    with http_client() as c:
         for ch in channels:
             seen = 0
             for p in _tg_pages(c, ch, days):
@@ -68,7 +68,7 @@ def telegram(channels: list[str], days: int, max_posts: int) -> Iterator[Vacancy
                 body = p.select_one(".tgme_widget_message_text")
                 t = p.select_one("time[datetime]")
                 ts = t.get("datetime", "") if t else ""
-                if not body or not post_id or not _recent(ts, days):
+                if not body or not post_id or not is_recent(ts, days):
                     continue
                 yield from tg_parse_post(p, ch, ts)
             time.sleep(1.5)
@@ -93,7 +93,7 @@ def _tg_links(p, body) -> tuple[list[tuple[str, str]], str]:
     """Внешние ссылки поста (текст, url) без хэштегов и ссылок на Telegram, плюс ссылка из превью."""
     links, seen = [], set()
     for a in body.select("a[href]"):
-        href = _clean_url(a.get("href", ""))
+        href = clean_url(a.get("href", ""))
         if not href.startswith("http") or TG_SKIP_HOSTS.match(urlparse(href).netloc):
             continue
         if href in seen:
@@ -101,12 +101,12 @@ def _tg_links(p, body) -> tuple[list[tuple[str, str]], str]:
         seen.add(href)
         links.append((a.get_text(" ", strip=True), href))
     for m in re.finditer(r"https?://[^\s<>\"')]+", body.get_text(" ", strip=True)):  # адреса, написанные текстом
-        href = _clean_url(m.group(0).rstrip(".,;"))
+        href = clean_url(m.group(0).rstrip(".,;"))
         if href not in seen and not TG_SKIP_HOSTS.match(urlparse(href).netloc):
             seen.add(href)
             links.append(("", href))
     pv = p.select_one("a.tgme_widget_message_link_preview[href]")
-    preview = _clean_url(pv.get("href", "")) if pv else ""
+    preview = clean_url(pv.get("href", "")) if pv else ""
     return links, preview
 
 
@@ -156,7 +156,7 @@ def _tg_reposts(body, ch: str, post_id: str, ts: str) -> list[Vacancy]:
 def tg_post(key: str) -> Vacancy | None:
     """Один пост канала по адресу «канал/номер» (страница-виджет Telegram), разобранный как обычная вакансия."""
     ch = key.split("/", 1)[0]
-    with _client() as c:
+    with http_client() as c:
         r = c.get(f"https://t.me/{key}?embed=1", follow_redirects=True)
     p = BeautifulSoup(r.text, "html.parser").select_one(".tgme_widget_message[data-post]")
     if r.status_code != 200 or not p:
