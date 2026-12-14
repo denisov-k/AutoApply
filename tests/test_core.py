@@ -122,3 +122,28 @@ class KvKeys(unittest.TestCase):
         from aa import profiles, state
         self.assertEqual(set(profiles.PROFILE_KV), {"alert_suggestions", "salary_countries", "profile_countries", "salary_asked", "co_pending"})
         self.assertTrue(all(k in state.KEYS for k in profiles.PROFILE_KV))
+
+
+class Schema(TempEnv):
+    def test_old_database_migrates_once(self):
+        import sqlite3
+        from unittest import mock
+        old = self.tmp / "old.db"
+        con = sqlite3.connect(old)   # база до нумерации миграций: без колонок profile, user_version = 0
+        con.executescript("CREATE TABLE vacancies (id TEXT PRIMARY KEY, title TEXT, status TEXT);"
+                          "CREATE TABLE chat_replies (chat_id INTEGER, message_id INTEGER, PRIMARY KEY (chat_id, message_id));")
+        con.execute("INSERT INTO vacancies VALUES ('a:1', 'Dev', 'new')")
+        con.commit()
+        con.close()
+        with mock.patch.object(core, "DB_PATH", old):
+            con = core.db()
+            cols = {r[1] for r in con.execute("PRAGMA table_info(vacancies)")}
+            self.assertIn("profile", cols)
+            self.assertIn("profile", {r[1] for r in con.execute("PRAGMA table_info(chat_replies)")})
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], core.MIGRATIONS[-1][0])
+            self.assertEqual(con.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+            self.assertEqual(con.execute("SELECT title FROM vacancies").fetchone()[0], "Dev")   # данные на месте
+            self.assertEqual(core.migrate(con), core.MIGRATIONS[-1][0])                         # повторно — без ошибок
+            con.execute("SELECT * FROM mail_replies").fetchall()                                # таблицы всех модулей есть
+            con.execute("SELECT * FROM vacancy_eval").fetchall()
+            con.close()

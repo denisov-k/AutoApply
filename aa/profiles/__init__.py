@@ -36,9 +36,6 @@ WINDOW_DAYS = 30
 EVAL_STATUSES = EVALUATING   # оценка или её ожидание, не действие (aa/core.py)
 EVAL_FIELDS = ("status", "status_reason", "score", "verdict", "resume_variant", "lang", "letter", "brain")
 PROFILE_KV = state.per_profile()   # ключи kv, свои у каждого профиля (aa/state.py)
-EVAL_SCHEMA = ("CREATE TABLE IF NOT EXISTS vacancy_eval (profile TEXT, id TEXT, status TEXT, status_reason TEXT, "
-               "score INTEGER, verdict TEXT, resume_variant TEXT, lang TEXT, letter TEXT, brain TEXT, "
-               "PRIMARY KEY (profile, id))")
 NAME = re.compile(r"^[\w .-]{1,20}$")   # имя попадает в кнопку Telegram: не больше 64 байт
 
 
@@ -87,7 +84,6 @@ def _busy() -> bool:
 
 def _swap_state(old: str, new: str, con) -> int:
     """Оценки и настройки старого профиля сохранить, нового восстановить. Возвращает, сколько вакансий ждут оценки."""
-    con.execute(EVAL_SCHEMA)
     cols = ", ".join(EVAL_FIELDS)
     rows = con.execute(f"SELECT id, {cols} FROM vacancies WHERE status IN ({','.join('?' * len(EVAL_STATUSES))}) "
                        f"AND found_at > datetime('now', ?)", (*EVAL_STATUSES, f"-{WINDOW_DAYS} days")).fetchall()

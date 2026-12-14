@@ -154,17 +154,55 @@ CREATE TABLE IF NOT EXISTS incidents (
 );
 CREATE INDEX IF NOT EXISTS ix_inc_ts ON incidents(ts);
 CREATE INDEX IF NOT EXISTS ix_inc_cat ON incidents(category);
+CREATE TABLE IF NOT EXISTS mail_replies (   -- письма работодателей и рассылки (aa/replies/inbox.py)
+  key TEXT PRIMARY KEY, msgid TEXT, from_addr TEXT, subject TEXT, vacancy_id TEXT, kind TEXT,
+  summary TEXT, body TEXT, answer TEXT, status TEXT, created_at TEXT, refs TEXT
+);
+CREATE TABLE IF NOT EXISTS vacancy_eval (   -- оценки вакансий другими профилями (aa/profiles)
+  profile TEXT, id TEXT, status TEXT, status_reason TEXT, score INTEGER, verdict TEXT, resume_variant TEXT,
+  lang TEXT, letter TEXT, brain TEXT, PRIMARY KEY (profile, id)
+);
 """
 
 
+def _add_column(con: sqlite3.Connection, table: str, column: str, kind: str) -> None:
+    if column not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+        con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
+# Изменения схемы после первой версии: номер (PRAGMA user_version) → что сделать. Только добавлять в конец;
+# каждая миграция переживает повторный запуск (базы, созданные до нумерации, уже могут её содержать).
+MIGRATIONS = [
+    (1, "vacancies.profile: чей поиск нашёл вакансию (aa/profiles); NULL — основной",
+     lambda con: _add_column(con, "vacancies", "profile", "TEXT")),
+    (2, "chat_replies.profile: профиль вакансии, по которой переписка",
+     lambda con: _add_column(con, "chat_replies", "profile", "TEXT")),
+]
+_READY: set[str] = set()
+
+
+def migrate(con: sqlite3.Connection) -> int:
+    """Создать таблицы и применить недостающие миграции. Возвращает версию схемы."""
+    con.executescript(SCHEMA)
+    have = con.execute("PRAGMA user_version").fetchone()[0]
+    for ver, _, step in MIGRATIONS:
+        if ver > have:
+            step(con)
+            con.execute(f"PRAGMA user_version = {ver}")
+            have = ver
+    con.commit()
+    return have
+
+
 def db() -> sqlite3.Connection:
+    """Соединение с базой. Схема и миграции — один раз на процесс; журнал WAL: бот, cron и формы пишут одновременно."""
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
-    if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(vacancies)")}:
-        con.execute("ALTER TABLE vacancies ADD COLUMN profile TEXT")   # чей поиск её нашёл (aa/profiles/__init__.py); NULL = основной
-    if "profile" not in {r[1] for r in con.execute("PRAGMA table_info(chat_replies)")}:
-        con.execute("ALTER TABLE chat_replies ADD COLUMN profile TEXT")   # профиль вакансии, по которой переписка
+    key = str(DB_PATH)
+    if key not in _READY:
+        con.execute("PRAGMA journal_mode=WAL")
+        migrate(con)
+        _READY.add(key)
     return con
 
 

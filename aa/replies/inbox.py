@@ -36,9 +36,6 @@ MAX_SCAN = 300          # писем за проход: просмотр заг�
 MAX_CLAUDE = 10         # писем за проход, которые разбирает Claude (остальные в следующий раз)
 ALERTS_FOLDER = "Job alerts"   # разобранные рассылки вакансий переносятся сюда ([mail] alerts_folder, "" = не переносить)
 FIRST_DAYS = 14          # первый запуск: разобрать письма за две недели
-SCHEMA = """CREATE TABLE IF NOT EXISTS mail_replies (
-  key TEXT PRIMARY KEY, msgid TEXT, from_addr TEXT, subject TEXT, vacancy_id TEXT, kind TEXT,
-  summary TEXT, body TEXT, answer TEXT, status TEXT, created_at TEXT, refs TEXT)"""
 
 # Домены, по которым нельзя узнать компанию: почтовые сервисы, площадки, ATS
 GENERIC = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com",
@@ -233,7 +230,6 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
     if not mail.configured() or not cfg.get("mail", {}).get("read_replies", True):
         return
     con = db()
-    con.execute(SCHEMA)
     me = (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "").lower()
     rows = _candidates(con)
     calls = [0]
@@ -444,7 +440,6 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
 # ---------------------------------------------------------------- письма для бота
 
 def mail_get(con, key: str):
-    con.execute(SCHEMA)
     return con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
 
 
