@@ -200,7 +200,10 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
             # захват строки: watch и run могут идти одновременно
             cur = con.execute("UPDATE vacancies SET status='mail_sending' WHERE id=? AND status='mail_auto'", (r["id"],))
             con.commit()
-            if cur.rowcount == 0 or not to:
+            if cur.rowcount == 0:   # строку уже забрал другой процесс
+                continue
+            if not to:   # адреса нет: вернуть владельцу, а не оставлять в mail_sending навсегда
+                set_status(con, r["id"], "queued", "письмо не ушло: нет адреса почты")
                 continue
             try:
                 m = build(r, to)
