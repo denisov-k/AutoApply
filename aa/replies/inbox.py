@@ -9,6 +9,7 @@ Claude разбирает письмо: приглашение, отказ, те
 from __future__ import annotations
 
 import email
+import imaplib
 import json
 import logging
 import os
@@ -224,9 +225,13 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                 if calls[0] >= MAX_CLAUDE:
                     break
         telegram.alert_clear("imap_login")
-    except Exception as e:  # noqa: BLE001
+    except imaplib.IMAP4.error as e:   # сервер отказал во входе или в команде: дело в ящике или пароле
+        log.warning("inbox: IMAP: %s", e)
         errors.append(f"почта: чтение ответов: {type(e).__name__}")
         telegram.alert_once("imap_login", tr("⚠️ Не удалось прочитать почту (ответы работодателей). Проверьте пароль приложения: scripts/mail_setup.py"), hours=24)
+    except Exception as e:  # noqa: BLE001
+        log.exception("inbox: чтение почты")   # занятая база, сеть и т.п.: пароль ни при чём, письма разберём в следующий раз
+        errors.append(f"почта: чтение ответов: {type(e).__name__}")
 
 
 def _alert_domain(con, domain: str) -> str:

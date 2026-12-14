@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from aa.core import db
+from aa.core import db, redact
 from aa.vacancies import upsert_vacancy
 from aa.collectors import registry
 from aa.collectors import by_country
@@ -30,9 +30,11 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
                 fetched += 1
                 if upsert_vacancy(con, v):
                     new += 1
+                if fetched % 20 == 0:   # короткие транзакции: сбор идёт минутами, а watch и бот пишут в ту же базу
+                    con.commit()
             con.commit()
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{name}: {type(e).__name__}: {str(e)[:200]}")
+            errors.append(f"{name}: {type(e).__name__}: {redact(str(e))[:200]}")
             log.exception("collect %s", name)
         stats.setdefault("fetched", {})[name] = fetched
         stats.setdefault("new", {})[name] = new

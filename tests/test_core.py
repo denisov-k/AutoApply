@@ -1,6 +1,7 @@
 """Общее: конфиг и оверлей профиля, страны, обрезка текста, журналы."""
 import json
 import re
+import os
 import unittest
 from unittest import mock
 
@@ -187,3 +188,23 @@ class Prompts(TempEnv):
         with mock.patch.object(prompts, "PROFILE", self.tmp / "profile"):
             self.assertEqual(prompts.load("score"), "свой текст")             # свой вариант профиля
             self.assertNotEqual(prompts.load("triage"), "")                     # остальные из репозитория
+
+
+class Redact(unittest.TestCase):
+    def test_keys_in_urls_and_env_values_hidden(self):
+        from aa.core import redact
+        url = "503 for url 'https://api.adzuna.com/v1/api/jobs/de/search/1?app_id=0a1b2c3d&app_key=deadbeef00112233&what=Python'"
+        out = redact(url)
+        self.assertNotIn("deadbeef00112233", out)
+        self.assertNotIn("0a1b2c3d", out)
+        self.assertIn("what=Python", out)
+        self.assertEqual(redact("?page=2&id=5"), "?page=2&id=5")
+        self.assertEqual(redact("https://api.telegram.org/bot123:AAH-x_y/sendMessage"), "https://api.telegram.org/bot***/sendMessage")
+        with mock.patch.dict(os.environ, {"SOME_API_KEY": "s3cr3t-value-123"}):
+            self.assertEqual(redact("ключ s3cr3t-value-123 в тексте"), "ключ *** в тексте")
+
+    def test_telegram_send_redacts(self):
+        from aa import telegram
+        with mock.patch.dict(os.environ, {"TG_CHAT_ID": "1"}), mock.patch.object(telegram, "api", return_value={"message_id": 7}) as api:
+            telegram.send("ошибка ?app_key=abcdef123456")
+        self.assertIn("app_key=***", api.call_args.kwargs["text"])

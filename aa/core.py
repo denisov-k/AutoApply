@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import tomllib
 from dataclasses import dataclass, field
@@ -77,12 +78,34 @@ for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 
+_SECRET_PARAM = re.compile(r"(?i)(?<![\w-])(app_id|app_key|api_?key|access_?token|token|secret|password|passwd|pwd|auth|key|sig|signature)=([^&\s'\"]+)")
+_SECRET_ENV = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|HASH", re.I)
+
+
+def redact(text: str) -> str:
+    """Убрать секреты из текста ошибки или сообщения: значения ключей в адресах (?app_key=..., token=...), токен бота
+    в адресе Bot API и значения секретных переменных окружения (*TOKEN, *KEY, *SECRET, *PASSWORD, *HASH)."""
+    if not text:
+        return text
+    text = _SECRET_PARAM.sub(lambda m: f"{m.group(1)}=***", text)
+    text = re.sub(r"/bot\d+:[\w-]+", "/bot***", text)
+    for k, v in os.environ.items():
+        if v and len(v) >= 8 and _SECRET_ENV.search(k) and v in text:
+            text = text.replace(v, "***")
+    return text
+
+
+class _RedactingFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
+
+
 def setup_logging(name: str = "autoapply") -> logging.Logger:
     log = logging.getLogger("aa")
     if log.handlers:
         return log
     log.setLevel(logging.INFO)
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    fmt = _RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     fh = logging.FileHandler(LOG_DIR / f"{name}.log", encoding="utf-8")
     fh.setFormatter(fmt)
     sh = logging.StreamHandler()

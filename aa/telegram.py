@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from aa.core import db, kv_get, kv_set
+from aa.core import db, kv_get, kv_set, redact
 log = logging.getLogger("aa.telegram")
 
 
@@ -32,7 +32,7 @@ def send(text: str, buttons: list[list[tuple[str, str]]] | None = None) -> int |
     if not cid:
         log.warning("TG_CHAT_ID не задан — напишите боту /start")
         return None
-    params = {"chat_id": cid, "text": text[:4096], "parse_mode": "HTML", "disable_web_page_preview": True}
+    params = {"chat_id": cid, "text": redact(text)[:4096], "parse_mode": "HTML", "disable_web_page_preview": True}
     if buttons:   # тексты и подписи уже на языке пользователя: tr() при сборке сообщения (aa/i18n.py)
         params["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in buttons]}
     try:
@@ -62,7 +62,7 @@ def send_photo(data: bytes, caption: str = "", html_caption: bool = False) -> in
     token, cid = os.environ["TG_BOT_TOKEN"], chat_id()
     if not cid:
         return None
-    params = {"chat_id": cid, "caption": caption[:1000]}
+    params = {"chat_id": cid, "caption": redact(caption)[:1000]}
     if html_caption:
         params["parse_mode"] = "HTML"
     try:
