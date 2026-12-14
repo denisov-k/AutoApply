@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import sqlite3
 import tomllib
 from dataclasses import dataclass, field
@@ -98,32 +97,8 @@ def setup_logging(name: str = "autoapply") -> logging.Logger:
     return log
 
 
-def clip(text: str, n: int) -> str:
-    """Обрезать текст для сообщения по границе слова, с многоточием (а не посреди слова)."""
-    text = " ".join((text or "").split())
-    if len(text) <= n:
-        return text
-    cut = text[:n].rsplit(" ", 1)[0] if " " in text[:n] else text[:n]
-    return cut.rstrip(" ,.;:(-—") + "…"
-
-
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def strip_html(html: str | None) -> str:
-    if not html:
-        return ""
-    text = re.sub(r"<(br|/p|/li|/h\d)[^>]*>", "\n", html, flags=re.I)
-    text = re.sub(r"<[^>]+>", " ", text)
-    text = re.sub(r"&nbsp;", " ", text)
-    text = re.sub(r"&amp;", "&", text)
-    text = re.sub(r"&lt;", "<", text)
-    text = re.sub(r"&gt;", ">", text)
-    text = re.sub(r"&quot;", '"', text)
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n\s*\n+", "\n", text)
-    return text.strip()
 
 
 @dataclass

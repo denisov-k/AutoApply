@@ -8,9 +8,9 @@ from urllib.parse import quote_plus
 from bs4 import BeautifulSoup
 
 from aa.core import Vacancy
-from aa.collectors.common import http_client, parse_money, log
-
-
+from aa.collectors.common import log
+from aa.texttools import parse_money
+from aa.web import http_client
 def linkedin(queries: list[str], days: int) -> Iterator[Vacancy]:
     tpr = f"r{days * 86400}"
     with http_client() as c:

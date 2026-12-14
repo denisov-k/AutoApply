@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from aa.core import strip_html
-
+from aa.texttools import strip_html
 NAME = "personio"
 HOSTS = r"personio\.(de|com)"
 FEED = "https://{}.jobs.personio.de/xml"

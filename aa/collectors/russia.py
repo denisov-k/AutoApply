@@ -7,7 +7,9 @@ from typing import Iterator
 
 import httpx
 
-from aa.core import Vacancy, strip_html
+from aa.core import Vacancy
+
+from aa.texttools import strip_html
 from aa import keys
 
 

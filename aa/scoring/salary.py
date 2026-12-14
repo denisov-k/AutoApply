@@ -28,8 +28,7 @@ from aa.i18n import tr
 from aa import llm
 from aa.apply import hh
 from aa import geo
-from aa.apply import original
-
+from aa import texttools
 log = logging.getLogger("aa.scoring.salary")
 EVERY_DAYS = 30
 AUTO_APPLY_DAYS = 3
@@ -286,13 +285,13 @@ def _salary_rows(con, countries: set[str] | None, cur: str | None) -> list[tuple
 
 
 def _similar(rows: list[tuple], title: str) -> list[tuple]:
-    want = original.title_tokens(title)
+    want = texttools.title_tokens(title)
     junior = re.compile(r"intern|werkstudent|student|praktik|stage|stagiair|trainee|junior|ausbildung|azubi", re.I)
     if not junior.search(title):   # стажёры и студенты тянут вилку вниз
         rows = [x for x in rows if not junior.search(x[0])]
 
     def sim(x) -> float:
-        return len(want & original.title_tokens(x[0])) / len(want) if want else 0.0
+        return len(want & texttools.title_tokens(x[0])) / len(want) if want else 0.0
     ranked = sorted(rows, key=lambda x: -sim(x))
     close = [x for x in ranked if sim(x) >= 0.5]
     return close if len(close) >= MIN_HINT else [x for x in ranked if sim(x) > 0][:8]

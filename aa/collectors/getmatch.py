@@ -7,10 +7,13 @@ import time
 from typing import Iterator
 
 
-from aa.core import Vacancy, strip_html
-from aa.collectors.common import http_client, is_recent, log
+from aa.core import Vacancy
 
 
+from aa.texttools import strip_html
+from aa.collectors.common import log
+from aa.texttools import is_recent
+from aa.web import http_client
 def getmatch(days: int) -> Iterator[Vacancy]:
     with http_client() as c:
         for page in range(12):

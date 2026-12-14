@@ -20,10 +20,10 @@ from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import telegram
 from aa.bot import cards as bot_cards
-from aa.collectors import common
-from aa.collectors.common import http_client
+from aa.web import http_client
 from aa.apply import hh
 from aa.scoring import brain
+from aa import web
 
 log = logging.getLogger("aa.apply.linkadd")
 URL_RE = re.compile(r"^\s*(https?://\S+)\s*$")
@@ -60,12 +60,12 @@ def _page(url: str) -> Vacancy | None:
     if not title:
         og = soup.find("meta", property="og:title")
         title = (og.get("content") if og else "") or (soup.title.string if soup.title and soup.title.string else "")
-    text, _ = common.page_text(final)
+    text, _ = web.page_text(final)
     if not text:
         return None
     extra = {"apply_url": final, "owner_request": True}
-    if common.platform_of(final):
-        extra["platform_apply"] = common.platform_of(final)   # отклик внутри площадки: отправляет владелец
+    if web.platform_of(final):
+        extra["platform_apply"] = web.platform_of(final)   # отклик внутри площадки: отправляет владелец
     return Vacancy(id=f"link:{hashlib.sha1(final.encode()).hexdigest()[:16]}", source="link", url=final,
                    title=title.strip()[:200] or final, company=company.strip()[:200], location=location[:200],
                    description=text[:6000], extra=extra)

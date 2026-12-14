@@ -203,7 +203,7 @@ def ask(prompt: str, tag: str, timeout: int = 1200, tools: str = "") -> str:
 
 def extract_json(text: str):
     """JSON из ответа модели (в ```json``` или посреди текста); строки очищены для людей (brain.humanize)."""
-    from aa.scoring.brain import humanize
+    from aa.texttools import humanize
     m = re.search(r"```(?:json)?\s*(.+?)```", text, flags=re.S)
     if m:
         text = m.group(1)

@@ -11,8 +11,6 @@ from aa import vacancies
 from aa.apply import route
 from aa.apply import inbox
 from aa.core import Vacancy
-
-
 def vac(title, **kw):
     return Vacancy(id="t:1", source=kw.pop("source", "ats"), url="", title=title, **kw)
 

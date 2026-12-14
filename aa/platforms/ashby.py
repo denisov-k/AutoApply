@@ -5,10 +5,9 @@ from urllib.parse import unquote, urlparse
 
 import httpx
 
-from aa.core import strip_html
+from aa.texttools import strip_html
 from aa.platforms import slug_title
-from aa.collectors.common import parse_money
-
+from aa.texttools import parse_money
 NAME = "ashby"
 HOSTS = r"ashbyhq\.com"
 API = "https://api.ashbyhq.com/posting-api/job-board/{}"

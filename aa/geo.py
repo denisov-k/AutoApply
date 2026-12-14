@@ -11,7 +11,6 @@ import re
 from functools import lru_cache
 
 from aa.core import ROOT
-
 REMOTE_RE = re.compile(r"remote|удал[её]нн|anywhere|home.?office|thuiswerk|telearbeit|télétravail|zdaln", re.I)
 CODE_RE = re.compile(r"(?:^|[,(/|;–-])\s*([A-Z]{2})\s*(?=$|[,)/|;])")
 CODE_ALIAS = {"UK": "GB"}

@@ -5,8 +5,7 @@ from unittest import mock
 from base import TempEnv
 
 from aa import core
-
-
+from aa import texttools
 class ConfigOverlay(TempEnv):
     def test_search_toml_over_config(self):
         root = self.tmp
@@ -49,8 +48,8 @@ class Geo(TempEnv):
 
 class Clip(TempEnv):
     def test_word_boundary(self):
-        self.assertEqual(core.clip("Форма не отправлена, ждём ответ", 18), "Форма не…")
-        self.assertEqual(core.clip("коротко", 50), "коротко")
+        self.assertEqual(texttools.clip("Форма не отправлена, ждём ответ", 18), "Форма не…")
+        self.assertEqual(texttools.clip("коротко", 50), "коротко")
 
 
 class NoTokenInLogs(TempEnv):

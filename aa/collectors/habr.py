@@ -7,9 +7,9 @@ from typing import Iterator
 from bs4 import BeautifulSoup
 
 from aa.core import Vacancy
-from aa.collectors.common import http_client, is_recent, log
-
-
+from aa.collectors.common import log
+from aa.texttools import is_recent
+from aa.web import http_client
 def habr(queries: list[str], days: int) -> Iterator[Vacancy]:
     with http_client() as c:
         for q in queries:

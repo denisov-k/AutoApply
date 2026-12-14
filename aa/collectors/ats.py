@@ -8,7 +8,9 @@ from typing import Iterator
 
 from aa import platforms
 from aa.core import ROOT, Vacancy, db
-from aa.collectors.common import http_client, is_recent, log
+from aa.collectors.common import log
+from aa.texttools import is_recent
+from aa.web import http_client
 from aa import geo
 
 

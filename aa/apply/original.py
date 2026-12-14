@@ -18,9 +18,9 @@ from aa.core import Vacancy
 from aa.apply import webforms
 from aa.core import db
 from aa import llm
-from aa.collectors.common import PLATFORM_RE
+from aa.web import PLATFORM_RE
 from aa.core import set_status
-
+from aa.texttools import title_tokens
 log = logging.getLogger("aa.apply.original")
 # Агрегаторы с переходом: отклик не у них, а у работодателя (площадки с откликом внутри: collectors/common.PLATFORM_RE)
 AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[a-z.]+|talent\.com|jobrapido\.[a-z.]+|"
@@ -30,7 +30,6 @@ AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[
 REPOST_RE = re.compile(r"(^|\.)(teletype\.in|telegra\.ph|notion\.site|graph\.org)$", re.I)
 LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|nv|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|holding|"
                    r"technologies|technology|labs?|production|services|solutions|international)\b", re.I)
-TITLE_NOISE = re.compile(r"\((?:[mwfdx]\s*/\s*){1,3}[mwfdx]\)|\b[mwfdx]/[mwfdx]/[mwfdx]\b|\(all genders?\)|[|–—\-,/()]", re.I)
 PROMPT = """Найди через веб-поиск оригинал этой вакансии на сайте работодателя или в его карьерной системе
 (Greenhouse, Lever, Workday, Personio, Recruitee, SmartRecruiters, собственная страница вакансий и т.п.).
 Агрегаторы и доски вакансий (Adzuna, Indeed, LinkedIn, Glassdoor, Jooble, StepStone и т.п.) не подходят.
@@ -60,10 +59,6 @@ def _slugs(company: str) -> list[str]:
         return []
     out = ["".join(words), "-".join(words), "".join(words[:2]), "-".join(words[:2]), words[0]]
     return list(dict.fromkeys(s for s in out if len(s) >= 3))
-
-
-def title_tokens(title: str) -> set[str]:
-    return {w for w in re.findall(r"\w+", TITLE_NOISE.sub(" ", title.lower())) if len(w) > 1}
 
 
 def _same(a: str, b: str) -> bool:

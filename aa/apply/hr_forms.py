@@ -12,9 +12,9 @@ import re
 from aa.core import kv_get, kv_set, now_iso
 from aa.i18n import tr
 from aa import llm
-from aa.collectors.common import http_client
+from aa.web import http_client
 from aa.scoring import brain
-
+from aa import texttools
 log = logging.getLogger("aa.apply.hr_forms")
 FORM_RE = re.compile(r"https?://(?:docs\.google\.com/forms|forms\.gle)/[^\s<>\"]+")
 KINDS = {0: "text", 1: "para", 2: "choice", 3: "choice", 4: "multi", 5: "choice", 9: "text", 10: "text"}
@@ -111,7 +111,7 @@ def draft(con, row, fresh: bool = False) -> dict:
         "Ответь только JSON без пояснений:\n"
         '{"note": "", "answers": [{"n": 1, "answer": "текст или массив вариантов", "check": false, "why": ""}]}')
     try:
-        res = brain.humanize(llm.extract_json(llm.ask(prompt, "form_draft", timeout=600)))
+        res = texttools.humanize(llm.extract_json(llm.ask(prompt, "form_draft", timeout=600)))
     except Exception as e:  # noqa: BLE001
         return {"error": tr("черновик не получился: {p0}: {p1}", p0=type(e).__name__, p1=e)[:200], "url": url}
     by = {a.get("n"): a for a in (res.get("answers") or []) if isinstance(a, dict)}

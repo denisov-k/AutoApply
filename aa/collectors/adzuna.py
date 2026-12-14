@@ -6,9 +6,9 @@ from typing import Iterator
 
 import httpx
 
-from aa.core import Vacancy, strip_html
+from aa.core import Vacancy
 
-
+from aa.texttools import strip_html
 def adzuna(cfg: dict, days: int) -> Iterator[Vacancy]:
     """Adzuna: вакансии по странам из официального API. Ссылка ведёт через Adzuna к исходной вакансии
     (обычно сайт работодателя или агентства). Ключ бот просит сам (aa/scoring/salary.py)."""

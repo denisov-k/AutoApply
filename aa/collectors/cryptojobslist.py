@@ -8,10 +8,11 @@ from typing import Iterator
 import feedparser
 from bs4 import BeautifulSoup
 
-from aa.core import Vacancy, strip_html
-from aa.collectors.common import http_client, is_recent
+from aa.core import Vacancy
 
-
+from aa.texttools import strip_html
+from aa.texttools import is_recent
+from aa.web import http_client
 def cryptojobslist(days: int) -> Iterator[Vacancy]:
     with http_client() as c:
         r = c.get("https://cryptojobslist.com/rss")

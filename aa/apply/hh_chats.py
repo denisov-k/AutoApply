@@ -12,7 +12,6 @@ from aa.bot import cards as bot_cards
 from aa.apply import hh
 from aa.vacancies import chat_profile
 from aa.core import kv_get, kv_set
-
 log = logging.getLogger("aa.hh")
 
 

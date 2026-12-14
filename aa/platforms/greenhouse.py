@@ -4,10 +4,9 @@ from __future__ import annotations
 import html
 import re
 
-from aa.core import strip_html
+from aa.texttools import strip_html
 from aa.platforms import locations_note, slug_title
-from aa.collectors.common import http_client
-
+from aa.web import http_client
 NAME = "greenhouse"
 ID = "gh"
 HOSTS = r"greenhouse\.io"

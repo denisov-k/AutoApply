@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from aa.core import strip_html
+from aa.texttools import strip_html
 from aa.platforms import slug_title
 
 NAME = "lever"

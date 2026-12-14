@@ -11,7 +11,6 @@ import time
 import httpx
 
 from aa.core import db, kv_get, kv_set
-
 log = logging.getLogger("aa.telegram")
 
 

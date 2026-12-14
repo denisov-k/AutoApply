@@ -7,8 +7,6 @@ from aa import core
 from aa import vacancies
 from aa.scoring import filters, salary
 from aa.core import Vacancy
-
-
 def vac(title, **kw):
     return Vacancy(id="t:1", source=kw.pop("source", "ats"), url="", title=title, **kw)
 

@@ -18,7 +18,6 @@ import threading
 from pathlib import Path
 
 from aa.core import ROOT, WORK_DIR, db, kv_get, kv_set
-
 log = logging.getLogger("aa.i18n")
 LANGS = {"ru": "Русский", "en": "English", "de": "Deutsch", "nl": "Nederlands", "pl": "Polski", "fr": "Français",
          "es": "Español", "it": "Italiano", "pt": "Português", "uk": "Українська", "kk": "Қазақша", "tr": "Türkçe"}

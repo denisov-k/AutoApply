@@ -21,7 +21,7 @@ from aa import llm
 from aa import telegram
 from aa.scoring import brain
 from aa.core import in_work_hours
-
+from aa import texttools
 log = logging.getLogger("aa.apply.tg_dm")
 MSK = timezone(timedelta(hours=3))
 SESSION = SECRETS / "tg_user"
@@ -169,7 +169,7 @@ def followup_text(row, days_since: float) -> str:
         "Она продолжает предложение после двоеточия, поэтому начинается со строчной буквы (кроме английского I) "
         "и заканчивается точкой. До 25 слов. Только факты из facts.md, ничего из раздела «Не разглашать», "
         "без тире, стрелок и кавычек-ёлочек, без общих слов про мотивацию. Ответь только этой фразой.")
-    why = brain.human_text(llm.ask(prompt, "dm_followup", timeout=300)).strip().strip('"').strip()
+    why = texttools.human_text(llm.ask(prompt, "dm_followup", timeout=300)).strip().strip('"').strip()
     if "\n" in why or not 15 <= len(why) <= 300:
         raise RuntimeError("фраза для дополнения не получилась")
     if why[-1] not in ".!?":

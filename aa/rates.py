@@ -13,7 +13,6 @@ import time
 from aa.i18n import tr
 from aa import telegram
 from aa.core import db, kv_get
-
 log = logging.getLogger("aa.rates")
 URL = "https://open.er-api.com/v6/latest/RUB"
 EVERY = 86400

@@ -46,27 +46,6 @@ HUMAN_RULE = ("\nСТИЛЬ ТЕКСТОВ (letter/answer): пиши как жи
               "Лучше проще и короче, чем гладко и полно.\n")
 
 
-def human_text(s: str) -> str:
-    """Убирает типичные маркеры ИИ-текста: длинные/средние тире, ёлочки, двойные пробелы."""
-    s = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", s)          # 3–4 → 3-4
-    s = re.sub(r"\s*[—–]\s*", ", ", s)                       # остальные тире → запятая
-    latin = len(re.findall(r"[A-Za-z]", s)) > len(re.findall(r"[А-Яа-яЁё]", s))
-    s = re.sub(r"\s*(→|->)\s*", " to " if latin else " до ", s)
-    s = s.replace("«", "\"").replace("»", "\"")
-    s = re.sub(r",\s*([.!?,:])", r"\1", s)
-    s = re.sub(r"[ \t]{2,}", " ", s)
-    return s
-
-
-def humanize(obj):
-    if isinstance(obj, dict):
-        return {k: (human_text(v) if isinstance(v, str) and k in ("letter", "answer", "text", "value") else humanize(v))
-                for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [humanize(x) for x in obj]
-    return obj
-
-
 SCORE_PROMPT = """Ты карьерный агент кандидата, его профиль ниже. Оцени вакансии и напиши сопроводительные письма.
 Ответь ТОЛЬКО JSON-массивом (без пояснений вокруг), по одному объекту на вакансию, в том же порядке.
 

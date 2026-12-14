@@ -6,8 +6,9 @@ from base import FakeHTTP, TempEnv, example_config, fixture
 import httpx
 
 from aa import platforms
-from aa.collectors import arbeitnow, common, russia
+from aa.collectors import arbeitnow, russia
 from aa.core import Vacancy
+from aa import web
 
 
 class Trudvsem(TempEnv):
@@ -81,10 +82,10 @@ class SuperJob(TempEnv):
 
 class Platform(TempEnv):
     def test_platform_of(self):
-        self.assertEqual(common.platform_of("https://nl.indeed.com/viewjob?jk=1"), "nl.indeed.com")
-        self.assertEqual(common.platform_of("https://www.superjob.ru/vakansii/x.html"), "www.superjob.ru")
-        self.assertIsNone(common.platform_of("https://job-boards.greenhouse.io/x/jobs/1"))
-        self.assertIsNone(common.platform_of(None))
+        self.assertEqual(web.platform_of("https://nl.indeed.com/viewjob?jk=1"), "nl.indeed.com")
+        self.assertEqual(web.platform_of("https://www.superjob.ru/vakansii/x.html"), "www.superjob.ru")
+        self.assertIsNone(web.platform_of("https://job-boards.greenhouse.io/x/jobs/1"))
+        self.assertIsNone(web.platform_of(None))
 
 
 class Platforms(TempEnv):

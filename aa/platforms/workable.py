@@ -1,8 +1,7 @@
 """Workable (apply.workable.com)."""
 from __future__ import annotations
 
-from aa.core import strip_html
-
+from aa.texttools import strip_html
 NAME = "workable"
 HOSTS = r"workable\.com"
 FEED = "https://apply.workable.com/api/v1/widget/accounts/{}?details=true"

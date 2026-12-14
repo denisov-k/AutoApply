@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import time
 
-from aa.core import strip_html
-from aa.collectors.common import http_client
-
+from aa.texttools import strip_html
+from aa.web import http_client
 NAME = "smartrecruiters"
 HOSTS = r"smartrecruiters\.com"
 FEED = "https://api.smartrecruiters.com/v1/companies/{}/postings"

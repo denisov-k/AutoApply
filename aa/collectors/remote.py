@@ -8,10 +8,12 @@ from typing import Iterator
 import feedparser
 import httpx
 
-from aa.core import Vacancy, strip_html
-from aa.collectors.common import http_client, parse_money, is_recent, log
+from aa.core import Vacancy
 
-
+from aa.texttools import strip_html
+from aa.collectors.common import log
+from aa.texttools import parse_money, is_recent
+from aa.web import http_client
 REMOTIVE_CATEGORY = "software-dev"
 
 

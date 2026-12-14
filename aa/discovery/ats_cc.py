@@ -20,7 +20,6 @@ from urllib.parse import urlparse
 import httpx
 
 from aa.core import ROOT
-
 log = logging.getLogger("aa.discovery.ats_cc")
 INDEX = "https://index.commoncrawl.org"
 UA = "AutoApply (+https://github.com/denisov-k/AutoApply)"

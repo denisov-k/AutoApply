@@ -1,8 +1,7 @@
 """Recruitee (*.recruitee.com)."""
 from __future__ import annotations
 
-from aa.core import strip_html
-
+from aa.texttools import strip_html
 NAME = "recruitee"
 HOSTS = r"recruitee\.com"
 # С 10.02.2027 Recruitee требует ключ работодателя для /api/offers/ (XML-выгрузка без ключа, но её адрес

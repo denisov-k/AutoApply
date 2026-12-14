@@ -12,9 +12,9 @@ import httpx
 from bs4 import BeautifulSoup
 
 from aa.core import ROOT, Vacancy
-from aa.collectors.common import clean_url, http_client, is_recent, log, page_text
-
-
+from aa.collectors.common import log
+from aa.texttools import is_recent
+from aa.web import clean_url, http_client, page_text
 def tg_channels(cfg: dict) -> list[str]:
     p = ROOT / cfg["telegram"]["channels_file"]
     if not p.exists():

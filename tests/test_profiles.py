@@ -10,8 +10,6 @@ from base import TempEnv
 from aa import core, profiles
 from aa import vacancies
 from aa.core import Vacancy
-
-
 class Profiles(TempEnv):
     def setUp(self):
         super().setUp()

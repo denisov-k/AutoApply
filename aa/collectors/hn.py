@@ -6,10 +6,12 @@ import re
 from typing import Iterator
 
 
-from aa.core import Vacancy, strip_html
-from aa.collectors.common import http_client, parse_money, is_recent
+from aa.core import Vacancy
 
 
+from aa.texttools import strip_html
+from aa.texttools import parse_money, is_recent
+from aa.web import http_client
 def hn_hiring(days: int) -> Iterator[Vacancy]:
     """Ежемесячная ветка на HN: каждый корневой комментарий = вакансия, первая строка «Компания | Роль | Место | Деньги»."""
     with http_client() as c:

@@ -18,9 +18,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
-from aa.collectors import common
 from aa.apply import mail
-from aa.core import ROOT, clip, db, kv_get, kv_set, load_config, now_iso, set_status
+from aa.core import ROOT, db, kv_get, kv_set, load_config, now_iso, set_status
+from aa.texttools import clip
 from aa.apply.route import EMAIL_RE
 from aa.i18n import N_, tr
 from aa import telegram
@@ -29,6 +29,7 @@ from aa import platforms
 from aa.scoring import brain
 from aa import llm
 from aa.apply.formqueue import forms_list
+from aa import web
 
 log = logging.getLogger("aa.apply.webforms")
 SHOTS = ROOT / "work" / "forms"
@@ -284,7 +285,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
         for r in _items(only)[:limit]:
             ex = _extra(r)
             url = ex.get("apply_url") or r["url"]
-            plat = ex.get("platform_apply") or common.platform_of(url)
+            plat = ex.get("platform_apply") or web.platform_of(url)
             if plat:   # отклик внутри площадки: правила запрещают автоматизацию, отправляет владелец
                 ex.update(platform_apply=plat, form_route="chrome",
                           form_last={"status": "platform", "reason": plat, "at": now_iso()})

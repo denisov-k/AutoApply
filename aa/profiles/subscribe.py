@@ -15,7 +15,9 @@ import re
 import time
 from urllib.parse import urlparse
 
-from aa.core import ROOT, clip, db, kv_get, kv_set, load_config
+from aa.core import ROOT, db, kv_get, kv_set, load_config
+
+from aa.texttools import clip
 from aa.i18n import N_, tr
 from aa import telegram
 from aa import llm

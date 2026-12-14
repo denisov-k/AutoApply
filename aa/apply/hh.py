@@ -13,11 +13,12 @@ from typing import Iterator
 from hh_applicant_tool.api.errors import ApiError, LimitExceeded
 from hh_applicant_tool.tool import HHApplicantTool
 
-from aa.core import SECRETS, Vacancy, strip_html
+from aa.core import SECRETS, Vacancy
+
+from aa.texttools import strip_html
 from aa.i18n import tr
 from aa import telegram
 from aa.core import db, kv_get, kv_set
-
 log = logging.getLogger("aa.apply.hh")
 HH_CONFIG = SECRETS / "hh"
 
