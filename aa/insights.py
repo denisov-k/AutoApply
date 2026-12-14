@@ -15,23 +15,10 @@ from aa.core import db
 from aa.i18n import tr
 from aa.profiles import mine
 from aa import llm
+from aa import prompts
 
 WINDOW_DAYS = 60
 MIN_INVITES = 3   # меньше — выводы о том, что работает, делать рано
-PROMPT = """Кандидат откликается на вакансии автоматически. Ниже вакансии, куда его пригласили, и куда ему отказали
-(название | компания | источник | оценка ИИ). Его критерии — в criteria.md ниже.
-Что отличает приглашённые от отказов? Предложи 2-4 конкретные правки: какие роли, уровни, источники или порог оценки
-стоит изменить в criteria.md или config.toml. Только то, что видно из данных; если данных мало, так и скажи.
-Ответь по-русски, списком, без вступления.
-
-===== Приглашения =====
-{invites}
-
-===== Отказы =====
-{rejects}
-
-===== criteria.md =====
-{criteria}"""
 
 log = logging.getLogger("aa.insights")
 
@@ -78,7 +65,7 @@ def advice(con=None, days: int = WINDOW_DAYS) -> str:
         return ""
     crit = (PROFILE / "criteria.md").read_text(encoding="utf-8")[:4000] if (PROFILE / "criteria.md").exists() else ""
     fmt = lambda xs: "\n".join(f"{x['title']} | {x['company']} | {x['source']} | {x['score']}" for x in xs[:40])   # noqa: E731
-    r = llm.run(PROMPT.format(invites=fmt(inv), rejects=fmt(rej), criteria=crit), "insights", timeout=300, check=False)
+    r = llm.run(prompts.load("insights_advice").format(invites=fmt(inv), rejects=fmt(rej), criteria=crit), "insights", timeout=300, check=False)
     if not (r.ok and r.text.strip()):
         return ""
     return tr("💡 <b>Что поправить</b> (по откликам за {p0} дней; правите вы: /profile или config.toml)\n{p1}",

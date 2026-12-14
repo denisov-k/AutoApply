@@ -22,6 +22,7 @@ from aa import llm
 from aa.web import PLATFORM_RE
 from aa.core import set_status
 from aa.texttools import title_tokens
+from aa import prompts
 log = logging.getLogger("aa.apply.original")
 # Агрегаторы с переходом: отклик не у них, а у работодателя (площадки с откликом внутри: collectors/common.PLATFORM_RE)
 AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[a-z.]+|talent\.com|jobrapido\.[a-z.]+|"
@@ -31,16 +32,6 @@ AGGREGATOR_RE = re.compile(r"(^|\.)(adzuna\.[a-z.]+|jooble\.[a-z.]+|careerjet\.[
 REPOST_RE = re.compile(r"(^|\.)(teletype\.in|telegra\.ph|notion\.site|graph\.org)$", re.I)
 LEGAL = re.compile(r"\b(gmbh|ag|se|kg|bv|nv|inc|llc|ltd|limited|plc|sa|sas|srl|spa|oy|ab|as|aps|co|corp|group|holding|"
                    r"technologies|technology|labs?|production|services|solutions|international)\b", re.I)
-PROMPT = """Найди через веб-поиск оригинал этой вакансии на сайте работодателя или в его карьерной системе
-(Greenhouse, Lever, Workday, Personio, Recruitee, SmartRecruiters, собственная страница вакансий и т.п.).
-Агрегаторы и доски вакансий (Adzuna, Indeed, LinkedIn, Glassdoor, Jooble, StepStone и т.п.) не подходят.
-
-Компания: {company}
-Вакансия: {title}
-Место: {location}
-
-Бери только адрес, который реально видел в результатах поиска. Если вакансии у работодателя нет (закрыта или
-её публикует только агентство), верни пустую строку. Ответь только JSON: {{"url": "<адрес или пустая строка>"}}"""
 
 
 def needed(v: Vacancy) -> bool:
@@ -90,7 +81,7 @@ def from_ats(company: str, title: str) -> str:
 
 def from_search(v: Vacancy) -> str | None:
     """Адрес оригинала, "" — поиск его не нашёл, None — поиск не удался (ИИ недоступен)."""
-    r = llm.run(PROMPT.format(company=v.company, title=v.title, location=v.location), "original", timeout=300,
+    r = llm.run(prompts.load("original_search").format(company=v.company, title=v.title, location=v.location), "original", timeout=300,
                 tools="WebSearch", check=False)
     if not r.ok:
         return None

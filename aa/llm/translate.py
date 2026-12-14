@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from aa import i18n, llm
+from aa import prompts
 
 
 def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]:
@@ -15,7 +16,7 @@ def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]
         for start in range(0, len(todo), i18n.BATCH):
             part = todo[start:start + i18n.BATCH]
             payload = json.dumps({str(i): s for i, s in enumerate(part)}, ensure_ascii=False, indent=0)
-            r = llm.run(i18n.PROMPT.format(lang_name=i18n.LANGS[code], lang=code, payload=payload), f"i18n_{code}",
+            r = llm.run(prompts.load("i18n_translate").format(lang_name=i18n.LANGS[code], lang=code, payload=payload), f"i18n_{code}",
                         timeout=900, model=model, check=False)
             try:
                 res = llm.extract_json(r.text) if r.ok else {}

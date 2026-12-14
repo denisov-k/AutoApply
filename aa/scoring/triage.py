@@ -14,24 +14,11 @@ import re
 
 from aa.core import PROFILE, Vacancy
 from aa import llm
+from aa import prompts
 
 log = logging.getLogger("aa.scoring.triage")
 BATCH = 150
 MODEL = "haiku"
-PROMPT = """Ты помогаешь кандидату искать работу. Ниже его критерии и список вакансий: только названия, компания и место.
-Реши, какие вакансии стоит прочитать подробно (следующим шагом их оценят по полному описанию).
-
-Оставляй всё, что МОЖЕТ подойти по criteria.md: целевые и смежные роли, руководящие роли в его области, на любом
-языке, строки с несколькими ролями, если подходит хоть одна. Отсекай только явно чужие профессии и то, что
-criteria.md прямо исключает (например, уровень или направление). Сомневаешься — оставляй.
-
-===== criteria.md =====
-{criteria}
-
-===== Вакансии (номер: название | компания | место) =====
-{items}
-
-Ответь только JSON-массивом номеров, которые оставить, например [0, 3, 7]. Если ни одной: []."""
 
 
 def enabled(cfg: dict) -> bool:
@@ -51,7 +38,7 @@ def keep(vacs: list[Vacancy], tag: str = "triage") -> set[str] | None:
     out: set[str] = set()
     for start in range(0, len(vacs), BATCH):
         part = vacs[start:start + BATCH]
-        r = llm.run(PROMPT.format(criteria=criteria, items="\n".join(_line(i, v) for i, v in enumerate(part))),
+        r = llm.run(prompts.load("triage").format(criteria=criteria, items="\n".join(_line(i, v) for i, v in enumerate(part))),
                     f"{tag}{start}", timeout=300, model=MODEL, check=False)
         try:
             idx = llm.extract_json(r.text) if r.ok else None

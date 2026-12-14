@@ -17,29 +17,10 @@ from aa.i18n import tr
 from aa import telegram
 from aa import llm
 from aa.scoring import brain
+from aa import prompts
 
 log = logging.getLogger("aa.replies.interview")
 MSK = timezone(timedelta(hours=3))
-PROMPT = """Кандидата пригласили на собеседование. Подготовь его. Профиль кандидата (только эти факты, ничего не выдумывай)
-и данные вакансии ниже. Найди через веб-поиск, чем занимается компания (продукт, масштаб, новости за последний год).
-
-Ответь только JSON:
-{{"company": "<2-4 предложения о компании по найденному; если ничего не нашёл — так и напиши>",
-  "fit": ["<требование вакансии> → <чем из опыта кандидата ответить, с цифрами из facts.md>", ...до 6],
-  "gaps": ["<чего у кандидата нет по требованиям> → <как честно ответить, какой смежный опыт назвать>", ...до 4],
-  "questions": ["<вероятный вопрос на собеседовании>", ...до 6],
-  "ask": ["<что кандидату спросить у компании>", ...до 4],
-  "when": "<дата и время собеседования из переписки в формате YYYY-MM-DD HH:MM по Москве, или пусто>"}}
-Пиши по-русски, коротко.
-
-===== Вакансия =====
-{vacancy}
-
-===== Переписка с работодателем =====
-{chat}
-
-===== Профиль =====
-{profile}"""
 
 
 def _vacancy(con, vid: str):
@@ -72,7 +53,7 @@ def prepare(vid: str, fresh: bool = False, notify: bool = True) -> dict | None:
         return None
     vac = json.dumps({"title": row["title"], "company": row["company"], "location": row["location"], "url": row["url"],
                       "description": (row["description"] or "")[:5000]}, ensure_ascii=False, indent=1)
-    r = llm.run(PROMPT.format(vacancy=vac, chat=_chat(con, row), profile=brain.profile_text()), "interview",
+    r = llm.run(prompts.load("interview_prep").format(vacancy=vac, chat=_chat(con, row), profile=brain.profile_text()), "interview",
                 timeout=900, tools="WebSearch", check=False)
     try:
         data = llm.extract_json(r.text) if r.ok else None

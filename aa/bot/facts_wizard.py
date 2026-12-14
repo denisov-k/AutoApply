@@ -23,26 +23,11 @@ from aa import llm
 from aa import telegram
 from aa import profiles
 from aa.apply.tg_dm import resume_files
+from aa import prompts
 
 log = logging.getLogger("aa.facts")
 UPLOAD = WORK_DIR / "cv_upload"
 MAX_BYTES = 15 * 1024 * 1024
-COMPOSE = """Составь файл facts.md для бота поиска работы: это единственный источник фактов о кандидате для писем
-работодателям. Источник: резюме кандидата в файле {path} (прочитай его) {extra}.
-
-Пиши по-русски, по образцу ниже: те же разделы, списками, коротко и конкретно, с цифрами там, где они есть в
-резюме. Только то, что есть в источнике, ничего не выдумывай и не приукрашивай. Раздел без данных оставь с одной
-строкой «- не указано». Телефон, почту и адрес не переписывай: контакты бот берёт из настроек.
-В «Чего НЕТ» ничего не придумывай: оставь «- не указано», если кандидат сам не написал.
-
-Ответь только JSON:
-{{"facts": "<текст файла markdown>", "lang": "<язык резюме: ru, en, de...>",
-  "questions": ["<до 3 коротких вопросов о самом важном, чего не хватает для сильных писем: результаты с цифрами,
-                 что нельзя разглашать (NDA, текущий работодатель), право на работу; пусто, если всё есть>"]}}
-
-===== Образец =====
-{example}
-{fix}"""
 
 
 def _send(text: str, buttons=None):
@@ -105,7 +90,7 @@ def _compose(src, fix: str) -> None:
     extra = (tr("\n===== Предыдущий вариант =====\n{p0}\n\n===== Ответ или поправка кандидата =====\n{p1}\nУчти это (ответы на вопросы — тоже факты), остальное оставь как было.", p0=prev, p1=fix) if fix else "")
     try:
         data = llm.extract_json(llm.ask(
-            COMPOSE.format(path=src, extra="", example=example, fix=extra), "facts", timeout=600, tools="Read"))
+            prompts.load("facts_compose").format(path=src, extra="", example=example, fix=extra), "facts", timeout=600, tools="Read"))
         text = (data or {}).get("facts", "").strip()
         if not text:
             raise ValueError("пустой ответ")

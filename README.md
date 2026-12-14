@@ -170,7 +170,8 @@ aa/                 слои снизу вверх; модуль импорти�
                     screens, мастера (setup_wizard, profile_wizard, facts_wizard), site_accounts
   pipeline/         конвейер поиска: __init__ (run, watch), этапы collect, prefilter, score, act
 browser/            браузер сервера: Playwright MCP, входы на сайты, коды из почты
-prompts/            инструкции для ИИ: формы на сервере и в Chrome, подписка на рассылки
+prompts/            подсказки модели: оценка и письма, ответы в чатах, разбор почты, формы и т.д. (aa/prompts.py);
+                    свой вариант без правки кода — файл с тем же именем в profile/prompts/
 scripts/            подбор каналов и компаний, входы в hh и Telegram, почта
 tests/              тесты (без сети, на сохранённых ответах источников)
 locales/            переводы интерфейса

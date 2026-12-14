@@ -170,3 +170,20 @@ class NoSilentExcept(unittest.TestCase):
                 if not why and not any(t in body for t in trace):
                     bad.append(f"{p.relative_to(ROOT)}:{node.lineno}")
         self.assertEqual(bad, [])
+
+
+class Prompts(TempEnv):
+    def test_every_used_prompt_exists_and_override_wins(self):
+        from aa import prompts
+        from aa.core import ROOT
+        used = set()
+        for p in (ROOT / "aa").rglob("*.py"):
+            used |= set(re.findall(r'prompts\.load\("(\w+)"\)', p.read_text(encoding="utf-8")))
+        self.assertGreater(len(used), 10)
+        self.assertEqual(sorted(n for n in used if not (ROOT / "prompts" / f"{n}.md").exists()), [])
+        own = self.tmp / "profile" / "prompts"
+        own.mkdir()
+        (own / "score.md").write_text("свой текст", encoding="utf-8")
+        with mock.patch.object(prompts, "PROFILE", self.tmp / "profile"):
+            self.assertEqual(prompts.load("score"), "свой текст")             # свой вариант профиля
+            self.assertNotEqual(prompts.load("triage"), "")                     # остальные из репозитория

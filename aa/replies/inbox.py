@@ -25,11 +25,12 @@ from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import llm
 from aa import telegram
-from aa.scoring.brain import HUMAN_RULE, profile_text
+from aa.scoring.brain import profile_text
 from aa.llm import ask, extract_json
 from aa.telegram import esc as _e
 from aa import profiles
 from aa.apply import subscribe
+from aa import prompts
 
 log = logging.getLogger("aa.replies.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
@@ -66,49 +67,6 @@ ALERT_SENDERS = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|stepstone\.[a-
 ALERT_RE = re.compile(r"\bjobs?\b|vacature|vacanc|vakatur|stellen|job ?alert|jobagent|\bemplois?\b|offres? d|empleo|"
                       r"ofertas?|lavoro|offert[ae]|\bvagas?\b|oferty|ofert\b|prac[ay]\b|pozic|nabídk|\bjobb|työpaik|"
                       r"ваканси|подборк|работ[аы]|робот[аи]", re.I)
-ALERT_PROMPT = """Это письмо-рассылка вакансий с сайта {site}. Выпиши из него все вакансии.
-Ниже текст письма и пронумерованные ссылки. Для каждой вакансии укажи номер ссылки, которая ведёт на неё
-(не на отписку, настройки или общий поиск). Ответь только JSON-массивом:
-[{{"title": "<должность>", "company": "<компания или ''>", "location": "<город, страна или ''>",
-   "salary": "<как в письме или ''>", "snippet": "<что ещё сказано о вакансии, до 300 символов>", "link": <номер>}}]
-Если вакансий нет: [].
-
-===== Текст =====
-{text}
-
-===== Ссылки =====
-{links}
-"""
-
-PROMPT = """Ты помогаешь кандидату с поиском работы. Пришло письмо на его почту. Разбери его.
-
-Вакансии, на которые кандидат откликался (id, компания, должность):
-{vacancies}
-{hint}
-Письмо:
-От: {sender}
-Тема: {subject}
------
-{body}
------
-
-Ответь ТОЛЬКО JSON:
-{{"kind": "invite|test|question|reject|ack|other|not_job",
-  "vacancy": "id вакансии из списка или null",
-  "summary": "1-2 предложения по-русски: кто пишет и что хочет (дата и время созвона, срок тестового, если есть)",
-  "answer": "черновик ответа или пустая строка"}}
-
-kind: invite: зовут на созвон или собеседование; test: прислали тестовое или анкету; question: задают вопрос или
-просят что-то прислать; reject: отказ; ack: автоматическое «получили ваш отклик, ответим позже»; other: другое письмо
-по откликам; not_job: письмо не про работу (рассылка, реклама, уведомление сервиса, коды входа).
-answer: только для invite, test, question, other. На языке письма, коротко, от имени кандидата, по фактам из профиля.
-Приглашение: согласиться, если время не указано, предложить ответить удобным слотом (без выдуманных дат).
-Нельзя обещать то, чего нет в профиле; если нужен ответ, которого в профиле нет, напиши вопрос кандидату в summary
-и оставь answer пустым.
-
-===== ПРОФИЛЬ =====
-{profile}
-"""
 
 
 def _domain(host: str) -> str:
@@ -167,8 +125,8 @@ def _clean(body: str) -> str:
 def _classify(rows, vac, sender: str, subject: str, body: str) -> dict:
     lst = "\n".join(f"v{r['rowid']} | {r['company']} | {r['title']}" for r in rows[:40])
     hint = tr("\nСкорее всего письмо по вакансии v{p0} ({p1}).\n", p0=vac['rowid'], p1=vac['company']) if vac else ""
-    prompt = PROMPT.format(vacancies=lst or "(нет)", hint=hint, sender=sender, subject=subject, body=body,
-                           profile=profile_text()) + HUMAN_RULE
+    prompt = prompts.load("mail_classify").format(vacancies=lst or "(нет)", hint=hint, sender=sender, subject=subject, body=body,
+                           profile=profile_text()) + prompts.load("human_style")
     data = extract_json(ask(prompt, "inbox", timeout=600))
     return data if isinstance(data, dict) else {}
 
@@ -314,7 +272,7 @@ def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> Non
         return
     calls[0] += 1
     plain = _clean(mail.msg_text(msg))
-    prompt = ALERT_PROMPT.format(site=domain, text=(html_text if len(html_text) > len(plain) else plain)[:6000],
+    prompt = prompts.load("mail_alert").format(site=domain, text=(html_text if len(html_text) > len(plain) else plain)[:6000],
                                  links="\n".join(f"[{i}] {t}" for i, (t, _) in enumerate(links)))
     data = llm.extract_json(llm.ask(prompt, "alert", timeout=300))
     new = 0

@@ -27,14 +27,6 @@ SOURCES = ("aa", "scripts", "run.py")
 BATCH = 60
 PLACEHOLDER = re.compile(r"(?<!\{)\{([A-Za-z_]\w*)(?:![rsa])?(?::[^{}]*)?\}(?!\})")
 TAG = re.compile(r"</?([a-z]+)[^>]*>")
-PROMPT = """Translate the user-interface strings of a Telegram job-search bot from Russian into {lang_name} ({lang}).
-Input: JSON object {{"<id>": "<Russian template>"}}. Output: JSON object with the same ids and translated templates.
-Rules: keep every placeholder in curly braces exactly as is ({{n}}, {{p0}}, {{p1:,}}), keep doubled braces {{{{ }}}},
-HTML tags and attributes, URLs, /commands (like /setup), @usernames, emojis, file paths, config keys and code.
-Keep line breaks and leading/trailing spaces and punctuation. Short, natural UI style, the same tone (informal "you"
-where the language has it). Answer only the JSON object.
-
-{payload}"""
 _cache: dict[str, tuple[float, dict]] = {}
 catalog_lock = threading.Lock()
 
