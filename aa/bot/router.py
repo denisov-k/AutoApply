@@ -1,4 +1,4 @@
-"""Маршрутизация бота: регистрация команд (@command), кнопок (@callback) и ожиданий ответа (@awaiting), разбор входящих сообщений и нажатий, цикл getUpdates. Обработчики — commands.py, replies.py, ai_chat.py."""
+"""Маршрутизация бота: регистрация команд (@command), кнопок (@callback) и ожиданий ответа (@awaiting), разбор входящих сообщений и нажатий, цикл getUpdates. Обработчики — commands.py, awaits.py, ai_chat.py."""
 from __future__ import annotations
 
 import logging
@@ -10,7 +10,7 @@ from aa import telegram
 from dataclasses import dataclass
 from typing import Callable
 from aa.apply import linkadd
-from aa.profiles import facts_wizard
+from aa.bot import facts_wizard
 from aa.bot import site_accounts
 from aa.apply import owner
 from aa.apply.linkadd import is_link
@@ -188,6 +188,6 @@ def serve_forever() -> None:
 
 # Обработчики регистрируются при загрузке своих модулей (декораторы выше). Импорт в конце: им нужны
 # command / callback / awaiting из этого модуля.
-from aa.bot import ai_chat, commands, replies  # noqa: E402
+from aa.bot import ai_chat, awaits, commands  # noqa: E402
 
-HANDLERS = (ai_chat, commands, replies)
+HANDLERS = (ai_chat, awaits, commands)

@@ -1,14 +1,14 @@
-"""Сводки: отчёт запуска и статистика воронки."""
+"""Сводки: отчёт запуска, статистика воронки, итоги недели в бот."""
 from __future__ import annotations
 
 import sqlite3
-from aa.i18n import N_, tr
-from aa.insights import MIN_INVITES, outcomes
-from aa import profiles
-from aa.core import db
-from aa.apply.route import apply_route
-from aa import telegram
+import time
 
+from aa import profiles, telegram
+from aa.apply.route import apply_route
+from aa.core import db, kv_get, kv_set
+from aa.i18n import N_, tr
+from aa.insights import MIN_INVITES, advice, outcomes
 
 CHANNELS = (("hh", "hh"), ("Telegram", "tg"), (N_("Сайты"), None))   # None = все остальные источники
 GOOD = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
@@ -144,3 +144,21 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
     if errors:
         lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {telegram.esc(e)}" for e in errors[:12]))
     return "\n".join(lines)
+
+
+def weekly() -> None:
+    """Из watch: по понедельникам после 10:00 МСК, раз в неделю."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone(timedelta(hours=3)))
+    con = db()
+    if now.weekday() != 0 or now.hour < 10:
+        return
+    if time.time() - float(kv_get(con, "insights_sent", "0") or 0) < 6 * 86400:
+        return
+    kv_set(con, "insights_sent", str(time.time()))
+    from aa.report import stats_text
+    if outcomes(con, 7) or outcomes(con):
+        telegram.send(tr("🗓 <b>Итоги недели</b>\n\n") + stats_text(con, 7))
+        tip = advice(con)
+        if tip:
+            telegram.send(tip)

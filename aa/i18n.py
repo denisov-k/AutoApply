@@ -36,7 +36,7 @@ where the language has it). Answer only the JSON object.
 
 {payload}"""
 _cache: dict[str, tuple[float, dict]] = {}
-_lock = threading.Lock()
+catalog_lock = threading.Lock()
 
 
 def lang(con=None) -> str:
@@ -126,39 +126,6 @@ def msgids() -> list[str]:
                     and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)):
                 out.add(n.args[0].value)
     return sorted(out)
-
-
-def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]:
-    """Перевести недостающие шаблоны на язык code. Возвращает (переведено, не удалось)."""
-    from aa import llm
-    if code == "ru" or code not in LANGS:
-        return 0, 0
-    with _lock:
-        cat = dict(catalog(code))
-        todo = [m for m in msgids() if m not in cat]
-        done = failed = 0
-        for start in range(0, len(todo), BATCH):
-            part = todo[start:start + BATCH]
-            payload = json.dumps({str(i): s for i, s in enumerate(part)}, ensure_ascii=False, indent=0)
-            r = llm.run(PROMPT.format(lang_name=LANGS[code], lang=code, payload=payload), f"i18n_{code}",
-                        timeout=900, model=model, check=False)
-            try:
-                res = llm.extract_json(r.text) if r.ok else {}
-            except Exception:  # noqa: BLE001
-                res = {}
-            for i, s in enumerate(part):
-                t = res.get(str(i)) if isinstance(res, dict) else None
-                if isinstance(t, str) and t.strip() and placeholders_ok(s, t):
-                    cat[s] = t
-                    done += 1
-                else:
-                    failed += 1
-            LOCAL_DIR.mkdir(parents=True, exist_ok=True)
-            (LOCAL_DIR / f"{code}.json").write_text(json.dumps(dict(sorted(cat.items())), ensure_ascii=False, indent=1),
-                                                    encoding="utf-8")
-            if progress:
-                progress(start + len(part), len(todo))
-        return done, failed
 
 
 def missing(code: str) -> int:

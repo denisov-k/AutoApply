@@ -8,11 +8,9 @@
 from __future__ import annotations
 
 import html
-import time
 
-from aa.core import db, kv_get, kv_set
+from aa.core import db
 from aa.i18n import tr
-from aa import telegram
 from aa.profiles import mine
 from aa import llm
 
@@ -81,21 +79,4 @@ def advice(con=None, days: int = WINDOW_DAYS) -> str:
     return tr("💡 <b>Что поправить</b> (по откликам за {p0} дней; правите вы: /profile или config.toml)\n{p1}",
               p0=days, p1=html.escape(r.text.strip()[:1500]))
 
-
-def weekly() -> None:
-    """Из watch: по понедельникам после 10:00 МСК, раз в неделю."""
-    from datetime import datetime, timedelta, timezone
-    now = datetime.now(timezone(timedelta(hours=3)))
-    con = db()
-    if now.weekday() != 0 or now.hour < 10:
-        return
-    if time.time() - float(kv_get(con, "insights_sent", "0") or 0) < 6 * 86400:
-        return
-    kv_set(con, "insights_sent", str(time.time()))
-    from aa.report import stats_text
-    if outcomes(con, 7) or outcomes(con):
-        telegram.send(tr("🗓 <b>Итоги недели</b>\n\n") + stats_text(con, 7))
-        tip = advice(con)
-        if tip:
-            telegram.send(tip)
 

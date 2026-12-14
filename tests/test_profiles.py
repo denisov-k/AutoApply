@@ -52,7 +52,7 @@ class Profiles(TempEnv):
 
 class ProfileSearchCheck(TempEnv):
     def test_check_search(self):
-        from aa.profiles.profile_wizard import _check_search
+        from aa.bot.profile_wizard import _check_search
         ok, note = _check_search({"title_include": "kas|oogst", "examples": ["Kasmedewerker", "Oogstmedewerker"]})
         self.assertEqual((ok["title_include"], note), ("kas|oogst", ""))
         bad, note = _check_search({"title_include": "kas", "examples": ["Oogstmedewerker"]})
@@ -126,7 +126,7 @@ class ProfileEvals(TempEnv):
 
 class Subscribe(TempEnv):
     def test_flow_without_consent_and_with(self):
-        from aa.profiles import subscribe
+        from aa.apply import subscribe
         con = core.db()
         core.kv_set(con, "alert_suggestions", json.dumps([{"name": "Uitzendbureau.nl", "url": "https://www.uitzendbureau.nl"},
                                                            {"name": "Indeed", "url": "https://nl.indeed.com/x"}]))
@@ -144,7 +144,7 @@ class Subscribe(TempEnv):
         self.assertEqual(data["uitzendbureau.nl"]["status"], "confirm_pending")
 
     def test_confirm_link(self):
-        from aa.profiles import subscribe
+        from aa.apply import subscribe
         import httpx
         con = core.db()
         core.kv_set(con, "alert_subs", json.dumps({"uitzendbureau.nl": {"status": "confirm_pending", "sender": "uitzendbureau.nl"}}))

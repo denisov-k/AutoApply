@@ -1,7 +1,7 @@
 """Курсы валют к рублю из open.er-api.com (бесплатно, без ключа, обновляются раз в сутки).
 
 Rates By Exchange Rate API: https://www.exchangerate-api.com
-run раз в день скачивает курсы в kv fx_rates; load_config подставляет их в [salary] rates_to_rub поверх значений
+run раз в день скачивает курсы в kv fx_rates; scoring/salary.fx_rates подставляет их поверх [salary] rates_to_rub
 из config.toml. Значения из config.toml остаются запасными: для валют, которых нет в ответе, и если сайт недоступен.
 Курсы старше недели: предупреждение в бот.
 """

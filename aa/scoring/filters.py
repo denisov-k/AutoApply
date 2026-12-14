@@ -6,7 +6,7 @@ import re
 from aa.scoring import salary
 from aa.core import Vacancy
 def monthly_rub(v: Vacancy, cfg: dict) -> float | None:
-    return salary.monthly_rub(v.salary_to or v.salary_from, v.currency, v.salary_period, cfg["salary"]["rates_to_rub"])
+    return salary.monthly_rub(v.salary_to or v.salary_from, v.currency, v.salary_period, salary.fx_rates(cfg))
 
 
 def prefilter(v: Vacancy, cfg: dict, include: bool = True) -> tuple[bool, str]:

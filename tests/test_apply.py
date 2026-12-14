@@ -9,7 +9,7 @@ from base import TempEnv, example_config
 from aa import core
 from aa import vacancies
 from aa.apply import route
-from aa.apply import inbox
+from aa.replies import inbox
 from aa.core import Vacancy
 def vac(title, **kw):
     return Vacancy(id="t:1", source=kw.pop("source", "ats"), url="", title=title, **kw)
@@ -48,7 +48,7 @@ class Alerts(TempEnv):
 class AlertsFolder(TempEnv):
     def test_move_uses_move_or_copy(self):
         from unittest import mock
-        from aa.apply import inbox
+        from aa.replies import inbox
         im = mock.MagicMock()
         im.select.return_value = ("OK", [b"1"])
         im.uid.return_value = ("OK", [b""])
@@ -281,7 +281,7 @@ class InsightsAndInterview(TempEnv):
 
     def test_reminders(self):
         from datetime import datetime, timedelta
-        from aa.apply import interview
+        from aa.replies import interview
         con = core.db()
         at = (datetime.now(interview.MSK) + timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M")
         interview._schedule(con, "hh:1", at, {"title": "Тимлид", "company": "К"})

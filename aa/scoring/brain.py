@@ -123,10 +123,10 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
                    if (ROOT / "profile" / "resume.pdf").exists()
                    else "Про резюме, вложения и файлы в письме ничего не писать.")
     from aa.core import load_config
-    from aa.scoring.salary import all_floors, floors
+    from aa.scoring.salary import all_floors, floors, fx_rates
     cfg = load_config()
     base, strong = floors(cfg)
-    all_rates = cfg.get("salary", {}).get("rates_to_rub", {})
+    all_rates = fx_rates(cfg)
     used = {(v.currency or "").upper() for v in batch} | {"USD", "EUR"}   # только валюты этой пачки, не все 160
     rates = ", ".join(f"{k} = {round(all_rates[k], 4)} ₽" for k in sorted(used) if k in all_rates and k not in ("RUR", "RUB"))
     by_market = "".join(f"; {mk}: {f.get('base')} и {f.get('strong') or f.get('base')}" for mk, f in all_floors(cfg).items())

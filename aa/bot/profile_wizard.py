@@ -25,7 +25,7 @@ from aa import profiles
 from aa.collectors.by_country import COUNTRY_SOURCES
 from aa.collectors.registry import TITLES as SOURCE_NAMES
 from aa import keys
-from aa.profiles import subscribe
+from aa.apply import subscribe
 
 log = logging.getLogger("aa.profile")
 QUESTIONS = [

@@ -2,7 +2,7 @@
 
 Запускает бот из /setup (кнопка «Войти в hh»): python scripts/hh_login.py --bot <телефон или почта>.
 Внутри обычный вход hh-applicant-tool (как `hh-applicant-tool -c secrets/hh auth`), только вопросы вместо
-терминала приходят в бот. Капчу hh присылает картинкой (aa/apply/hh.py, _captcha_via_bot).
+терминала приходят в бот. Капчу hh присылает картинкой (aa/hh.py, _captcha_via_bot).
 """
 import builtins
 import html
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import db, kv_get, kv_set, load_env  # noqa: E402
 
 load_env()
-from aa.apply import hh  # noqa: E402
+from aa import hh  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 from aa import telegram
 

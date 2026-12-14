@@ -16,20 +16,20 @@ import sys
 from aa.core import ROOT, SECRETS, db, kv_get, kv_set, set_env
 from aa.i18n import N_, tr
 from aa import telegram
-from aa.profiles.facts_wizard import facts_is_example
-from aa.profiles.profile_wizard import criteria_is_example
-from aa.profiles import subscribe
-from aa.profiles.facts_wizard import facts_is_example as _fe
-from aa.profiles.profile_wizard import criteria_is_example as _ce
+from aa.bot.facts_wizard import facts_is_example
+from aa.bot.profile_wizard import criteria_is_example
+from aa.apply import subscribe
+from aa.bot.facts_wizard import facts_is_example as _fe
+from aa.bot.profile_wizard import criteria_is_example as _ce
 from aa.bot.screens import back
 from aa import llm
 from aa import keys
 from aa.apply import mail
 from aa.apply import webforms
-from aa.profiles import profile_wizard
+from aa.bot import profile_wizard
 from aa import profiles
 from aa.bot import screens
-from aa.profiles import facts_wizard
+from aa.bot import facts_wizard
 from aa.bot import site_accounts
 from aa.scoring import salary, salary_dialog
 HOSTS = {"icloud.com": "smtp.mail.me.com", "me.com": "smtp.mail.me.com", "mac.com": "smtp.mail.me.com",
@@ -155,7 +155,7 @@ def accounts() -> tuple[str, list]:
 
 def _hh_ok() -> bool:
     try:
-        from aa.apply import hh
+        from aa import hh
         return hh.is_logged_in(hh.tool())
     except Exception:  # noqa: BLE001
         return False
@@ -276,9 +276,9 @@ def on_text(step: str, text: str) -> None:
     if step.startswith("key_"):   # ключ бесплатного API (aa/keys.py)
         _send(keys.on_text(step[4:], text))
         return None
-    if step.startswith("fx_"):   # факты о себе из резюме (aa/profiles/facts_wizard.py)
+    if step.startswith("fx_"):   # факты о себе из резюме (aa/bot/facts_wizard.py)
         return facts_wizard.on_text(step, text)
-    if step.startswith("pf_"):   # анкета «что ищем» (aa/profiles/profile_wizard.py)
+    if step.startswith("pf_"):   # анкета «что ищем» (aa/bot/profile_wizard.py)
         return profile_wizard.on_answer(step, text)
     if step == "hh_phone":
         who = text.strip()

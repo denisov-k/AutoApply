@@ -8,8 +8,8 @@ from aa.core import db, in_work_hours, load_config, now_iso
 from aa.apply.formqueue import queue_form
 from aa.i18n import tr
 from aa import telegram
-from aa.bot import cards as bot_cards
-from aa.apply import hh
+from aa.apply import cards as bot_cards
+from aa import hh
 from aa.vacancies import chat_profile
 from aa.core import kv_get, kv_set
 log = logging.getLogger("aa.hh")
@@ -126,7 +126,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
         return
     con = db()
     changed = {"invitation": 0, "discard": 0}
-    prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/apply/interview.py)
+    prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/replies/interview.py)
     try:
         for n in hh.negotiations(hh_tool):
             vid = f"hh:{(n.get('vacancy') or {}).get('id')}"
@@ -150,7 +150,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
         errors.append(f"статусы hh: {e}")
     for vid in prep:
         try:
-            from aa.apply import interview
+            from aa.replies import interview
             interview.prepare(vid)
         except Exception as e:  # noqa: BLE001
             errors.append(f"подготовка к собеседованию: {e}")

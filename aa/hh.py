@@ -19,7 +19,7 @@ from aa.texttools import strip_html
 from aa.i18n import tr
 from aa import telegram
 from aa.core import db, kv_get, kv_set
-log = logging.getLogger("aa.apply.hh")
+log = logging.getLogger("aa.hh")
 HH_CONFIG = SECRETS / "hh"
 
 

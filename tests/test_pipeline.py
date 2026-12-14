@@ -6,7 +6,7 @@ from base import TempEnv, example_config
 from aa import core
 from aa import vacancies
 from aa.core import Vacancy
-from aa.apply import hh_chats
+from aa.replies import hh_chats
 
 
 class Collect(TempEnv):
@@ -33,7 +33,7 @@ class BotQuestionnaire(TempEnv):
         hours.start()
         self.addCleanup(hours.stop)
         from aa.scoring import brain
-        from aa.apply import hh
+        from aa import hh
         chat = {"chat_id": "n1", "message_id": 1, "is_bot": True, "vacancy": "AI", "company": "X", "state": "response",
                 "history": "Работодатель: подготовил несколько вопросов\nРаботодатель: Готовы к переезду?"}
         long = "Здравствуйте! Да, готов к переезду, переезжаю один, визы не нужны."
@@ -165,7 +165,7 @@ class ActStage(TempEnv):
 
     def run_act(self, dry: bool):
         from aa import pipeline
-        from aa.apply import hh
+        from aa import hh
         cfg = example_config()
         cfg["limits"]["max_auto_applies_per_run"] = 1
         stats, errors = {}, []

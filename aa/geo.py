@@ -11,6 +11,7 @@ import re
 from functools import lru_cache
 
 from aa.core import ROOT
+from aa.core import db, kv_get
 REMOTE_RE = re.compile(r"remote|удал[её]нн|anywhere|home.?office|thuiswerk|telearbeit|télétravail|zdaln", re.I)
 CODE_RE = re.compile(r"(?:^|[,(/|;–-])\s*([A-Z]{2})\s*(?=$|[,)/|;])")
 CODE_ALIAS = {"UK": "GB"}
@@ -52,5 +53,17 @@ def targets(cfg: dict, con=None) -> list[str]:
     """Страны, вне которых вакансии отсекаются ([filters] only_countries у профиля), иначе []."""
     if not cfg.get("filters", {}).get("only_countries"):
         return []
-    from aa.collectors import by_country
-    return by_country.countries(cfg, con)
+    return countries(cfg, con)
+
+
+def countries(cfg: dict, con=None) -> list[str]:
+    """Страны профиля: [salary] countries (search.toml) и /salary (kv salary_countries)."""
+    con = con or db()
+    out: list[str] = []
+    for raw in (kv_get(con, "salary_countries", ""),):   # страны профиля приходят через search.toml ([salary] countries)
+        try:
+            out += json.loads(raw or "[]")
+        except ValueError:
+            pass
+    out += cfg.get("salary", {}).get("countries", [])
+    return sorted({c.upper() for c in out if isinstance(c, str) and len(c) == 2})

@@ -10,17 +10,16 @@ import threading
 from aa.core import db, kv_set, now_iso, set_status
 from aa.apply.route import apply_route
 from aa.i18n import N_, tr
-
 log = logging.getLogger("aa.bot")
 
 from aa import telegram
-from aa.bot.cards import vacancy_card
+from aa.apply.cards import vacancy_card
 from aa import profiles
 from aa.profiles import mine
 from aa.apply import hr_forms
 from aa.apply import mail
 from aa.scoring import brain
-from aa.apply import hh
+from aa import hh
 from aa.apply import tg_dm
 
 

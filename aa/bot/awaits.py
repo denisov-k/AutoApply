@@ -5,11 +5,11 @@ import re
 import threading
 from aa.core import kv_set, load_config
 from aa.i18n import tr
-from aa.bot.cards import chat_card, vacancy_card
+from aa.apply.cards import chat_card, vacancy_card
 from aa import telegram
 from aa.bot import setup_wizard
 from aa.scoring import salary_dialog
-from aa.apply import inbox
+from aa.replies import inbox
 from aa.apply import hr_forms
 from aa.bot.router import awaiting
 

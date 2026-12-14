@@ -13,8 +13,7 @@ import time
 
 from aa.core import ROOT, kv_get, kv_set, load_config, now_iso, set_status
 from aa.i18n import N_, tr
-
-from aa.bot.cards import chat_card, forms_howto, vacancy_card
+from aa.apply.cards import chat_card, forms_howto, vacancy_card
 from aa.bot.queue import menu_callback, menu_edit, menu_items, menu_view, send_menu
 from aa import telegram
 
@@ -27,24 +26,25 @@ log = logging.getLogger("aa.bot")
 # CALLBACKS: вид кнопки (первая часть callback_data «вид:действие:ключ») -> обработчик(cb, action, key, con) -> заметка.
 # Новая команда, анкета или кнопка: функция и одна запись в таблице, без правки handle_text/handle_callback.
 
-from aa.apply import hh
+from aa import hh
 from aa.bot import setup_wizard
 from aa.scoring import salary_dialog
-from aa.apply import inbox
+from aa.replies import inbox
 from aa.scoring import brain
 from aa import profiles
 from aa.bot.screens import view
 from aa.insights import MIN_INVITES, outcomes
 from aa import insights
-from aa.apply import interview
+from aa.replies import interview
 from aa.apply import linkadd
-from aa.profiles import facts_wizard
+from aa.bot import facts_wizard
 from aa.bot.screens import profile_view
-from aa.profiles import profile_wizard
+from aa.bot import profile_wizard
 from aa import keys, llm
 from aa.bot.screens import ai_view
 from aa import i18n
 from aa.bot.router import callback, command
+from aa.llm import translate
 
 
 # ------------------------------------------------------------------ кнопки
@@ -91,7 +91,7 @@ def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/scor
 
 
 @callback("e")
-def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/apply/inbox.py)
+def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/replies/inbox.py)
     con.execute(inbox.SCHEMA)
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     if not row:
@@ -363,7 +363,8 @@ def _cmd_profile(m, text, con):
 
 @command("/alerts")
 def _cmd_alerts(m, text, con):
-    from aa.profiles import profile_wizard, subscribe
+    from aa.bot import profile_wizard
+    from aa.apply import subscribe
     arg = text[7:].strip().lower()
     if arg == "find":
         threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
@@ -477,7 +478,7 @@ def _lang_ready(code: str) -> None:
     telegram.send(tr("🌐 Готовлю перевод интерфейса: {p0} строк, это несколько минут. Пока сообщения будут по-русски.", p0=n))
 
     def job():
-        done, failed = i18n.build(code)
+        done, failed = translate.build(code)
         set_commands()
         telegram.send(tr("✅ Интерфейс переведён: {p0}. Строк: {p1}{p2}.", p0=i18n.LANGS[code], p1=done,
                 p2=tr(", не удалось {p0} (останутся по-русски)", p0=failed) if failed else ""))

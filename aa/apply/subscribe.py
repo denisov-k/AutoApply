@@ -23,7 +23,7 @@ from aa import telegram
 from aa import llm
 from aa.apply import webforms
 
-log = logging.getLogger("aa.profiles.subscribe")
+log = logging.getLogger("aa.apply.subscribe")
 PER_TICK = 2
 RETRY_DAYS = 7
 CONFIRM_RE = re.compile(r"confirm|bevestig|bestätig|verif|activ|aktiv|potwierd|подтверд|activeer|valider", re.I)

@@ -19,9 +19,9 @@ from aa.core import Vacancy, db, load_config, set_status
 from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import telegram
-from aa.bot import cards as bot_cards
+from aa.apply import cards as bot_cards
 from aa.web import http_client
-from aa.apply import hh
+from aa import hh
 from aa.scoring import brain
 from aa import web
 

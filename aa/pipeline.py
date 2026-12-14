@@ -24,11 +24,11 @@ from aa.collectors import registry
 from aa.collectors import by_country
 from aa.apply import original
 from aa.scoring import triage
-from aa.apply import hh
+from aa import hh
 from aa.apply import tg_dm
 from aa.core import kv_get, kv_set
 from aa.bot import router as bot_router
-from aa.apply import hh_chats
+from aa.replies import hh_chats
 from aa import report
 
 log = logging.getLogger("aa")
@@ -472,18 +472,17 @@ def cmd_watch(args) -> None:
         cfg = load_config()
         dry = not cfg.get("mode", {}).get("live", False)
         try:
-            from aa.apply import inbox
+            from aa.replies import inbox
             inbox.poll(cfg, stats, errors)   # ответы работодателей на почту (не зависит от входа в hh)
             try:
-                from aa.profiles import subscribe
-                subscribe.tick(cfg)   # подписки на рассылки вакансий, если владелец разрешил (aa/profiles/subscribe.py)
+                from aa.apply import subscribe
+                subscribe.tick(cfg)   # подписки на рассылки вакансий, если владелец разрешил (aa/apply/subscribe.py)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"подписки на рассылки: {e}")
             try:
-                from aa import insights
-                from aa.apply import interview
+                from aa.replies import interview
                 interview.remind()    # напоминания о собеседованиях
-                insights.weekly()     # по понедельникам: что работает
+                report.weekly()     # по понедельникам: что работает
             except Exception as e:  # noqa: BLE001
                 errors.append(f"собеседования и разбор: {e}")
         except Exception as e:  # noqa: BLE001
@@ -495,7 +494,7 @@ def cmd_watch(args) -> None:
         hh_chats.track(stats, errors, t)
         if not dry:
             try:
-                from aa.apply import followups
+                from aa.replies import followups
                 followups.run_hh(cfg, stats, errors, t, dry)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"hh: напоминания: {e}")

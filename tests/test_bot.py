@@ -27,7 +27,7 @@ class Router(TempEnv):
     def test_longer_prefix_wins(self):
         names = [p for p, _ in bot_router.COMMANDS]
         self.assertLess(names.index("/profiles"), names.index("/profile"))
-        with mock.patch("aa.profiles.profile_wizard.start") as start:
+        with mock.patch("aa.bot.profile_wizard.start") as start:
             bot_router.handle_text(msg("/profile"))
         start.assert_called_once()
 
@@ -114,12 +114,13 @@ class Language(TempEnv):
 
     def test_build_rejects_broken(self):
         from aa import llm
+        from aa.llm import translate
         ids = ["Привет {p0}", "Пока"]
 
         def fake(prompt, tag, **kw):
             return llm.Result(True, text='{"0": "Hello", "1": "Bye"}')   # в первом потеряна подстановка
         with mock.patch.object(self.i18n, "msgids", return_value=ids), mock.patch.object(llm, "run", fake):
-            done, failed = self.i18n.build("en")
+            done, failed = translate.build("en")
         self.assertEqual((done, failed), (1, 1))
         self.assertEqual(self.i18n.catalog("en"), {"Пока": "Bye"})
         with mock.patch.object(self.i18n, "msgids", return_value=ids):

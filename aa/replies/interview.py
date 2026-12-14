@@ -18,7 +18,7 @@ from aa import telegram
 from aa import llm
 from aa.scoring import brain
 
-log = logging.getLogger("aa.apply.interview")
+log = logging.getLogger("aa.replies.interview")
 MSK = timezone(timedelta(hours=3))
 PROMPT = """Кандидата пригласили на собеседование. Подготовь его. Профиль кандидата (только эти факты, ничего не выдумывай)
 и данные вакансии ниже. Найди через веб-поиск, чем занимается компания (продукт, масштаб, новости за последний год).

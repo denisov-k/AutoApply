@@ -16,7 +16,8 @@ class ConfigOverlay(TempEnv):
         self.assertEqual(cfg["filters"]["title_include"], "farm")
         self.assertEqual(cfg["hh"]["queries"], [])
         self.assertIn("title_exclude", cfg["filters"])   # остальное из config.toml на месте
-        self.assertEqual(cfg["salary"]["rates_to_rub"]["RUB"], 1)
+        from aa.scoring import salary
+        self.assertEqual(salary.fx_rates(cfg)["RUB"], 1)   # свежие курсы поверх конфига
 
 
 class Geo(TempEnv):
@@ -39,7 +40,7 @@ class Geo(TempEnv):
         self.assertEqual(geo.targets({"filters": {}}), [])
 
     def test_alert_suggestions_of_all_profiles(self):
-        from aa.apply import inbox
+        from aa.replies import inbox
         con = core.db()
         core.kv_set(con, "profile_kv:грядки NL", json.dumps({"alert_suggestions": json.dumps([{"url": "https://www.youngcapital.nl/x"}])}))
         self.assertEqual(inbox._alert_domain(con, "mail.youngcapital.nl"), "suggested")

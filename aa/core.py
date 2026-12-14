@@ -67,13 +67,6 @@ def load_config() -> dict:
                         cfg.setdefault(table, {}).update(vals)
         except (OSError, tomllib.TOMLDecodeError) as e:
             logging.getLogger("aa").warning("profile/search.toml не прочитан: %s", e)
-    sal = cfg.get("salary")
-    if isinstance(sal, dict):   # свежие курсы валют (aa/rates.py) поверх значений из config.toml
-        try:
-            from aa.rates import merge
-            sal["rates_to_rub"] = merge(sal.get("rates_to_rub") or {})
-        except Exception:  # noqa: BLE001
-            pass
     return cfg
 
 

@@ -14,7 +14,7 @@ from typing import Callable, Iterator
 
 from aa.collectors import adzuna, arbeitnow, ats, common, cryptojobslist, getmatch, habr, hn, linkedin, remote, russia, telegram
 from aa.core import Vacancy
-from aa.apply import hh
+from aa import hh
 from aa import keys
 
 
@@ -90,7 +90,7 @@ SOURCES: list[Source] = [
                                      c.cfg["telegram"]["max_posts_per_channel"]),
            lambda v, c: telegram.tg_details(v), enabled_if=lambda c: bool(telegram.tg_channels(c.cfg))),
     Source("alert", "рассылка вакансий", None, lambda v, c: common.click_details(v)),
-    Source("link", "по ссылке", None),   # вакансии, которые прислал владелец (aa/apply/linkadd.py)   # вакансии из почты (aa/apply/inbox.py)
+    Source("link", "по ссылке", None),   # вакансии, которые прислал владелец (aa/apply/linkadd.py)   # вакансии из почты (aa/replies/inbox.py)
 ]
 BY_NAME = {s.name: s for s in SOURCES}
 NAMES = [s.name for s in SOURCES if s.collect]          # порядок сбора, run.py --only

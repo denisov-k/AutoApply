@@ -23,10 +23,11 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+from aa import rates
 from aa.core import SECRETS, db, kv_get, kv_set
 from aa.i18n import tr
 from aa import llm
-from aa.apply import hh
+from aa import hh
 from aa import geo
 from aa import texttools
 log = logging.getLogger("aa.scoring.salary")
@@ -46,6 +47,11 @@ ADZUNA = {"GB": "GBP", "US": "USD", "AT": "EUR", "AU": "AUD", "BE": "EUR", "BR":
           "DE": "EUR", "ES": "EUR", "FR": "EUR", "IN": "INR", "IT": "EUR", "MX": "MXN", "NL": "EUR", "NZ": "NZD",
           "PL": "PLN", "SG": "SGD", "ZA": "ZAR"}
 ADZUNA_KEY = SECRETS / "adzuna.json"
+
+
+def fx_rates(cfg: dict) -> dict:
+    """Курсы к рублю: [salary] rates_to_rub из конфига, поверх них свежие (aa/rates.py, обновляются раз в день)."""
+    return rates.merge(cfg.get("salary", {}).get("rates_to_rub") or {})
 
 
 def monthly_rub(top, currency, period, rates: dict) -> float | None:
@@ -101,7 +107,7 @@ def _round(v: float) -> int:
 def market(cfg: dict, con=None) -> dict:
     """{страна: {'base', 'strong', 'median', 'median_strong', 'n', 'n_strong'}} по рынку, ₽ в месяц."""
     con = con or db()
-    rates = cfg.get("salary", {}).get("rates_to_rub", {})
+    rates = fx_rates(cfg)
     since = (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()
     groups: dict[str, tuple[list, list]] = {}
     for r in con.execute("SELECT salary_from, salary_to, currency, salary_period, brain FROM vacancies "
@@ -182,7 +188,7 @@ def adzuna_key() -> tuple[str, str] | None:
 
 def _fetch_hh(cfg: dict, area: int) -> list[tuple[str, float]]:
     t = hh.tool()
-    rates = cfg["salary"]["rates_to_rub"]
+    rates = fx_rates(cfg)
     out, seen = [], set()
     for q in search_queries(cfg, False):
         res = t.api_client.get("/vacancies", {"text": q, "search_field": "name", "area": area, "per_page": 100,
@@ -199,7 +205,7 @@ def _fetch_hh(cfg: dict, area: int) -> list[tuple[str, float]]:
 
 def _fetch_adzuna(cfg: dict, country: str, key: tuple[str, str]) -> list[tuple[str, float]]:
     import httpx
-    rates = cfg["salary"]["rates_to_rub"]
+    rates = fx_rates(cfg)
     cur = ADZUNA[country]
     if cur not in rates:
         raise RuntimeError(f"нет курса {cur} в [salary.rates_to_rub] config.toml")

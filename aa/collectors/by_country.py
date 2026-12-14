@@ -9,10 +9,9 @@ hh.ru работает отдельно (единственное исключе
 """
 from __future__ import annotations
 
-import json
 
-from aa.core import db, kv_get
 from aa.collectors.registry import SOURCES
+from aa.geo import countries
 
 def _country_sources() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
@@ -23,20 +22,6 @@ def _country_sources() -> dict[str, list[str]]:
 
 
 COUNTRY_SOURCES = _country_sources()   # страны источников задаются в aa/collectors/registry.py (Source.countries)
-
-
-def countries(cfg: dict, con=None) -> list[str]:
-    con = con or db()
-    out: list[str] = []
-    for raw in (kv_get(con, "salary_countries", ""),):   # страны профиля приходят через search.toml ([salary] countries)
-        try:
-            out += json.loads(raw or "[]")
-        except ValueError:
-            pass
-    out += cfg.get("salary", {}).get("countries", [])
-    return sorted({c.upper() for c in out if isinstance(c, str) and len(c) == 2})
-
-
 
 
 def auto(cfg: dict, con=None) -> set[str]:

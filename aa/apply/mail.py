@@ -207,7 +207,7 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
                 smtp.send_message(m)
                 save_sent(m)
                 ex = json.loads(r["extra"] or "{}")
-                ex["mail_msgid"] = m["Message-ID"]   # по нему узнаём ответ работодателя (aa/apply/inbox.py)
+                ex["mail_msgid"] = m["Message-ID"]   # по нему узнаём ответ работодателя (aa/replies/inbox.py)
                 con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(ex, ensure_ascii=False), r["id"]))
             except Exception as e:  # noqa: BLE001
                 set_status(con, r["id"], "queued", f"письмо на {to} не ушло: {type(e).__name__}: {e}"[:300])

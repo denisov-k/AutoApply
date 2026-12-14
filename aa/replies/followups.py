@@ -14,9 +14,9 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from aa.core import db, in_work_hours, kv_get, kv_set
-from aa.apply import hh
+from aa import hh
 
-log = logging.getLogger("aa.apply.followups")
+log = logging.getLogger("aa.replies.followups")
 MSK = timezone(timedelta(hours=3))
 DAYS = 14
 MAX_PER_RUN = 40

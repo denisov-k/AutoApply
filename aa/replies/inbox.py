@@ -29,9 +29,9 @@ from aa.scoring.brain import HUMAN_RULE, profile_text
 from aa.llm import ask, extract_json
 from aa.telegram import esc as _e
 from aa import profiles
-from aa.profiles import subscribe
+from aa.apply import subscribe
 
-log = logging.getLogger("aa.apply.inbox")
+log = logging.getLogger("aa.replies.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
 MAX_CLAUDE = 10         # писем за проход, которые разбирает Claude (остальные в следующий раз)
 ALERTS_FOLDER = "Job alerts"   # разобранные рассылки вакансий переносятся сюда ([mail] alerts_folder, "" = не переносить)
@@ -432,9 +432,9 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     text, buttons = card(row)
     telegram.send(f"<b>{telegram.esc(what[:120])}</b>\n" + text, buttons)
-    if kind == "invite" and vrow:   # приглашение письмом: справка к собеседованию (aa/apply/interview.py)
+    if kind == "invite" and vrow:   # приглашение письмом: справка к собеседованию (aa/replies/interview.py)
         try:
-            from aa.apply import interview
+            from aa.replies import interview
             interview.prepare(vrow["id"])
         except Exception as e:  # noqa: BLE001
             log.warning("подготовка к собеседованию: %s", e)
