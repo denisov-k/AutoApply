@@ -96,7 +96,8 @@ def from_search(v: Vacancy) -> str | None:
         return None
     try:
         url = str((llm.extract_json(r.text) or {}).get("url") or "")
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("оригинал: ответ поиска без JSON: %s", e)
         return ""
     host = (urlparse(url).hostname or "").lower()
     if not url.startswith("http") or AGGREGATOR_RE.search(host) or PLATFORM_RE.search(host):
@@ -113,7 +114,8 @@ def from_page(url: str) -> str | None:
         if r.status_code != 200:
             return None
         page = r.text
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("страница-перепост не открылась %s: %s", url, e)
         return None
     for href in dict.fromkeys(re.findall(r'href="(https?://[^"]+)"', page)):
         href = href.replace("&amp;", "&")
@@ -131,7 +133,7 @@ def alive(url: str) -> bool:
     try:
         with httpx.Client(timeout=15, follow_redirects=True) as c:
             r = c.get(url)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — сеть недоступна: считаем живой, проверит браузер владельца
         return True
     if r.status_code in (404, 410):
         return False

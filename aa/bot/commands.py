@@ -152,7 +152,7 @@ def run_in_progress() -> str:
         from aa.core import pid_alive
         if not pid_alive(lock.read_text().strip()):
             return ""
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — lock-файла нет или он битый: считаем, что поиск не идёт
         pass
     msk = datetime.fromtimestamp(lock.stat().st_mtime, timezone.utc) + timedelta(hours=3)
     return msk.strftime("%H:%M")

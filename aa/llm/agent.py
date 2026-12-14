@@ -128,6 +128,6 @@ def _call(funcs: dict, c: Call) -> str:
         return f"ОШИБКА: нет инструмента {c.name}"
     try:
         out = fn(c.args)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка инструмента уходит модели в ответе
         return f"ОШИБКА: {type(e).__name__}: {e}"
     return (out if isinstance(out, str) else json.dumps(out, ensure_ascii=False))[:MAX_OUT]

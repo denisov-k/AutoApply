@@ -111,7 +111,7 @@ def _is_person(username: str) -> bool:
             import httpx
             page = httpx.get(f"https://t.me/{username}", timeout=15, follow_redirects=True,
                              headers={"User-Agent": "Mozilla/5.0"}).text
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 — сеть недоступна: не запоминаем, считаем человеком
             return True  # сеть недоступна: не запоминаем, считаем человеком
         extra = re.search(r'tgme_page_extra">([^<]*)<', page)
         counts = (extra.group(1) if extra else "").lower()
@@ -255,7 +255,7 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
         # Писать только человеку: в постах бывают каналы (@updatemycv) и боты
         try:
             ent = c.get_entity(user)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 — нет такого пользователя: ниже уйдёт владельцу с причиной
             ent = None
         if ent is None or type(ent).__name__ != "User" or getattr(ent, "bot", False):
             set_status(con, r["id"], "queued", f"@{user} — не человек (канал/бот/нет такого), писать некому")
@@ -301,7 +301,8 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
         try:
             title = (json.loads(r["brain"] or "{}").get("title") or r["title"] or "")[:100]
             telegram.send(tr("✈️ {p0} @{p1} в Telegram: {p2}", p0=tr('Дополнил в чате с') if more else tr('Написал'), p1=telegram.esc(user), p2=telegram.esc(title)))
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            log.warning("уведомление об отправке рекрутёру не ушло: %s", e)
             pass
         time.sleep(random.uniform(20, 60))
     stats["dm_sent"] = stats.get("dm_sent", 0) + sent
@@ -413,7 +414,8 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
         user = re.search(r"@(\w+)", r["status_reason"]).group(1)
         try:
             msgs = list(reversed(c.get_messages(user, limit=15)))
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            log.warning("переписка с @%s не прочиталась: %s", user, e)
             continue
         if not msgs or msgs[-1].out:
             continue

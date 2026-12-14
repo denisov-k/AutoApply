@@ -45,7 +45,7 @@ def alive(url: str) -> bool | None:
     try:
         with httpx.Client(timeout=15) as c:
             jobs = c.get(API.format(unquote(parts[0]))).json().get("jobs")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — API недоступен: «не знаю», проверка по ответу страницы
         return None
     if not isinstance(jobs, list):
         return None

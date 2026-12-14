@@ -70,7 +70,7 @@ def set_countries(cfg: dict, countries: list[str]) -> None:
     for c in countries:
         try:
             note = snapshot(cfg, c, con)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
             note = tr("{p0}: не удалось собрать вакансии ({p1})", p0=c, p1=e)
         if note == "need_key":
             need_key.append(c)

@@ -78,7 +78,7 @@ def draft(con, row, fresh: bool = False) -> dict:
         return {"error": tr("в сообщении нет ссылки на Google-форму")}
     try:
         form = fetch(url)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         return {"error": tr("анкета не открылась: {p0}", p0=type(e).__name__), "url": url}
     if not form or not form["items"]:
         kv_set(con, f"form_blocked:{rid}", url)   # карточка в очереди сразу покажет, что нужен вход
@@ -112,7 +112,7 @@ def draft(con, row, fresh: bool = False) -> dict:
         '{"note": "", "answers": [{"n": 1, "answer": "текст или массив вариантов", "check": false, "why": ""}]}')
     try:
         res = texttools.humanize(llm.extract_json(llm.ask(prompt, "form_draft", timeout=600)))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         return {"error": tr("черновик не получился: {p0}: {p1}", p0=type(e).__name__, p1=e)[:200], "url": url}
     by = {a.get("n"): a for a in (res.get("answers") or []) if isinstance(a, dict)}
     for i in form["items"]:

@@ -92,5 +92,5 @@ class MCPClient:
             self.proc.stdin.close()
             self.proc.terminate()
             self.proc.wait(timeout=10)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 — процесс завис или уже закрыт: добиваем
             self.proc.kill()

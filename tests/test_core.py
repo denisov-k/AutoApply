@@ -147,3 +147,26 @@ class Schema(TempEnv):
             con.execute("SELECT * FROM mail_replies").fetchall()                                # таблицы всех модулей есть
             con.execute("SELECT * FROM vacancy_eval").fetchall()
             con.close()
+
+
+class NoSilentExcept(unittest.TestCase):
+    """Каждый except Exception оставляет след (журнал, сводка, сообщение, raise) или поясняет на своей строке, почему
+    молчание нормально: тихие сбои однажды уже копились две недели незамеченными."""
+
+    def test_every_broad_except_leaves_trace(self):
+        import ast
+        from aa.core import ROOT
+        trace = ("log.", "logging.", "errors.append", "telegram.", "raise", "log_incident", "print(")
+        bad = []
+        for p in (ROOT / "aa").rglob("*.py"):
+            src = p.read_text(encoding="utf-8")
+            lines = src.splitlines()
+            for node in ast.walk(ast.parse(src)):
+                if not isinstance(node, ast.ExceptHandler) or (node.type and "Exception" not in ast.unparse(node.type)):
+                    continue
+                body = "\n".join(lines[node.body[0].lineno - 1:node.body[-1].end_lineno])
+                head = lines[node.lineno - 1]
+                why = head.split("#", 1)[1].replace("noqa: BLE001", "").strip(" —-:") if "#" in head else ""
+                if not why and not any(t in body for t in trace):
+                    bad.append(f"{p.relative_to(ROOT)}:{node.lineno}")
+        self.assertEqual(bad, [])

@@ -145,7 +145,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
         try:
             res = brain.answer_chats([{"chat_id": row["chat_id"], "message_id": row["message_id"], "is_bot": False,
                                        "vacancy": vac, "company": comp, "history": row["question"]}])
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу во всплывающем уведомлении
             return tr("❌ черновик не получился: {p0}", p0=e)[:190]
         answer = ((res or [{}])[0].get("answer") or "").strip()
         if not answer:
@@ -158,7 +158,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
         try:
             cid = row["chat_id"]
             hh.send_chat(hh.tool(), cid if str(cid).startswith("n") else int(cid), row["answer"])
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу во всплывающем уведомлении
             return tr("❌ не отправилось: {p0}", p0=e)[:190]
         mark("sent")
         return tr("✅ ответ отправлен в чат hh")

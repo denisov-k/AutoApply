@@ -76,7 +76,7 @@ def _kv(key: str, value: str | None = None) -> str:
         if value is None:
             return kv_get(db(), key, "") or ""
         kv_set(db(), key, value)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — без базы (скрипты, тесты): без сохранения
         pass
     return value or ""
 
@@ -86,7 +86,7 @@ def provider() -> str:
     try:
         from aa.core import db, kv_get, load_config
         p = kv_get(db(), "llm_provider", "") or load_config().get("llm", {}).get("provider", "")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — нет базы или конфига: Claude по умолчанию
         p = ""
     return p if p in PROVIDER_NAMES else "claude"
 
@@ -120,7 +120,7 @@ def _run_other(prov: str, prompt: str, tag: str, tools, mcp_config, model, cont,
         if isinstance(e, ProviderError) and (" 401" in str(e) or " 403" in str(e)):
             try:
                 telegram.alert_once(f"llm_key_{prov}", f"🔑 {PROVIDER_NAMES[prov]} не принимает ключ API. Новый ключ: /accounts")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 — предупреждение не главное: ошибка уже в результате
                 pass
         (WORK_DIR / f"last_answer_{tag}.txt").write_text(err, encoding="utf-8")
         if check:

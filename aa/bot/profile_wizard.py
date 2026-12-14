@@ -125,7 +125,7 @@ def _compose(answers: dict, fix: str) -> None:
         text = (data or {}).get("criteria", "").strip()
         if not text:
             raise ValueError("пустой ответ")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         _send(tr("❌ Не получилось составить критерии ({p0}). Попробуйте ещё раз: /profile", p0=type(e).__name__))
         return
     kv_set(con, "setup_profile_draft", text)
@@ -219,7 +219,7 @@ def suggest_alerts() -> None:
         items = llm.extract_json(llm.ask(ALERTS.format(criteria=p.read_text(encoding="utf-8")[:4000]),
                                                   "alerts", timeout=900, tools="WebSearch"))
         items = [x for x in items if isinstance(x, dict) and str(x.get("url", "")).startswith("http")][:8]
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         _send(tr("❌ Не получилось подобрать рассылки ({p0}). Ещё раз: /alerts find", p0=type(e).__name__))
         return
     if not items:

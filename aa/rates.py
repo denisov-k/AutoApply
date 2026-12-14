@@ -27,7 +27,7 @@ def live(con=None) -> dict:
         return _CACHE[1]
     try:
         data = json.loads(kv_get(con or db(), "fx_rates", "") or "{}")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — курсов в базе нет или испорчены: запасные из config.toml
         data = {}
     _CACHE[:] = [time.time(), data]
     return data

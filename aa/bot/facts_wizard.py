@@ -109,7 +109,7 @@ def _compose(src, fix: str) -> None:
         text = (data or {}).get("facts", "").strip()
         if not text:
             raise ValueError("пустой ответ")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         _send(tr("❌ Не получилось составить факты ({p0}). Попробуйте ещё раз: /facts", p0=type(e).__name__))
         return
     kv_set(con, "setup_facts_draft", text)

@@ -200,7 +200,7 @@ def run_form(prompt: str, tag: str, timeout: int) -> dict:
         return {"status": "error", "reason": f"claude: {r.error[:200]}"}
     try:
         res = llm.extract_json(r.text)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — ошибка уходит в отчёт формы
         return {"status": "error", "reason": tr("в ответе Claude нет JSON")}
     if not isinstance(res, dict):
         return {"status": "error", "reason": tr("ответ не объект")}

@@ -8,7 +8,7 @@ from aa.core import Vacancy
 from aa.web import page_text, platform_of
 
 
-log = logging.getLogger("aa.boards")
+log = logging.getLogger("aa.collectors")
 
 
 def click_details(v: Vacancy) -> Vacancy:
@@ -17,7 +17,8 @@ def click_details(v: Vacancy) -> Vacancy:
     v.extra.pop("needs_details", None)
     try:
         text, final = page_text(v.extra.get("apply_url") or v.url)
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("текст вакансии %s не прочитался: %s", v.url, e)
         text, final = "", ""
     if final:
         v.extra["apply_url"] = final

@@ -102,7 +102,7 @@ def subscribe_one(item: dict, dry: bool, cfg: dict) -> dict:
         return {"status": "error", "reason": r.error[:200]}
     try:
         res = llm.extract_json(r.text)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — ошибка уходит в отчёт подписки
         return {"status": "error", "reason": "нет JSON в ответе"}
     return res if isinstance(res, dict) and res.get("status") in LABEL else {"status": "error", "reason": str(res)[:200]}
 

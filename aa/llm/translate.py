@@ -19,7 +19,7 @@ def build(code: str, model: str | None = None, progress=None) -> tuple[int, int]
                         timeout=900, model=model, check=False)
             try:
                 res = llm.extract_json(r.text) if r.ok else {}
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 — кривой ответ: строки пачки считаются непереведёнными
                 res = {}
             for i, s in enumerate(part):
                 t = res.get(str(i)) if isinstance(res, dict) else None

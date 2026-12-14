@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 import html
 
 from aa.core import db
@@ -31,6 +33,8 @@ PROMPT = """Кандидат откликается на вакансии авт
 ===== criteria.md =====
 {criteria}"""
 
+log = logging.getLogger("aa.insights")
+
 
 def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
     cond, arg = mine(con)
@@ -44,7 +48,8 @@ def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
                 rank = {"invite": 3, "reject": 2, "ack": 1}
                 if not prev or rank[r["kind"]] > rank[prev]:
                     mail[r["vacancy_id"]] = r["kind"]
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("исходы откликов из писем не прочитались: %s", e)
         pass
     out = []
     for r in rows:

@@ -76,7 +76,8 @@ def prepare(vid: str, fresh: bool = False, notify: bool = True) -> dict | None:
                 timeout=900, tools="WebSearch", check=False)
     try:
         data = llm.extract_json(r.text) if r.ok else None
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("справка к собеседованию: ответ модели без JSON: %s", e)
         data = None
     if not isinstance(data, dict):
         log.warning("подготовка %s: %s", vid, r.error if not r.ok else "нет JSON")
@@ -145,7 +146,8 @@ def invited(con) -> list:
     try:
         ids = [r["vacancy_id"] for r in con.execute(
             "SELECT DISTINCT vacancy_id FROM mail_replies WHERE kind='invite' AND vacancy_id!='' ORDER BY created_at DESC LIMIT 20")]
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("приглашения из писем не прочитались: %s", e)
         ids = []
     seen = {r["id"] for r in rows}
     rows += [r for r in (_vacancy(con, i) for i in ids) if r and r["id"] not in seen]

@@ -427,7 +427,7 @@ def chat_link(t: HHApplicantTool, chat_id) -> str:
         return "https://hh.ru/applicant/negotiations"
     try:
         return chat_ops(t).chat_referer(chat_id)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — ссылка на общий список откликов вместо чата
         return "https://hh.ru/applicant/negotiations"
 
 
@@ -438,7 +438,8 @@ def find_copy(t: HHApplicantTool, company: str, title: str) -> dict | None:
         return None
     try:
         res = t.api_client.get("/vacancies", {"text": f"{company} {title}"[:200], "per_page": 20, "order_by": "relevance"})
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        log.warning("поиск копии вакансии на hh не удался: %s", e)
         return None
     best, best_score = None, 0.0
     for it in res.get("items") or []:

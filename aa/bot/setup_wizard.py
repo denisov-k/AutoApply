@@ -157,7 +157,7 @@ def _hh_ok() -> bool:
     try:
         from aa import hh
         return hh.is_logged_in(hh.tool())
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — нет входа или сети: показываем «не подключено»
         return False
 
 
@@ -310,7 +310,7 @@ def _check_mail(st: dict, password: str) -> None:
         os.environ["IMAP_HOST"] = IMAP[st["host"]]
     try:
         mail.check_login()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         for k, v in old.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -335,7 +335,7 @@ def _test_mail(user: str) -> None:
         s.send_message(msg)
         s.quit()
         _send(tr("📧 Почта подключена, тестовое письмо отправлено на {p0}.", p0=user))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 — ошибка уходит владельцу в ответе
         _send(tr("📧 Почта сохранена, но тестовое письмо не ушло: {p0}.", p0=type(e).__name__))
 
 

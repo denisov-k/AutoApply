@@ -167,7 +167,7 @@ def process_updates(timeout: int = 0) -> int:
             try:
                 from aa.core import log_incident
                 log_incident(con, f"бот: {type(e).__name__}: {e}")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 — журнал инцидентов не должен ронять бота; сама ошибка уже записана выше
                 pass
             telegram.send(tr("😕 Не получилось обработать это сообщение. Попробуйте ещё раз; если повторится, ошибка уже "
                     "записана в журнал. Главное: /menu"))

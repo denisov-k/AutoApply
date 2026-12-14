@@ -55,7 +55,8 @@ def keep(vacs: list[Vacancy], tag: str = "triage") -> set[str] | None:
                     f"{tag}{start}", timeout=300, model=MODEL, check=False)
         try:
             idx = llm.extract_json(r.text) if r.ok else None
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            log.warning("разбор названий: ответ модели без JSON, остаётся регулярка: %s", e)
             idx = None
         if not isinstance(idx, list):
             log.warning("разбор названий: нет ответа модели (%s)", r.error[:200] if not r.ok else "не JSON")

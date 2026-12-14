@@ -72,7 +72,7 @@ def folders(im) -> list[str]:
 def hdr(msg, name: str) -> str:
     try:
         return str(make_header(decode_header(msg.get(name, "") or "")))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — битая кодировка заголовка: как есть
         return str(msg.get(name, "") or "")
 
 
@@ -224,6 +224,6 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
     finally:
         try:
             smtp.quit()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 — соединение уже закрыто
             pass
     stats["mail_sent"] = stats.get("mail_sent", 0) + sent
