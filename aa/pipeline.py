@@ -30,17 +30,10 @@ from aa.core import kv_get, kv_set
 from aa.bot import router as bot_router
 from aa.replies import hh_chats
 from aa import report
+from aa.vacancies import row_to_vac
 
 log = logging.getLogger("aa")
 LOCK = ROOT / "work" / "run.lock"
-
-
-def row_to_vac(r) -> Vacancy:
-    return Vacancy(id=r["id"], source=r["source"], url=r["url"], title=r["title"], company=r["company"] or "",
-                   salary_from=r["salary_from"], salary_to=r["salary_to"], currency=r["currency"],
-                   salary_period=r["salary_period"] or "month", location=r["location"] or "",
-                   remote=None if r["remote"] is None else bool(r["remote"]), description=r["description"] or "",
-                   posted_at=r["posted_at"] or "", contact=r["contact"] or "", extra=json.loads(r["extra"] or "{}"))
 
 
 # ---------------------------------------------------------------- 1. сбор
@@ -76,25 +69,6 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
 
 
 # ---------------------------------------------------------------- 2. предфильтр + детали
-
-def _to_original(con, v) -> bool:
-    """Ссылка агрегатора или закрытого сайта: найти оригинал у работодателя (aa/apply/original.py). False: не нашёлся,
-    вакансия снята (у работодателя её нет, скорее всего закрыта или только у агентства)."""
-    if not original.needed(v):
-        return True
-    url = original.resolve(v)
-    if url is None:   # проверить не удалось: форму откроет браузер владельца (Claude in Chrome), там видно, жива ли
-        v.extra["form_route"] = "chrome"
-        con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
-        return True
-    if not url:
-        set_status(con, v.id, "skipped", "у работодателя этой вакансии нет: скорее всего закрыта или только у агентства")
-        return False
-    v.extra.update(apply_url=url, original_from=v.extra.get("apply_url") or v.url)
-    for k in ("form_route", "form_last", "form_tries", "platform_apply"):
-        v.extra.pop(k, None)
-    con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
-    return True
 
 
 def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
@@ -251,7 +225,7 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
                 queued += 1
             continue
         if v.source != "hh":
-            if not _to_original(con, v):
+            if not original.ensure_original(con, v):
                 continue
             set_status(con, v.id, "queued", "")
             queued += 1

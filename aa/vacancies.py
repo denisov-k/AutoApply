@@ -74,3 +74,11 @@ def alerts_by_sender(con: sqlite3.Connection, since: str) -> dict[str, int]:
         dom = json.loads(r["extra"] or "{}").get("alert_from", "?")
         out[dom] = out.get(dom, 0) + 1
     return out
+
+
+def row_to_vac(r) -> Vacancy:
+    return Vacancy(id=r["id"], source=r["source"], url=r["url"], title=r["title"], company=r["company"] or "",
+                   salary_from=r["salary_from"], salary_to=r["salary_to"], currency=r["currency"],
+                   salary_period=r["salary_period"] or "month", location=r["location"] or "",
+                   remote=None if r["remote"] is None else bool(r["remote"]), description=r["description"] or "",
+                   posted_at=r["posted_at"] or "", contact=r["contact"] or "", extra=json.loads(r["extra"] or "{}"))

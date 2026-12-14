@@ -7,6 +7,7 @@ Teamtailor), затем одним веб-поиском ИИ. Нашёлся: �
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 from urllib.parse import urlparse
@@ -178,3 +179,23 @@ def resolve(v: Vacancy) -> str | None:
     if found:
         return found
     return None if (unsure or found is None) else ""
+
+
+def ensure_original(con, v) -> bool:
+    """Ссылка агрегатора или закрытого сайта: найти оригинал у работодателя (aa/apply/original.py). False: не нашёлся,
+    вакансия снята (у работодателя её нет, скорее всего закрыта или только у агентства)."""
+    if not needed(v):
+        return True
+    url = resolve(v)
+    if url is None:   # проверить не удалось: форму откроет браузер владельца (Claude in Chrome), там видно, жива ли
+        v.extra["form_route"] = "chrome"
+        con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
+        return True
+    if not url:
+        set_status(con, v.id, "skipped", "у работодателя этой вакансии нет: скорее всего закрыта или только у агентства")
+        return False
+    v.extra.update(apply_url=url, original_from=v.extra.get("apply_url") or v.url)
+    for k in ("form_route", "form_last", "form_tries", "platform_apply"):
+        v.extra.pop(k, None)
+    con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(v.extra, ensure_ascii=False), v.id))
+    return True

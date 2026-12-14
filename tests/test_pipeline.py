@@ -6,6 +6,7 @@ from base import TempEnv, example_config
 from aa import core
 from aa import vacancies
 from aa.core import Vacancy
+from aa.apply import original
 from aa.replies import hh_chats
 
 
@@ -170,7 +171,7 @@ class ActStage(TempEnv):
         cfg["limits"]["max_auto_applies_per_run"] = 1
         stats, errors = {}, []
         with mock.patch.object(pipeline, "in_work_hours", return_value=True), \
-                mock.patch.object(pipeline, "_to_original", return_value=True), \
+                mock.patch.object(original, "ensure_original", return_value=True), \
                 mock.patch.object(hh, "resume_map", return_value={"B": "r1"}), \
                 mock.patch.object(hh, "apply", return_value="ok") as apply:
             pipeline.act(cfg, stats, errors, object(), dry)

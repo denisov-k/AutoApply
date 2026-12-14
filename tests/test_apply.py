@@ -139,16 +139,15 @@ class Original(TempEnv):
         self.assertFalse(original.needed(v2))
 
     def test_not_found_skips(self):
-        from aa import pipeline as run
         from aa.apply import original
         con = core.db()
         v = core.Vacancy(id="adzuna:NL:2", source="adzuna", url="https://www.adzuna.nl/details/2", title="Lead", company="Gone")
         vacancies.upsert_vacancy(con, v)
         with mock.patch.object(original, "resolve", return_value=""):
-            self.assertFalse(run._to_original(con, v))
+            self.assertFalse(original.ensure_original(con, v))
         self.assertEqual(con.execute("SELECT status FROM vacancies WHERE id=?", (v.id,)).fetchone()[0], "skipped")
         with mock.patch.object(original, "resolve", return_value="https://x.jobs.personio.de/job/1"):
-            self.assertTrue(run._to_original(con, v))
+            self.assertTrue(original.ensure_original(con, v))
         self.assertIn("personio", con.execute("SELECT extra FROM vacancies WHERE id=?", (v.id,)).fetchone()[0])
 
 
