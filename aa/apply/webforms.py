@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
+from aa.apply import owner
 from aa.apply import mail
 from aa.core import ROOT, db, kv_get, kv_set, load_config, now_iso, set_status
 from aa.texttools import clip
@@ -192,10 +193,11 @@ def mcp_config() -> str:
 
 
 def run_form(prompt: str, tag: str, timeout: int) -> dict:
+    """tag — вакансия формы (v<rowid>): по нему вопрос владельцу знает, к чему он (AA_FORM_ID для scripts/ask_owner.py)."""
     r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=mcp_config(), model=config().get("model"),
                 tools=["mcp__browser__*", "Bash(python scripts/ask_owner.py:*)", "Bash(python browser/fetch_code.py:*)",
                        "Bash(python run.py salary-hint:*)", "Bash(python run.py platform-notes:*)"], check=False,
-                env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000"})
+                env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "AA_FORM_ID": tag})
     if not r.ok:
         return {"status": "error", "reason": f"claude: {r.error[:200]}"}
     try:
@@ -283,6 +285,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
         logins: dict[str, bool] = {}
         limit = limit or int(config().get("per_run", 5))
         con = db()
+        owner.apply_form_skips(con)   # «пропусти», пришедшее после конца прошлой попытки
         for r in _items(only)[:limit]:
             ex = _extra(r)
             url = ex.get("apply_url") or r["url"]

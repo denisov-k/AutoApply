@@ -62,6 +62,7 @@ KEYS: dict[str, tuple[str, str, bool]] = {
     "owner_a": ("apply/owner", "ответ владельца на вопрос", False),
     "owner_wait": ("apply/owner", "сообщение с вопросом, на который ждём ответ", False),
     "owner_done": ("apply/owner", "вопрос уже закрыт", False),
+    "form_skip": ("apply/owner", "владелец ответил «пропусти» на вопрос формы: снять вакансию из очереди", False),
     "alert_subs": ("apply/subscribe", "подписки бота на рассылки", False),
     "alerts_consent": ("apply/subscribe", "согласие владельца подписываться", False),
     "alert_suggestions": ("apply/subscribe", "подобранные рассылки профиля", True),

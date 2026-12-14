@@ -8,11 +8,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from datetime import date
 
-from aa.core import ROOT, db, kv_get, kv_set
+from aa.core import ROOT, db, kv_get, kv_set, set_status
 from aa.i18n import tr
 from aa import telegram
 
@@ -53,8 +54,10 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
     if not mid:
         return None
     con = db()
+    # AA_FORM_ID: вакансия формы (v<rowid>), её передаёт сервер в задачу Claude (aa/apply/webforms.run_form)
     kv_set(con, f"owner_q:{mid}", json.dumps({"q": question, "scope": scope, "save": save, "form": form,
-                                              "at": time.time()}, ensure_ascii=False))
+                                              "form_id": os.environ.get("AA_FORM_ID", ""), "at": time.time()},
+                                             ensure_ascii=False))
     kv_set(con, "owner_wait", str(mid))
     deadline = time.time() + timeout
     try:
@@ -89,13 +92,33 @@ def take_reply(con, reply_to: int | None, text: str) -> str | None:
     q = json.loads(raw)
     kv_set(con, f"owner_q:{mid}", "")
     kv_set(con, f"owner_done:{mid}", "1")   # реплай на закрытый вопрос: «ответ уже принят», а не в чат с ИИ
-    if kv_get(con, "owner_wait", "") == mid:
+    waiting = kv_get(con, "owner_wait", "") == mid   # форма ещё ждёт ответа (иначе ответ поздний)
+    if waiting:
         kv_set(con, "owner_wait", "")
     if SKIP_RE.match(text):
         kv_set(con, f"owner_a:{mid}", "SKIP")
-        return tr("Ок, эту форму пропускаю.")
+        if q.get("form_id"):   # и поздний «пропусти» не теряется: вакансия снимается из очереди у своего профиля
+            kv_set(con, f"form_skip:{q['form_id']}", "1")
+            apply_form_skips(con)
+        return tr("Ок, эту форму пропускаю.") if waiting else tr("Ок, форма уже закрылась без ответа; вакансию убираю из очереди.")
     kv_set(con, f"owner_a:{mid}", text)
     if q.get("save"):
         remember(q["q"], text, q.get("scope") or tr("везде"))
         return tr("✅ Записал в answers.md, дальше отвечу сам.")
     return tr("Принял.")
+
+
+def apply_form_skips(con) -> int:
+    """Вакансии, по которым владелец ответил «пропусти» на вопрос формы: снять из очереди (у активного профиля; у
+    остальных — когда до них дойдёт очередь форм или Chrome). Возвращает, сколько снято."""
+    n = 0
+    for r in con.execute("SELECT k FROM kv WHERE k LIKE 'form_skip:v%' AND v='1'").fetchall():
+        rowid = r[0].split(":v", 1)[1]
+        row = con.execute("SELECT id, status FROM vacancies WHERE rowid=?", (rowid,)).fetchone()
+        if row and row["status"] == "queued":
+            set_status(con, row["id"], "skipped", "владелец: пропустить форму")
+            kv_set(con, r[0], "")
+            n += 1
+        elif not row:
+            kv_set(con, r[0], "")
+    return n

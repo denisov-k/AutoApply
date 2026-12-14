@@ -292,3 +292,50 @@ class InsightsAndInterview(TempEnv):
         self.assertIn("через час", sent[0])
         interview._schedule(con, "hh:2", "не дата", {"title": "x", "company": ""})
         self.assertEqual(len(json.loads(core.kv_get(con, "interview_reminders"))), 1)
+
+
+class LateSkip(TempEnv):
+    """«пропусти» на вопрос формы снимает вакансию из очереди, даже если форма уже закрылась без ответа."""
+
+    def ask_question(self, rowid, form_id=True):
+        import json
+        con = core.db()
+        core.kv_set(con, "owner_q:500", json.dumps({"q": "Рекомендатель?", "save": True, "form": "X",
+                                                    "form_id": f"v{rowid}" if form_id else ""}))
+        return con
+
+    def add_queued(self):
+        con = core.db()
+        vacancies.upsert_vacancy(con, core.Vacancy(id="g:1", source="tg", url="u", title="Frontend"))
+        con.execute("UPDATE vacancies SET status='queued' WHERE id='g:1'")
+        con.commit()
+        return con.execute("SELECT rowid FROM vacancies WHERE id='g:1'").fetchone()[0]
+
+    def test_late_skip_removes_from_queue(self):
+        from aa.apply import owner
+        rowid = self.add_queued()
+        con = self.ask_question(rowid)          # форма уже не ждёт: owner_wait пуст
+        msg = owner.take_reply(con, 500, "Пропусти")
+        self.assertIn("уже закрылась", msg)
+        self.assertEqual(con.execute("SELECT status FROM vacancies WHERE id='g:1'").fetchone()[0], "skipped")
+
+    def test_skip_while_waiting(self):
+        from aa.apply import owner
+        rowid = self.add_queued()
+        con = self.ask_question(rowid)
+        core.kv_set(con, "owner_wait", "500")
+        self.assertEqual(owner.take_reply(con, 500, "пропусти"), "Ок, эту форму пропускаю.")
+        self.assertEqual(core.kv_get(con, "owner_a:500"), "SKIP")        # ждущая форма узнаёт сразу
+
+    def test_other_profile_skipped_later(self):
+        from aa.apply import owner
+        rowid = self.add_queued()
+        con = self.ask_question(rowid)
+        con.execute("UPDATE vacancies SET status='filtered' WHERE id='g:1'")   # сейчас активен другой профиль
+        con.commit()
+        owner.take_reply(con, 500, "skip")
+        self.assertEqual(core.kv_get(con, f"form_skip:v{rowid}"), "1")     # пометка ждёт своего профиля
+        con.execute("UPDATE vacancies SET status='queued' WHERE id='g:1'")    # вернулся профиль вакансии
+        con.commit()
+        self.assertEqual(owner.apply_form_skips(con), 1)
+        self.assertEqual(con.execute("SELECT status FROM vacancies WHERE id='g:1'").fetchone()[0], "skipped")

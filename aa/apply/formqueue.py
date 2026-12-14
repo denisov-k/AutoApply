@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from aa.core import ROOT, db, now_iso, set_status
+from aa.apply import owner
 from aa.apply.route import apply_route
 from aa.i18n import tr
 from aa import telegram
@@ -19,6 +20,7 @@ FORMS_QUEUE = ROOT / "work" / "forms_queue.json"
 def forms_list() -> list[dict]:
     """Всё, что заполняется в браузере владельца: отклики через сайты и анкеты от HR."""
     con = db()
+    owner.apply_form_skips(con)
     items = []
     for r in con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC").fetchall():
         if apply_route(r) != "form":  # Telegram-вакансии попадают сюда, только если в посте есть ссылка на отклик
