@@ -110,3 +110,84 @@ class CompanyDiscovery(TempEnv):
         text = p.read_text(encoding="utf-8")
         self.assertIn("# off", text.splitlines()[0])
         self.assertTrue(text.splitlines()[1].startswith("lever:good"))
+
+
+
+class ScoreStage(TempEnv):
+    """Этап оценки: пороги из [limits], вилка неизвестна / ниже порога, пустое письмо, дубль уже одобренной."""
+
+    def test_thresholds_and_duplicates(self):
+        from aa import pipeline
+        from aa.scoring import brain
+        con = core.db()
+        for vid, title, company in (("a:ok", "Lead A", "A"), ("a:low", "Lead B", "B"), ("a:nosal", "Lead C", "C"),
+                                    ("a:salno", "Lead D", "D"), ("a:noletter", "Lead E", "E"), ("a:dup", "Lead F", "F")):
+            vacancies.upsert_vacancy(con, Vacancy(id=vid, source="ats", url="u", title=title, company=company))
+        con.execute("UPDATE vacancies SET status='ready'")
+        vacancies.upsert_vacancy(con, Vacancy(id="b:f", source="other", url="u", title="Lead F2", company="F2"))
+        con.execute("UPDATE vacancies SET status='queued', company='F', title='Lead F' WHERE id='b:f'")   # уже в очереди
+        con.commit()
+        answers = {"a:ok": {"score": 70, "letter": "Hi"},
+                   "a:low": {"score": 50, "letter": "Hi", "reason": "не та роль"},
+                   "a:nosal": {"score": 61, "letter": "Hi", "salary_ok": "unknown"},   # без вилки нужно 62
+                   "a:salno": {"score": 90, "letter": "Hi", "salary_ok": "no"},
+                   "a:noletter": {"score": 80, "letter": ""},
+                   "a:dup": {"score": 85, "letter": "Hi", "company": "F", "title": "Lead F"}}
+
+        def fake(batch, tag):
+            return [dict(answers[v.id], id=v.id) for v in batch]
+        cfg = example_config()
+        stats, errors = {}, []
+        with mock.patch.object(brain, "score_batch", side_effect=fake):
+            pipeline.score(cfg, stats, errors)
+        st = {r["id"]: (r["status"], r["status_reason"] or "") for r in con.execute("SELECT id, status, status_reason FROM vacancies")}
+        self.assertEqual(errors, [])
+        self.assertEqual(stats["scored"], 6)
+        self.assertEqual(st["a:ok"][0], "scored")
+        self.assertEqual(st["a:low"], ("rejected", "не та роль"))
+        self.assertEqual(st["a:nosal"][0], "rejected")
+        self.assertEqual(st["a:salno"][0], "rejected")
+        self.assertEqual(st["a:noletter"][0], "rejected")
+        self.assertEqual(st["a:dup"], ("rejected", "дубль b:f"))
+        self.assertEqual(stats["duplicates"], 1)
+
+
+class ActStage(TempEnv):
+    """Отклики: сайты в очередь, hh сам в пределах лимита запуска, пробный режим ничего не отправляет."""
+
+    def setup_rows(self):
+        con = core.db()
+        for vid, src in (("hh:1", "hh"), ("hh:2", "hh"), ("ats:1", "ats")):
+            vacancies.upsert_vacancy(con, Vacancy(id=vid, source=src, url="u", title=vid, extra={"hh_id": vid[3:]}))
+        con.execute("UPDATE vacancies SET status='scored', score=70, letter='Hi', resume_variant='B'")
+        con.commit()
+        return con
+
+    def run_act(self, dry: bool):
+        from aa import pipeline
+        from aa.apply import hh
+        cfg = example_config()
+        cfg["limits"]["max_auto_applies_per_run"] = 1
+        stats, errors = {}, []
+        with mock.patch.object(pipeline, "in_work_hours", return_value=True), \
+                mock.patch.object(pipeline, "_to_original", return_value=True), \
+                mock.patch.object(hh, "resume_map", return_value={"B": "r1"}), \
+                mock.patch.object(hh, "apply", return_value="ok") as apply:
+            pipeline.act(cfg, stats, errors, object(), dry)
+        return stats, apply
+
+    def test_limit_per_run(self):
+        con = self.setup_rows()
+        stats, apply = self.run_act(dry=False)
+        st = dict(con.execute("SELECT id, status FROM vacancies"))
+        self.assertEqual(apply.call_count, 1)                        # лимит запуска: один отклик
+        self.assertEqual(sorted(st.values()), ["applied", "queued", "scored"])   # второй hh ждёт следующего запуска
+        self.assertEqual(st["ats:1"], "queued")
+        self.assertEqual((stats["applied"], stats["queued"]), (1, 1))
+
+    def test_dry_run_sends_nothing(self):
+        con = self.setup_rows()
+        stats, apply = self.run_act(dry=True)
+        apply.assert_not_called()
+        st = dict(con.execute("SELECT id, status FROM vacancies"))
+        self.assertEqual((st["hh:1"], st["hh:2"]), ("scored", "scored"))

@@ -103,3 +103,36 @@ class SalaryHint(TempEnv):
         self.assertIn("EUR", salary_dialog.hint_text(h))
         self.assertIn("EUR", salary.form_hint("FR", "Team Lead", con)["region"])   # мало во Франции: страны с евро
         self.assertIsNone(salary.form_hint("US", "Team Lead", con))                # долларов нет совсем
+
+
+
+class MonthlyRub(TempEnv):
+    def test_periods_and_currency(self):
+        rates = {"EUR": 100.0, "RUB": 1.0}
+        self.assertEqual(salary.monthly_rub(120000, "EUR", "year", rates), 1_000_000)       # год → месяц
+        self.assertEqual(salary.monthly_rub(50, "EUR", "hour", rates), 50 * 160 * 100)      # час → месяц
+        self.assertEqual(salary.monthly_rub(300000, "RUB", "month", rates), 300000)
+        self.assertEqual(salary.monthly_rub(60_000, "EUR", "month", rates), 500_000)        # «в месяц» больше потолка — это год
+        self.assertIsNone(salary.monthly_rub(5000, "XYZ", "month", rates))                  # курса нет
+        self.assertIsNone(salary.monthly_rub(None, "EUR", "month", rates))
+
+
+class ScoreBatch(TempEnv):
+    """Разбор ответа модели в оценки: по id, ответ словарём с items, пропущенная вакансия получает 0."""
+
+    def run_batch(self, answer: str):
+        from aa.scoring import brain
+        vs = [Vacancy(id="a:1", source="ats", url="u", title="Team Lead"), Vacancy(id="a:2", source="ats", url="u", title="Dev")]
+        with mock.patch.object(brain, "ask", return_value=answer), mock.patch.object(brain, "profile_text", return_value="P"), \
+                mock.patch("aa.core.load_config", return_value=example_config()):
+            return brain.score_batch(vs, tag="t")
+
+    def test_list_answer_and_missing_item(self):
+        res = self.run_batch('Готово:\n```json\n[{"id": "a:2", "score": 77, "letter": "Hi"}]\n```')
+        self.assertEqual([r["id"] for r in res], ["a:1", "a:2"])          # порядок как у вакансий
+        self.assertEqual(res[1]["score"], 77)
+        self.assertEqual((res[0]["score"], res[0]["is_vacancy"]), (0, False))   # модель её пропустила
+
+    def test_dict_with_items(self):
+        res = self.run_batch('{"items": [{"id": "a:1", "score": 65}, {"id": "a:2", "score": 10}]}')
+        self.assertEqual([r["score"] for r in res], [65, 10])
