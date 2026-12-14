@@ -81,6 +81,7 @@ def _hh(hh_id: str) -> Vacancy | None:
 
 def add(url: str) -> None:
     """Прочитать, оценить и поставить в очередь. Всё сообщает владельцу в бот."""
+    cfg = load_config()
     con = db()
     try:
         m = HH_RE.search(url)
@@ -99,11 +100,11 @@ def add(url: str) -> None:
     upsert_vacancy(con, v)
     con.commit()
     try:
-        res = brain.score_batch([v], tag="link")[0]
+        res = brain.score_batch([v], tag="link", cfg=cfg)[0]
     except Exception as e:  # noqa: BLE001
         telegram.send(tr("😕 Не получилось оценить вакансию: {p0}. Попробуйте позже.", p0=html.escape(str(e)[:200])))
         return
-    lim = load_config()["limits"]
+    lim = cfg["limits"]
     s = int(res.get("score") or 0)
     good = s >= lim["min_score_apply"] and bool(res.get("is_vacancy", True)) and (res.get("letter") or "").strip()
     company = (res.get("company") or "").strip()[:200] or v.company

@@ -177,7 +177,7 @@ def score(cfg: dict, stats: dict, errors: list[str]) -> None:
     for i in range(0, len(rows), lim["brain_batch_size"]):
         batch = [row_to_vac(r) for r in rows[i:i + lim["brain_batch_size"]]]
         try:
-            results = brain.score_batch(batch, tag=f"score{i // lim['brain_batch_size']}")
+            results = brain.score_batch(batch, tag=f"score{i // lim['brain_batch_size']}", cfg=cfg)
         except Exception as e:  # noqa: BLE001
             errors.append(f"ИИ-оценка: {type(e).__name__}: {str(e)[:200]}")
             log.exception("brain")
@@ -420,7 +420,7 @@ def cmd_run(args) -> None:
             act(cfg, stats, errors, hh_tool, args.dry_run)
             crossmatch_hh(cfg, stats, errors, hh_tool, args.dry_run)
             push_queue(cfg, stats)
-            hh_chats.chats(stats, errors, hh_tool, args.dry_run)
+            hh_chats.chats(stats, errors, hh_tool, args.dry_run, cfg)
             if not args.dry_run:
                 from aa.apply import mail, tg_dm
                 tg_dm.send_pending(cfg, stats, errors)
@@ -490,7 +490,7 @@ def cmd_watch(args) -> None:
         t = hh.tool()
         if not hh_login_ok(t):
             return
-        hh_chats.chats(stats, errors, t, dry)
+        hh_chats.chats(stats, errors, t, dry, cfg)
         hh_chats.track(stats, errors, t)
         if not dry:
             try:

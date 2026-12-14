@@ -134,7 +134,7 @@ class ScoreStage(TempEnv):
                    "a:noletter": {"score": 80, "letter": ""},
                    "a:dup": {"score": 85, "letter": "Hi", "company": "F", "title": "Lead F"}}
 
-        def fake(batch, tag):
+        def fake(batch, tag, cfg=None):
             return [dict(answers[v.id], id=v.id) for v in batch]
         cfg = example_config()
         stats, errors = {}, []

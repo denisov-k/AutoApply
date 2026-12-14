@@ -267,6 +267,7 @@ def site_blocked(con, url: str) -> bool:
 
 def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dict]:
     """Пройти очередь форм. Возвращает результаты (для отчёта и проверки)."""
+    cfg = load_config()
     if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600:
         log.info("forms: уже идёт")
         return []
@@ -313,7 +314,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
             res.update(id=f"v{r['rowid']}", company=r["company"], title=r["title"], took=int(time.time() - t0))
             results.append(res)
             if not dry:
-                _apply(con, r, res)
+                _apply(con, r, res, cfg)
         if not dry:
             _report(results)
     finally:
@@ -321,7 +322,7 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
     return results
 
 
-def _apply(con, r, res: dict) -> None:
+def _apply(con, r, res: dict, cfg: dict) -> None:
     st, reason = res.get("status"), (res.get("reason") or "")[:300]
     ex = _extra(r)
     ex["form_last"] = {"status": st, "reason": reason, "at": now_iso()}
@@ -333,7 +334,7 @@ def _apply(con, r, res: dict) -> None:
     elif st == "already":
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "done", "отклик уже был (сайт так показывает)")
-    elif st == "email" and EMAIL_RE.fullmatch((res.get("email") or "").strip()) and mail.auto_send(load_config()):
+    elif st == "email" and EMAIL_RE.fullmatch((res.get("email") or "").strip()) and mail.auto_send(cfg):
         _save_extra(con, r["id"], ex)
         res["reason"] = mail.queue(con, con.execute("SELECT rowid,* FROM vacancies WHERE id=?", (r["id"],)).fetchone(),
                                    to=res["email"].strip())

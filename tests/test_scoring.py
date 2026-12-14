@@ -26,7 +26,7 @@ class Filters(TempEnv):
 class EmptyFilters(TempEnv):
     def test_empty_exclude_does_not_match_everything(self):
         from aa.scoring import filters
-        cfg = core.load_config()
+        cfg = example_config()   # пример из репозитория, не настоящий config.toml
         cfg["filters"].update(title_include=".", title_exclude="", exclude_employers="")
         v = core.Vacancy(id="x:1", source="ats", url="https://x", title="Senior Backend Engineer", company="X")
         ok, why = filters.prefilter(v, cfg)
@@ -121,9 +121,8 @@ class ScoreBatch(TempEnv):
     def run_batch(self, answer: str):
         from aa.scoring import brain
         vs = [Vacancy(id="a:1", source="ats", url="u", title="Team Lead"), Vacancy(id="a:2", source="ats", url="u", title="Dev")]
-        with mock.patch.object(brain, "ask", return_value=answer), mock.patch.object(brain, "profile_text", return_value="P"), \
-                mock.patch("aa.core.load_config", return_value=example_config()):
-            return brain.score_batch(vs, tag="t")
+        with mock.patch.object(brain, "ask", return_value=answer), mock.patch.object(brain, "profile_text", return_value="P"):
+            return brain.score_batch(vs, tag="t", cfg=example_config())   # конфиг параметром, без подмены
 
     def test_list_answer_and_missing_item(self):
         res = self.run_batch('Готово:\n```json\n[{"id": "a:2", "score": 77, "letter": "Hi"}]\n```')

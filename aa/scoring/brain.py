@@ -5,7 +5,7 @@ import json
 import logging
 import re
 
-from aa.core import PROFILE, ROOT, Vacancy
+from aa.core import PROFILE, ROOT, Vacancy, load_config
 from aa.llm import LLMError, ask, extract_json
 from aa import llm
 
@@ -108,7 +108,7 @@ SCORE_PROMPT = """Ты карьерный агент кандидата, его 
 """
 
 
-def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
+def score_batch(batch: list[Vacancy], tag: str, cfg: dict | None = None) -> list[dict]:
     items = []
     for v in batch:
         items.append({
@@ -122,9 +122,8 @@ def score_batch(batch: list[Vacancy], tag: str) -> list[dict]:
     resume_rule = ("PDF-резюме система прикладывает к этому же сообщению: перед подписью одна фраза «Резюме во вложении.»"
                    if (ROOT / "profile" / "resume.pdf").exists()
                    else "Про резюме, вложения и файлы в письме ничего не писать.")
-    from aa.core import load_config
     from aa.scoring.salary import all_floors, floors, fx_rates
-    cfg = load_config()
+    cfg = cfg or load_config()
     base, strong = floors(cfg)
     all_rates = fx_rates(cfg)
     used = {(v.currency or "").upper() for v in batch} | {"USD", "EUR"}   # только валюты этой пачки, не все 160

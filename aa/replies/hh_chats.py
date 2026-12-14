@@ -16,7 +16,7 @@ from aa import profiles
 log = logging.getLogger("aa.hh")
 
 
-def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
+def chats(stats: dict, errors: list[str], hh_tool, dry: bool, cfg: dict | None = None) -> None:
     if hh_tool is None:
         return
     con = db()
@@ -44,7 +44,8 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
 
     # Отвечаем сами и живым HR, и HR-ботам: владельцу уведомление, что ответили.
     # Человеку передаём только оффер, документы, большое тестовое (needs_human). Пишем только в рабочие часы.
-    todo = fresh if in_work_hours(load_config(), "chat_hours_msk") else []
+    cfg = cfg or load_config()
+    todo = fresh if in_work_hours(cfg, "chat_hours_msk") else []
     form_chats: list[dict] = []   # чаты со ссылкой на анкету: черновик ответов готовим заранее
     stats["chats_human"] = len([c for c in fresh if not c["is_bot"]])
     if not todo:
@@ -55,7 +56,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         errors.append(f"ИИ-ответы в чатах: {e}")
         return
     auto = 0
-    auto_reply = bool(load_config().get("chats", {}).get("auto_reply", True))
+    auto_reply = bool(cfg.get("chats", {}).get("auto_reply", True))
     for c in todo:
         a = answers.get(c["chat_id"]) or {}
         answer = (a.get("answer") or "").strip()
