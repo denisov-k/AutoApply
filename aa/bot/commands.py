@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import Callable
 from aa.apply import hh
 from aa.bot import setup_wizard
-from aa.scoring import salary
+from aa.scoring import salary_dialog
 from aa.apply import inbox
 from aa.scoring import brain
 from aa import profiles
@@ -138,7 +138,7 @@ def _cb_wizard(cb, action, key, con):   # мастер настройки, ан�
 
 @callback("s")
 def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/scoring/salary.py)
-    return salary.on_button(con, action)
+    return salary_dialog.on_button(con, action)
 
 
 @callback("e")
@@ -187,7 +187,6 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         telegram.send(body, buttons)
         return tr("✍️ черновик готов")
     if action == "send":
-        from aa.apply import hh
         hh.send_chat(hh.tool(), chat_s if str(chat_s).startswith("n") else int(chat_s), row["answer"])
         con.execute("UPDATE chat_replies SET status='sent' WHERE chat_id=? AND message_id=?", where)
         con.commit()
@@ -260,13 +259,11 @@ def _cmd_main(m, text, con):
 
 @command("/accounts")
 def _cmd_accounts(m, text, con):
-    from aa.bot import setup_wizard
     telegram.send(*setup_wizard.accounts())
 
 
 @command("/settings")
 def _cmd_settings(m, text, con):
-    from aa.bot import setup_wizard
     telegram.send(*setup_wizard.settings())
 
 
@@ -309,7 +306,6 @@ def main_view(con) -> tuple[str, list]:
     lines.append(tr("Ждёт вас: <b>{p0}</b>", p0=n) if n else tr("Ждёт вас: ничего"))
     buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:"), (tr("🚀 Поиск сейчас"), "mn:run:")],
                [(tr("👤 Профиль"), "mn:go:profile"), (tr("📊 Статистика"), "mn:stats:"), (tr("⚙️ Настройка"), "mn:go:settings")]]
-    from aa.bot import setup_wizard
     left = len(setup_wizard.steps()[1])
     if left:   # установка не закончена: отдельная кнопка, пока есть шаги
         buttons.insert(0, [(tr("🧰 Установка: осталось шагов {p0}", p0=left), "mn:setup:")])
@@ -336,15 +332,14 @@ def _cb_main(cb, action, key, con):
 @command("/salary")
 def _cmd_salary(m, text, con):
     # /salary: пороги сейчас и по рынку; /salary NL DE: страны поиска, сбор вакансий по ним и предложение
-    from aa.scoring import salary
     codes = [c.upper() for c in re.findall(r"\b[A-Za-z]{2}\b", text[7:])]
     if codes:
         telegram.send(tr("💰 Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(codes)))
-        threading.Thread(target=salary.set_countries, args=(load_config(), codes), daemon=True).start()
+        threading.Thread(target=salary_dialog.set_countries, args=(load_config(), codes), daemon=True).start()
         return
     if (kv_get(con, "await_edit") or "").startswith("k:"):
         kv_set(con, "await_edit", "")
-    txt = salary.propose(load_config(), con, force=True)
+    txt = salary_dialog.propose(load_config(), con, force=True)
     if not kv_get(con, "salary_pending"):
         telegram.send(txt)
 
@@ -418,7 +413,6 @@ def _cb_link(cb, action, key, con):
 
 @callback("ip")
 def _cb_prep(cb, action, key, con):
-    from aa.apply import interview
     row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
     if not row:
         return tr("не найдено")
@@ -463,7 +457,6 @@ def _cmd_alerts(m, text, con):
 
 @command("/setup")
 def _cmd_setup(m, text, con):
-    from aa.bot import setup_wizard
     if (kv_get(con, "await_edit") or "").startswith("w:"):
         kv_set(con, "await_edit", "")
     setup_wizard.start(force="all" in text)
@@ -546,7 +539,6 @@ def _cmd_lang(m, text, con):
 
 @callback("l")
 def _cb_lang(cb, action, key, con):
-    from aa import i18n
     if not i18n.set_lang(action, con):
         return ""
     _lang_ready(action)
@@ -555,7 +547,6 @@ def _cb_lang(cb, action, key, con):
 
 def _lang_ready(code: str) -> None:
     """Язык выбран. Если каталога ещё нет или он неполный, собрать его в фоне (один раз, дальше мгновенно)."""
-    from aa import i18n
     n = i18n.missing(code)
     if not n:
         set_commands()
@@ -573,8 +564,6 @@ def _lang_ready(code: str) -> None:
 
 @command("/start")
 def _cmd_start(m, text, con):
-    from aa import i18n
-    from aa.bot import setup_wizard
     i18n.detect((m.get("from") or {}).get("language_code"), con)
     set_commands()
     telegram.send(tr(START_TEXT))
@@ -585,7 +574,6 @@ def _cmd_start(m, text, con):
 # ------------------------------------------------------------------ ожидания ответа
 
 def _is_secret_step(key: str) -> bool:
-    from aa.bot import setup_wizard
     return key in setup_wizard.SECRET_STEPS or key.startswith("key_")
 
 
@@ -599,14 +587,13 @@ def _wizard_accepts(key: str, text: str) -> bool:
 
 @awaiting("w", secret=_is_secret_step, exclusive=True, accepts=_wizard_accepts)
 def _aw_wizard(m, key, text, con):   # мастер настройки и анкеты: пароли и ключи удаляются из чата, значения в .env
-    from aa.bot import setup_wizard
     setup_wizard.on_text(key, text)
 
 
 @awaiting("k", secret=lambda key: True, exclusive=True, accepts=lambda key, text: bool(_KEYPAIR.fullmatch(text)))
 def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить в secrets/
-    from aa.scoring import salary
-    err = salary.on_key(text)
+    from aa.scoring import salary, salary_dialog
+    err = salary_dialog.on_key(text)
     if err:
         kv_set(con, "await_edit", f"k:{key}")
         telegram.send(err)
@@ -618,7 +605,7 @@ def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить �
                 "Он включится сам для профиля со странами, где есть Adzuna, или после /salary NL DE."))
         return
     telegram.send(tr("🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(countries)))
-    threading.Thread(target=salary.set_countries, args=(load_config(), countries), daemon=True).start()
+    threading.Thread(target=salary_dialog.set_countries, args=(load_config(), countries), daemon=True).start()
 
 
 @awaiting("f")
@@ -634,8 +621,7 @@ def _aw_form_answer(m, key, text, con):   # правка ответа в чер�
 
 @awaiting("s")
 def _aw_salary(m, key, text, con):
-    from aa.scoring import salary
-    telegram.send(salary.on_text(con, text))
+    telegram.send(salary_dialog.on_text(con, text))
 
 
 @awaiting("v")
@@ -648,7 +634,6 @@ def _aw_letter(m, key, text, con):
 
 @awaiting("e")
 def _aw_mail(m, key, text, con):
-    from aa.apply import inbox
     con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
     con.commit()
     body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
@@ -674,7 +659,6 @@ def handle_text(m: dict) -> None:
     if m.get("document"):   # файл: резюме (/facts) или cookies сайта (/accounts)
         waiting = kv_get(con, "await_edit") or ""
         if waiting == "w:fx_cv":
-            from aa.profiles import facts_wizard
             kv_set(con, "await_edit", "")
             facts_wizard.on_document(m)
         elif waiting.startswith("w:cookies_"):
@@ -715,7 +699,6 @@ def handle_text(m: dict) -> None:
         kv_set(con, "await_edit", "")   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
     url = is_link(text)
     if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/apply/linkadd.py)
-        from aa.apply import linkadd
         telegram.send(tr("🔎 Смотрю вакансию по ссылке, это до минуты."))
         threading.Thread(target=linkadd.add, args=(url,), daemon=True).start()
         return
@@ -738,7 +721,6 @@ _CLAUDE_LOCK = None
 
 
 def start_claude(task: str, new: bool) -> None:
-    import threading
     global _CLAUDE_LOCK
     if _CLAUDE_LOCK is None:
         _CLAUDE_LOCK = threading.Lock()
@@ -755,7 +737,6 @@ def _claude_locked(task: str, new: bool) -> None:
 def _claude_task(task: str, new: bool) -> None:
     """/ai <задача> (или /claude): ИИ в папке проекта (Claude Code или провайдер из «Настройка» → «ИИ»), разговор продолжается (--continue), пока не /claude_new.
     Права — AA_CLAUDE_TOOLS из .env (на сервере полный набор, на ноутбуке по умолчанию только чтение)."""
-    from aa import llm
     r = llm.run(task, "owner_chat", timeout=60 * 60, cont=not new, check=False,
                 tools=os.environ.get("AA_CLAUDE_TOOLS", "Read Grep Glob").split(), system=OWNER_ROLE)
     out = (r.text if r.ok else tr("ошибка: {p0}", p0=r.error)).strip() or tr("(пустой ответ)")

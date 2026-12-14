@@ -31,8 +31,7 @@ from aa import profiles
 from aa.bot import screens
 from aa.profiles import facts_wizard
 from aa.bot import site_accounts
-from aa.scoring import salary
-
+from aa.scoring import salary, salary_dialog
 HOSTS = {"icloud.com": "smtp.mail.me.com", "me.com": "smtp.mail.me.com", "mac.com": "smtp.mail.me.com",
          "gmail.com": "smtp.gmail.com", "googlemail.com": "smtp.gmail.com", "yandex.ru": "smtp.yandex.ru",
          "ya.ru": "smtp.yandex.ru", "yandex.com": "smtp.yandex.ru", "mail.ru": "smtp.mail.ru", "bk.ru": "smtp.mail.ru",
@@ -108,7 +107,6 @@ def start(force: bool = False) -> None:
 
 def settings() -> tuple[str, list]:
     """Настройка: то, что меняют после установки."""
-    from aa.profiles import subscribe
     from aa.core import load_config
     live = bool(load_config().get("mode", {}).get("live", False))
     text = tr("⚙️ <b>Настройка</b>\nРежим: {p0} · подписки на рассылки ботом: {p1}",
@@ -171,7 +169,6 @@ def on_button(action: str, key: str) -> str:
         return tr("пропущено, подключить позже: /setup all")
     if action == "subs_on":
         import threading
-        from aa.profiles import subscribe
         subscribe.set_consent(True)
         threading.Thread(target=subscribe.tick, daemon=True).start()
         return tr("✅ разрешено")
@@ -184,7 +181,6 @@ def on_button(action: str, key: str) -> str:
         _send(text, rows)
         return tr("готово")
     if action == "prs":   # переключить профиль (aa/profiles/__init__.py)
-        from aa import profiles
         err = profiles.switch(key)
         if err:
             return err
@@ -200,26 +196,22 @@ def on_button(action: str, key: str) -> str:
         facts_wizard.start()
         return ""
     if action.startswith("fx_"):
-        from aa.profiles import facts_wizard
         return facts_wizard.on_button(action)
     if action.startswith("pf_"):
-        from aa.profiles import profile_wizard
         return profile_wizard.on_button(action)
     if action == "cookies":   # вход на сайт через cookies (aa/bot/site_accounts.py)
         site_accounts.ask_cookies(key)
         return ""
     if action in ("gm_login", "sites_check"):
         import threading
-        from aa.bot import site_accounts
         fn = site_accounts.login_getmatch if action == "gm_login" else site_accounts.check_all
         threading.Thread(target=fn, daemon=True).start()
         return tr("⏳ проверяю, до пары минут")
     if action == "adzuna":   # ключ Adzuna (платный): страны берутся из профиля
         from aa.core import load_config
-        salary.ask_key([c for c in salary.targets(load_config(), db()) if c in salary.ADZUNA])
+        salary_dialog.ask_key([c for c in salary.targets(load_config(), db()) if c in salary.ADZUNA])
         return ""
     if action == "key":   # новый ключ API (aa/keys.py)
-        from aa import keys
         keys.ask(key)
         return ""
     if action == "hh":
@@ -274,8 +266,6 @@ def on_text(step: str, text: str) -> None:
               [[(tr("Показать QR"), "w:qr:")]])
         return None
     if step == "pr_name":
-        from aa.profiles import profile_wizard
-        from aa import profiles
         err = profiles.create(text)
         if err:
             _ask("pr_name", err)
@@ -284,14 +274,11 @@ def on_text(step: str, text: str) -> None:
         profile_wizard.start()
         return None
     if step.startswith("key_"):   # ключ бесплатного API (aa/keys.py)
-        from aa import keys
         _send(keys.on_text(step[4:], text))
         return None
     if step.startswith("fx_"):   # факты о себе из резюме (aa/profiles/facts_wizard.py)
-        from aa.profiles import facts_wizard
         return facts_wizard.on_text(step, text)
     if step.startswith("pf_"):   # анкета «что ищем» (aa/profiles/profile_wizard.py)
-        from aa.profiles import profile_wizard
         return profile_wizard.on_answer(step, text)
     if step == "hh_phone":
         who = text.strip()
@@ -316,7 +303,6 @@ def _ask_password(host: str) -> None:
 
 
 def _check_mail(st: dict, password: str) -> None:
-    from aa.apply import mail
     keys = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "IMAP_HOST")
     old = {k: os.environ.get(k) for k in keys}
     os.environ.update(SMTP_HOST=st["host"], SMTP_PORT=st["port"], SMTP_USER=st["user"], SMTP_PASSWORD=password)
@@ -341,7 +327,6 @@ def _check_mail(st: dict, password: str) -> None:
 def _test_mail(user: str) -> None:
     from email.message import EmailMessage
 
-    from aa.apply import mail
     try:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = user, user, tr("AutoApply: почта подключена")

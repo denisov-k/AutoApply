@@ -280,7 +280,6 @@ def _alert_domain(con, domain: str) -> str:
     /alerts find: письма с mail.pracuj.pl считаются рассылкой, если подобран pracuj.pl) или ""."""
     if ALERT_SENDERS.search(domain):
         return "known"
-    from urllib.parse import urlparse
     sugg = [x for raw in profiles.kv_all("alert_suggestions", con) for x in json.loads(raw or "[]")]
     for x in sugg:   # рассылки всех профилей: письмо придёт, какой бы профиль ни был активен
         host = (urlparse(x.get("url") or "").hostname or "").lower().removeprefix("www.")

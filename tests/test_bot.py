@@ -45,7 +45,7 @@ class Router(TempEnv):
 
     def test_non_secret_await(self):
         core.kv_set(self.con, "await_edit", "s:")
-        with mock.patch("aa.scoring.salary.on_text", return_value="ok") as on_text, mock.patch("aa.apply.owner.take_reply", return_value=None):
+        with mock.patch("aa.scoring.salary_dialog.on_text", return_value="ok") as on_text, mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot_cmd.handle_text(msg("300000"))
         on_text.assert_called_once()
         self.assertNotIn("deleteMessage", self.api)

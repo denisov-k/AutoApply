@@ -88,7 +88,7 @@ class Salary(TempEnv):
 
 class SalaryHint(TempEnv):
     def test_hint_from_similar_roles(self):
-        from aa.scoring import salary
+        from aa.scoring import salary, salary_dialog
         con = core.db()
         for i, (t, lo, hi) in enumerate([("Team Lead Engineering", 90000, 110000), ("Engineering Team Lead", 95000, 115000),
                                          ("Team Lead Backend", 85000, 100000), ("Marketing Manager", 50000, 60000),
@@ -100,6 +100,6 @@ class SalaryHint(TempEnv):
         self.assertTrue(h["similar"])
         self.assertEqual(h["n"], 3)
         self.assertGreaterEqual(h["low"], 90000)
-        self.assertIn("EUR", salary.hint_text(h))
+        self.assertIn("EUR", salary_dialog.hint_text(h))
         self.assertIn("EUR", salary.form_hint("FR", "Team Lead", con)["region"])   # мало во Франции: страны с евро
         self.assertIsNone(salary.form_hint("US", "Team Lead", con))                # долларов нет совсем

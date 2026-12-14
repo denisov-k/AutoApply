@@ -171,7 +171,6 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
 
 def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) -> tuple[str, list]:
     """Черновик ответов на анкету от HR: страницы с вопросами и ответами. Отправляет форму владелец сам."""
-    from aa.apply import hr_forms
     con = db()
     row = con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rid,)).fetchone()
     back = [(tr("↩️ К сообщению работодателя"), f"m:go:{flt}:{pos}")]
@@ -212,7 +211,6 @@ def menu_callback(cb: dict, action: str, key: str) -> None:
     note = ""
     parts = key.split(":")
     if action in ("form", "fedit", "fnew"):   # черновик анкеты от HR
-        from aa.apply import hr_forms
         rid, flt, pos = parts[0][1:], parts[1], int(parts[2] or 0)
         page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         if action == "fedit":
@@ -255,7 +253,6 @@ def menu_callback(cb: dict, action: str, key: str) -> None:
             if note.startswith("✈️"):
                 note += tr(". Сообщение уйдёт в рабочие часы (11-19 МСК), о доставке напишу.")
         elif action == "mail":
-            from aa.apply import mail
             note = mail.queue(con, row)
             if note.startswith("📧"):
                 note += tr(". Письмо с резюме уйдёт в течение 15 минут, об отправке напишу.")

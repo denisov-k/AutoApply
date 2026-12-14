@@ -200,7 +200,6 @@ def on_button(action: str) -> str:
         threading.Thread(target=suggest_alerts, daemon=True).start()
         return tr("ищу рассылки")
     if action == "pf_lists":
-        from aa import profiles
         profiles.discover_in_background()
         _send(tr("🔎 Подбираю Telegram-каналы и компании под этот профиль. Это до получаса, отчёты придут сюда."))
         return tr("подбираю")
@@ -272,7 +271,6 @@ def status() -> str:
         if missing:
             lines.append(tr("\nЕщё не приходят (из подобранных): ") + ", ".join(
                 f"<a href=\"{html.escape(x['url'])}\">{html.escape(str(x.get('name') or x['url']))}</a>" for x in missing))
-    from aa.profiles import subscribe
     sub = subscribe.status_lines(con)
     if sub:
         lines.append(tr("\n<b>Подписки бота</b>")); lines += sub

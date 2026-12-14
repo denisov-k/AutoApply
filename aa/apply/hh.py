@@ -43,7 +43,6 @@ _CAPTCHA_SKIPPED = False   # одна капча без ответа: до ко�
 
 def _captcha_via_bot(image_data: bytes) -> str:
     """Капчу решает владелец: бот присылает картинку, он отвечает текстом. 10 минут нет ответа: пропускаем."""
-    import time
     global _CAPTCHA_SKIPPED
     if _CAPTCHA_SKIPPED:
         raise CaptchaSkipped("капча hh без ответа")
@@ -161,7 +160,6 @@ def search(t: HHApplicantTool, cfg: dict) -> Iterator[dict]:
 def touch_resumes(t: HHApplicantTool) -> int:
     """Поднять опубликованные резюме в поиске hh (раз в 4 часа: чаще hh не даёт). Это входящий поток:
     рекрутеры видят резюме выше. Возвращает, сколько подняли."""
-    from aa.core import db, kv_get, kv_set
     con = db()
     last = float(kv_get(con, "resume_touch_at", "0") or 0)
     if time.time() - last < 4 * 3600 + 60:
@@ -288,7 +286,6 @@ _STD_REPLY = re.compile(r"к сожалению|не готовы приглас
 
 def pending_chats_api(t: HHApplicantTool, days: int = 30) -> list[dict]:
     """Переписки, где последнее сообщение от работодателя и оно требует ответа. chat_id = "n<id переговоров>"."""
-    from aa.core import db, kv_get, kv_set
     con = db()
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     out = []

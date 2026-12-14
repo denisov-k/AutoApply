@@ -49,7 +49,6 @@ def _hh_collect(ctx: Ctx):
 def _hh_details(v: Vacancy, ctx: Ctx) -> Vacancy:
     if ctx.hh_tool is None:
         return v
-    from aa.apply import hh
     return hh.enrich(ctx.hh_tool, v)
 
 

@@ -41,7 +41,6 @@ def profile_view(con) -> tuple[str, list]:
 
 
 def profiles_view(con) -> tuple[str, list]:
-    from aa import profiles
     cur, names = profiles.active(con), profiles.names()
     if cur not in names:
         names = sorted(set(names) | {cur})

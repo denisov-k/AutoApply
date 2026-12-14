@@ -55,14 +55,14 @@ def main() -> None:
     elif args.cmd == "forms":
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd == "salary-hint":   # salary-hint DE "Team Lead Engineering": рыночная вилка для формы
-        from aa.scoring import salary
+        from aa.scoring import salary, salary_dialog
         h = salary.form_hint(args.target or "", " ".join(args.rest or []))
         if args.value:   # для форм: только середина рынка числом; данных мало — код выхода 1
             if not h:
                 sys.exit(1)
             print(f"{h['median']} {h['currency']} gross per year")
         else:
-            print(salary.hint_text(h))
+            print(salary_dialog.hint_text(h))
     elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
         from aa.apply import webforms
         from aa.apply.owner import ANSWERS
@@ -91,8 +91,8 @@ def main() -> None:
         setup_wizard.terminal()
     elif args.cmd == "salary":
         # пороги зарплаты: текущие и по рынку; предложение уходит в бот
-        from aa.scoring import salary
-        print(salary.propose(load_config(), force=True))
+        from aa.scoring import salary, salary_dialog
+        print(salary_dialog.propose(load_config(), force=True))
     elif args.cmd == "forms-auto":
         # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]; без v123 — по всем профилям в работе
         from aa.apply import webforms

@@ -34,12 +34,12 @@ def main() -> None:
         return
     question = a.question
     from aa import geo
-    from aa.scoring import salary
+    from aa.scoring import salary, salary_dialog
     if salary.SALARY_Q.search(question):   # зарплата: подсказать рыночную вилку по стране из --scope и роли из --form
         cc = sorted(geo.countries_in(a.scope))
         if cc:
             role = a.form.split(",", 1)[-1].strip() if a.form else ""
-            question += "\n\n" + salary.hint_text(salary.form_hint(cc[0], role))
+            question += "\n\n" + salary_dialog.hint_text(salary.form_hint(cc[0], role))
     photo = Path(a.photo).read_bytes() if a.photo else None
     ans = owner.ask(question, a.form, photo, save=not a.no_save, scope=a.scope, timeout=min(a.timeout, 570))
     if ans is None:

@@ -107,7 +107,6 @@ def subscribe_one(item: dict, dry: bool, cfg: dict) -> dict:
 
 def tick(cfg: dict | None = None, limit: int = PER_TICK) -> list[dict]:
     """Из watch и после подбора рассылок: подписаться на следующие площадки (если владелец разрешил)."""
-    from aa.apply import webforms
     con = db()
     if not consent(con) or not os.environ.get("SMTP_USER"):
         return []

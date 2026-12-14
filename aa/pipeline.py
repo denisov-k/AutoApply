@@ -100,7 +100,6 @@ def _to_original(con, v) -> bool:
 
 
 def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
-    from aa.collectors import registry
     con = db()
     ctx = registry.Ctx(cfg=cfg, days=cfg["limits"]["lookback_days"], b=cfg.get("boards", {}), hh_tool=hh_tool)
     rows = con.execute("SELECT * FROM vacancies WHERE status='new' ORDER BY found_at DESC").fetchall()
@@ -232,7 +231,6 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     lim = cfg["limits"]
     resumes = {}
     if hh_tool is not None:
-        from aa.apply import hh
         try:
             resumes = hh.resume_map(hh_tool, cfg)
         except Exception as e:  # noqa: BLE001
@@ -301,7 +299,6 @@ def crossmatch_hh(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool)
     Нет контакта — hh-копия единственный канал, вакансия становится 'applied'."""
     if hh_tool is None or dry or not in_work_hours(cfg):
         return
-    from aa.apply import hh
     con = db()
     resumes = hh.resume_map(hh_tool, cfg)
     done = 0
@@ -375,14 +372,12 @@ def push_queue(cfg: dict, stats: dict) -> None:
 def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     if hh_tool is None:
         return
-    from aa.apply import hh
     con = db()
     try:
         pending = hh.pending_chats(hh_tool)
     except Exception as e:  # noqa: BLE001
         errors.append(f"чаты hh: {type(e).__name__}: {str(e)[:200]}")
         # 23.11: этот шаг молча падал с 11.11 две недели. Теперь громкий алерт в бот, не чаще раза в 6 часов.
-        from aa.core import kv_get, kv_set
         if time.time() - float(kv_get(con, "chats_fail_alert", "0") or 0) > 6 * 3600:
             kv_set(con, "chats_fail_alert", str(time.time()))
             telegram.send(tr("🚨 <b>Автоответы HR на hh не работают</b>: ") + telegram.esc(str(e)[:300])
@@ -473,7 +468,6 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
 
 
 def alert_chat(hh_tool, c: dict, head: str) -> None:
-    from aa.apply import hh
     link = hh.chat_link(hh_tool, c["chat_id"])
     last = c["history"].rsplit("\n", 1)[-1] if c["history"] else ""
     text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=telegram.esc(c['vacancy']), p2=telegram.esc(c['company']), p3=telegram.esc(last[-1200:]), p4=telegram.esc(link)))
@@ -486,7 +480,6 @@ def alert_chat(hh_tool, c: dict, head: str) -> None:
 def track(stats: dict, errors: list[str], hh_tool) -> None:
     if hh_tool is None:
         return
-    from aa.apply import hh
     con = db()
     changed = {"invitation": 0, "discard": 0}
     prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/apply/interview.py)
@@ -525,7 +518,6 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
 
 def hh_login_ok(t) -> bool:
     """Проверка входа в hh. Два провала подряд (не сетевой сбой) → предупреждение владельцу."""
-    from aa.apply import hh
     ok = hh.is_logged_in(t)
     con = db()
     if ok:
@@ -593,7 +585,6 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
 
 def for_each_profile(fn, args) -> None:
     """Выполнить fn по очереди для каждого профиля «в работе» (aa/profiles/__init__.py), затем вернуть активный профиль."""
-    from aa import profiles
     con = db()
     orig, todo = profiles.active(con), profiles.enabled(con)
     if len(todo) == 1 and todo[0] == orig:
@@ -638,7 +629,6 @@ def cmd_run(args) -> None:
             log.warning("bot updates: %s", e)
         hh_tool = None
         if "hh" in sources:
-            from aa.apply import hh
             t = hh.tool()
             hh_tool = t if hh_login_ok(t) else None
         collect(cfg, sources, stats, errors, hh_tool)
@@ -662,8 +652,8 @@ def cmd_run(args) -> None:
             except Exception as e:  # noqa: BLE001
                 errors.append(f"курсы валют: {e}")
             try:
-                from aa.scoring import salary
-                salary.tick(load_config())   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
+                from aa.scoring import salary_dialog
+                salary_dialog.tick(load_config())   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
             except Exception as e:  # noqa: BLE001
                 errors.append(f"пороги зарплаты: {e}")
     except Exception as e:  # noqa: BLE001
@@ -716,7 +706,6 @@ def cmd_watch(args) -> None:
                 errors.append(f"собеседования и разбор: {e}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"почта: ответы: {e}")
-        from aa.apply import hh
         t = hh.tool()
         if not hh_login_ok(t):
             return

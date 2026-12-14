@@ -71,7 +71,6 @@ CHANNEL_LIKE = re.compile(r"(jobs?|vacanc\w*|vakans\w*|_it|it_|feed|career|chann
 
 
 def _known_channels() -> set[str]:
-    from aa.core import ROOT
     p = ROOT / "channels.txt"
     if not p.exists():
         return set()
@@ -104,7 +103,6 @@ def recruiter_username(contact: str, channel: str) -> str | None:
 
 def _is_person(username: str) -> bool:
     """Личный аккаунт или канал/группа? Смотрим публичную страницу t.me/<username>, ответ запоминаем в kv."""
-    from aa.core import db, kv_get, kv_set
     con = db()
     key = f"tg_kind:{username.lower()}"
     kind = kv_get(con, key, "")
@@ -407,8 +405,6 @@ def _talk_rows(con) -> list:
 def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> None:
     """Рекрутер ответил — отвечаем сами по профилю, владельцу уведомление.
     Оффер, документы, большое тестовое — только алерт. Последнее слово наше — ничего не делаем."""
-    import json
-    from aa.scoring import brain
     ok, why = _can_send(con, cfg)
     if not ok and why == tr("вне рабочих часов") and not in_work_hours(cfg, "chat_hours_msk"):
         return   # отвечаем рекрутерам в часы ответов HR (9-21 МСК), первые сообщения — в dm_hours

@@ -195,7 +195,6 @@ def discover_in_background() -> None:
     """Подобрать каналы и компании под активный профиль сейчас (отчёты придут в бот)."""
     import subprocess
     import sys
-    from aa.core import ROOT
     for script in ("discover_channels.py", "discover_companies.py"):
         subprocess.Popen([sys.executable, str(ROOT / "scripts" / script)], cwd=ROOT,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

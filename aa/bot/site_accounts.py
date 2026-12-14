@@ -40,7 +40,6 @@ def check_all(notify: bool = True) -> None:
 
 
 def login_getmatch() -> None:
-    from aa.apply import webforms
     ok = webforms.site_login("login", "getmatch")
     telegram.send(tr("✅ Вход в getmatch выполнен.") if ok else
              tr("❌ Войти в getmatch не получилось: код из письма не пришёл или сайт не принял. Попробуйте позже."))
@@ -53,7 +52,6 @@ def ask_cookies(site: str) -> None:
 
 def on_cookies(m: dict, site: str) -> None:
     """Файл cookies от владельца: в профиль браузера сервера, файл удалить."""
-    from aa.apply import webforms
     try:
         telegram.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
     except Exception:  # noqa: BLE001
