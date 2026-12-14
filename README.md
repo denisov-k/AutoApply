@@ -149,25 +149,26 @@ sudo systemctl enable --now aa-bot.service aa-run.timer aa-watch.timer aa-forms.
 
 ```
 run.py              точка входа: командная строка (run, collect, watch, bot, stats, forms, forms-auto, setup...)
-aa/
+aa/                 слои снизу вверх; модуль импортирует только свой слой и ниже (проверяют тесты и граф импортов)
+  core.py           конфиг, база SQLite, Vacancy, статусы вакансий (STATUSES), журнал, рабочие часы
+  state.py          реестр ключей хранилища kv: чей ключ, что хранит, свой ли у профиля
+  i18n.py, texttools.py   язык интерфейса; очистка и обрезка текста, суммы и даты из строк
+  telegram.py       отправка в Telegram и ожидание ответа владельца; web.py — HTTP-клиент, текст страниц
+  geo.py, keys.py, rates.py   страны, ключи API, курсы валют
+  platforms/        карьерные системы работодателей (Greenhouse, Ashby, SmartRecruiters...): выгрузка, проверка, подсказки
+  hh.py             клиент hh.ru (поиск, отклики, переписки, статусы)
+  llm/              модель: Claude Code CLI (ask, extract_json), OpenAI и Gemini, перевод каталогов
+  profiles/         профили поиска и их переключение; vacancies.py — запись и чтение вакансий
+  collectors/       откуда приходят вакансии: модуль на источник, registry.py, by_country.py
+  scoring/          отбор и оценка: filters, triage, brain (оценка и письма), salary и salary_dialog
+  apply/            отклики: route (как откликаться), webforms (формы, ИИ + браузер), formqueue (очередь Chrome),
+                    original, hr_forms, owner (вопросы владельцу), mail, tg_dm, subscribe, cards, linkadd
+  replies/          после отклика: inbox (почта), hh_chats (переписки и статусы hh), interview, followups
+  discovery/        подбор каналов и компаний под профиль (запуск: scripts/discover_*.py)
+  report.py, insights.py   сводки, статистика, итоги недели
+  bot/              интерфейс в Telegram: router (команды, кнопки, getUpdates), commands, awaits, ai_chat, queue,
+                    screens, мастера (setup_wizard, profile_wizard, facts_wizard), site_accounts
   pipeline.py       конвейер поиска: сбор → оценка → отклики → чаты hh → статусы → сводка
-  collectors/       откуда приходят вакансии: по модулю на источник; registry.py — описание источников
-                    (включение, страны, ключи), by_country.py — источники по стране пользователя
-  platforms/        карьерные системы работодателей (Greenhouse, Ashby, SmartRecruiters, Personio...):
-                    выгрузка вакансий, проверка снятых, подсказки для форм
-  scoring/          отбор и оценка: filters.py, triage.py (быстрый разбор названий), brain.py (оценка,
-                    письма, ответы работодателям), salary.py (пороги и вилки по рынку)
-  apply/            отклики: webforms.py (формы на сайтах, ИИ + браузер), formqueue.py (очередь форм для
-                    Chrome), original.py (оригинал вакансии у работодателя), hr_forms.py (анкеты HR в Google
-                    Forms), owner.py (вопросы владельцу, answers.md), mail.py и inbox.py (почта), tg_dm.py
-                    (Telegram), hh.py (hh.ru), linkadd.py, followups.py, interview.py
-  bot/              Telegram-бот: транспорт (__init__), queue.py (очередь и карточки), commands.py (команды,
-                    кнопки, ответы владельца), screens.py, setup_wizard.py, site_accounts.py
-  profiles/         профили поиска (__init__), анкеты profile_wizard.py и facts_wizard.py, подписки на рассылки
-  llm/              клиент модели (__init__: Claude Code CLI; ask, extract_json), providers.py, agent.py,
-                    mcp_client.py — OpenAI и Gemini
-  core.py           конфиг, база SQLite, общие функции
-  i18n.py, geo.py, keys.py, rates.py, report.py, insights.py   язык, страны, ключи API, курсы, отчёты
 browser/            браузер сервера: Playwright MCP, входы на сайты, коды из почты
 prompts/            инструкции для ИИ: формы на сервере и в Chrome, подписка на рассылки
 scripts/            подбор каналов и компаний, входы в hh и Telegram, почта
