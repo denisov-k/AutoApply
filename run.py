@@ -26,7 +26,7 @@ from aa.apply.formqueue import forms_list, forms_mark  # noqa: E402
 from aa.i18n import tr  # noqa: E402
 from aa.pipeline import cmd_run, cmd_watch, for_each_profile  # noqa: E402
 from aa.report import incidents_text, stats_text  # noqa: E402
-from aa.bot import commands as bot_cmd  # noqa: E402
+from aa.bot import router as bot_router  # noqa: E402
 
 log = setup_logging()
 
@@ -47,7 +47,7 @@ def main() -> None:
     elif args.cmd == "watch":
         cmd_watch(args)
     elif args.cmd == "bot":
-        bot_cmd.serve_forever()
+        bot_router.serve_forever()
     elif args.cmd == "stats":
         print(stats_text(db()))
     elif args.cmd == "incidents":

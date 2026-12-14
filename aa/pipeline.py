@@ -21,7 +21,6 @@ from aa.i18n import N_, tr
 from aa.collectors.registry import NAMES as ALL_SOURCES   # порядок сбора из реестра источников
 from aa import telegram
 from aa.bot import cards as bot_cards
-from aa.bot import commands as bot_cmd
 from aa.bot import queue as bot_queue
 from aa.collectors import registry
 from aa.collectors import by_country
@@ -32,6 +31,7 @@ from aa.apply import tg_dm
 from aa.vacancies import chat_profile
 from aa.core import kv_get, kv_set
 from aa import profiles
+from aa.bot import router as bot_router
 
 log = logging.getLogger("aa")
 LOCK = ROOT / "work" / "run.lock"
@@ -624,7 +624,7 @@ def cmd_run(args) -> None:
     crash_tb: str | None = None
     try:
         try:
-            bot_cmd.process_updates()
+            bot_router.process_updates()
         except Exception as e:  # noqa: BLE001
             log.warning("bot updates: %s", e)
         hh_tool = None
