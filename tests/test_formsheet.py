@@ -4,7 +4,7 @@ import json
 import os
 from unittest import mock
 
-from base import FakeHTTP, TempEnv, fixture
+from base import FakeHTTP, TempEnv, example_config, fixture
 
 from aa import core, llm, vacancies
 from aa.apply import formsheet, owner, webforms
@@ -152,3 +152,78 @@ class Sheet(TempEnv):
         f = {"id": "x", "type": "select", "options": ["Germany", "France"]}
         formsheet.set_answer(f, "germany please")
         self.assertEqual(f["value"], "Germany")
+
+
+class DirectFill(TempEnv):
+    """Скрипт по листу (browser/form_fill.mjs): окончательный итог без модели, иначе браузерная сессия с подсказкой."""
+
+    def setUp(self):
+        super().setUp()
+        self.con = core.db()
+        vacancies.upsert_vacancy(self.con, Vacancy(id="ats:gh:acme:123", source="ats", url=URL, title="Backend Lead",
+                                                   company="Acme", extra={"apply_url": URL}))
+        self.con.execute("UPDATE vacancies SET status='queued' WHERE id='ats:gh:acme:123'")
+        self.con.commit()
+        self.sheet = {"url": URL, "src": URL, "fields": json.loads(json.dumps(FIELDS)), "at": core.now_iso()}
+        self.cfg = mock.patch.object(webforms, "load_config", return_value=example_config())
+        self.cfg.start()
+
+    def tearDown(self):
+        self.cfg.stop()
+        super().tearDown()
+
+    def row(self):
+        return self.con.execute("SELECT rowid,* FROM vacancies WHERE id='ats:gh:acme:123'").fetchone()
+
+    def proc(self, out: dict):
+        return mock.patch.object(webforms.subprocess, "run",
+                                 return_value=mock.Mock(stdout="log line\n" + json.dumps(out), stderr=""))
+
+    def test_only_for_checked_systems(self):
+        with self.proc({"status": "submitted"}) as run:
+            self.assertEqual(webforms.fill_direct(self.row(), self.sheet, dry=False)["status"], "submitted")
+        job = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual((job["url"], job["dry"], len(job["fields"])), (URL, False, len(FIELDS)))
+        other = dict(self.sheet, url="https://jobs.smartrecruiters.com/acme/1")
+        with self.proc({"status": "submitted"}) as run:
+            self.assertIsNone(webforms.fill_direct(self.row(), other, dry=False))
+        run.assert_not_called()
+        with mock.patch.object(webforms.subprocess, "run", return_value=mock.Mock(stdout="crash", stderr="x")):
+            self.assertIsNone(webforms.fill_direct(self.row(), self.sheet, dry=False))
+
+    def run_one(self, direct: dict | None):
+        with mock.patch.object(webforms, "LOCK", self.tmp / "forms.lock"), \
+                mock.patch.object(webforms, "busy", return_value=False), \
+                mock.patch.object(webforms, "_items", return_value=[self.row()]), \
+                mock.patch.object(webforms, "_uploads", return_value={}), \
+                mock.patch.object(webforms, "_cleanup"), mock.patch.object(webforms, "_report"), \
+                mock.patch.object(webforms, "SHOTS", self.tmp), \
+                mock.patch.object(webforms, "site_blocked", return_value=False), \
+                mock.patch.object(webforms.web, "platform_of", return_value=None), \
+                mock.patch.object(webforms, "_sheet", return_value=(self.sheet, None)), \
+                mock.patch.object(webforms, "fill_direct", return_value=direct), \
+                mock.patch.object(webforms.brain, "profile_text", return_value="facts"), \
+                mock.patch.object(webforms, "run_form", return_value={"status": "submitted"}) as rf:
+            res = webforms.run()
+        return res[0], rf
+
+    def test_script_submitted_skips_model(self):
+        res, rf = self.run_one({"status": "submitted", "screenshot": "v1_done.png", "failed": []})
+        rf.assert_not_called()
+        self.assertEqual((res["status"], res["filled"]), ("submitted", "скрипт по листу"))
+        self.assertEqual(self.row()["status"], "done")
+
+    def test_script_failed_hands_over_to_model(self):
+        res, rf = self.run_one({"status": "unfilled", "reason": "не заполнены: University",
+                                "failed": [{"id": "", "label": "University", "why": "обязательное поле не из листа"}]})
+        rf.assert_called_once()
+        prompt = rf.call_args[0][0]
+        self.assertIn("Скрипт по листу не справился", prompt)
+        self.assertIn("University", prompt)
+
+    def test_unclear_never_resubmitted(self):
+        res, rf = self.run_one({"status": "unclear", "reason": "подтверждения не видно", "failed": []})
+        rf.assert_not_called()
+        r = self.row()
+        ex = json.loads(r["extra"])
+        self.assertEqual((r["status"], ex["form_route"], ex["form_last"]["status"]), ("queued", "chrome", "unclear"))

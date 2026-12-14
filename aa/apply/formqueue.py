@@ -35,7 +35,9 @@ def forms_list() -> list[dict]:
                       # отклик внутри площадки (Indeed, LinkedIn...): не заполнять, владелец отправляет сам
                       "platform_apply": extra.get("platform_apply") or "",
                       # server: форму ещё пробует отправить сервер (forms-auto); Chrome берёт только server=false
-                      "server": extra.get("form_route") != "chrome" and extra.get("form_tries", 0) < 3})
+                      "server": extra.get("form_route") != "chrome" and extra.get("form_tries", 0) < 3,
+                      # последняя попытка сервера; unclear: Submit нажат, подтверждения не видно — не отправлять снова
+                      "last": (extra.get("form_last") or {}).get("status", "")})
     if FORMS_QUEUE.exists():
         for i, q in enumerate(json.loads(FORMS_QUEUE.read_text(encoding="utf-8"))):
             if not q.get("done"):

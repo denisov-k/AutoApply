@@ -14,6 +14,8 @@
 - form_schema(url) (необязательно): поля формы отклика из открытых данных системы, без браузера: список словарей
   id, label, type (text, textarea, select, multiselect, checkbox, file), required, options. None — не смогла;
   тогда поля читает общий разбор страницы (aa/apply/formschema.py);
+- DIRECT_FILL (необязательно): True — форму этой системы заполняет и отправляет скрипт по листу ответов
+  (browser/form_fill.mjs) без модели; не справился — браузерная сессия с моделью. Ставить после проверки на живых формах;
 - NOTES / CHROME_NOTES (необязательно): подсказки для заполнения формы этой системы: общие (сервер и Chrome) и только
   для Claude in Chrome. Попадают в задачу формы только для её площадки (forms_notes).
 
@@ -90,6 +92,12 @@ def form_schema(url: str) -> list[dict] | None:
     """Поля формы от самой системы (Greenhouse отдаёт их в API). None — у системы такой выгрузки нет."""
     p = by_url(url)
     return p.form_schema(url) if p is not None and hasattr(p, "form_schema") else None
+
+
+def direct_fill(url: str) -> bool:
+    """Форму на этой системе можно заполнить скриптом по листу ответов (DIRECT_FILL)."""
+    p = by_url(url)
+    return bool(p is not None and getattr(p, "DIRECT_FILL", False))
 
 
 def forms_notes(url: str, chrome: bool = False) -> str:

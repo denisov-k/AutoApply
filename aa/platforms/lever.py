@@ -9,6 +9,7 @@ from aa.platforms import slug_title
 
 NAME = "lever"
 HOSTS = r"lever\.co"
+DIRECT_FILL = True   # форму заполняет скрипт по листу ответов (browser/form_fill.mjs), проверено на живых формах
 PERIOD = {"per-year-salary": "year", "per-month-salary": "month", "per-hour-wage": "hour"}
 
 

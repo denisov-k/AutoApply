@@ -42,7 +42,9 @@ MAX_TRIES = 3
 LOGIN_SITES = {"getmatch.ru": "getmatch", "career.habr.com": "habr", "u.habr.com": "habr"}
 AUTO_LOGIN = {"getmatch"}   # входит сам по коду из письма; остальные — владелец через remote_login.mjs
 # Финальные статусы: вакансия уходит из очереди сервера
-CHROME = {"captcha", "blocked", "login", "no_form"}   # остаётся владельцу (Chrome / вручную)
+CHROME = {"captcha", "blocked", "login", "no_form", "unclear"}   # остаётся владельцу (Chrome / вручную)
+# unclear: скрипт нажал Submit, а подтверждения не видно — повторно не отправлять, владелец проверяет почту / сайт
+DIRECT_STOP = {"submitted", "captcha", "blocked", "unclear"}   # итог скрипта окончательный, модель не нужна
 
 
 def config() -> dict:
@@ -182,7 +184,37 @@ def _sheet(con, r, files: dict[str, str], dry: bool) -> tuple[dict | None, dict 
     return sheet, stop
 
 
-def _prompt(r, dry: bool, files: dict[str, str], sheet: dict | None = None) -> str:
+def fill_direct(r, sheet: dict, dry: bool) -> dict | None:
+    """Заполнить форму скриптом по листу (browser/form_fill.mjs) без модели, если система это умеет (DIRECT_FILL).
+    None — скрипт не запускался или упал; иначе его итог (status, reason, failed, screenshot)."""
+    if not config().get("direct", True) or not platforms.direct_fill(sheet["url"]):
+        return None
+    job = {"url": sheet["url"], "id": f"v{r['rowid']}", "dry": dry, "fields": sheet["fields"]}
+    try:
+        p = subprocess.run(["node", str(ROOT / "browser" / "form_fill.mjs")], input=json.dumps(job, ensure_ascii=False),
+                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=600)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("form_fill v%s: %s", r["rowid"], e)
+        return None
+    try:
+        res = json.loads((p.stdout or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        log.warning("form_fill v%s: не JSON: %s %s", r["rowid"], p.stdout[-300:], p.stderr[-300:])
+        return None
+    log.info("form_fill v%s: %s %s", r["rowid"], res.get("status"), (res.get("reason") or "")[:200])
+    return res if isinstance(res, dict) and res.get("status") else None
+
+
+def _direct_note(d: dict | None) -> str:
+    """Что скрипт по листу не смог: подсказка браузерной сессии, которая доделывает форму."""
+    if not d:
+        return ""
+    lines = [f"- {(x.get('label') or x.get('id') or '')[:120]}: {x.get('why')}" for x in d.get("failed") or []]
+    return tr("\n===== Скрипт по листу не справился ({p0}) =====\nФорма НЕ отправлена. Заполни её заново целиком, особенно:\n{p1}\n",
+              p0=d.get("reason") or d.get("status"), p1="\n".join(lines[:20]) or "-")
+
+
+def _prompt(r, dry: bool, files: dict[str, str], sheet: dict | None = None, note: str = "") -> str:
     from aa.apply.owner import ANSWERS
     ex = _extra(r)
     answers = ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else tr("(пока пусто)")
@@ -197,6 +229,7 @@ def _prompt(r, dry: bool, files: dict[str, str], sheet: dict | None = None) -> s
         + tr("\n===== Вакансия =====\n{p0}\n", p0=json.dumps(item, ensure_ascii=False, indent=1))
         + _platform_notes(item["apply_url"])
         + (tr("\n===== Лист ответов (поля формы разобраны заранее) =====\n{p0}\n", p0=formsheet.as_text(sheet)) if sheet else "")
+        + note
         + tr("\n===== Описание вакансии (из базы, может быть неполным) =====\n{p0}\n", p0=(r['description'] or '')[:3000])
         + tr("\n===== Контакты =====\n{p0}\n", p0=contacts_text())
         + tr("\n===== Файлы =====\n") + "".join(tr("резюме, язык {p0}: {p1}\n", p0=k, p1=v) for k, v in files.items())
@@ -358,10 +391,17 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                     if not dry:
                         _apply(con, r, stop, cfg)
                     continue
-            try:
-                res = run_form(_prompt(r, dry, files, sheet), f"v{r['rowid']}", timeout=int(config().get("timeout", 1500)))
-            except subprocess.TimeoutExpired:
-                res = {"status": "error", "reason": tr("не уложился по времени")}
+            direct = fill_direct(r, sheet, dry) if sheet else None
+            if direct and (direct["status"] in DIRECT_STOP or (dry and direct["status"] == "ready")):
+                res = {"status": direct["status"], "reason": direct.get("reason") or "", "form_url": sheet["url"],
+                       "screenshot": direct.get("screenshot") or "", "filled": tr("скрипт по листу"), "cost": 0,
+                       "questions": [x.get("label") for x in direct.get("failed") or []]}
+            else:
+                try:
+                    res = run_form(_prompt(r, dry, files, sheet, _direct_note(direct)), f"v{r['rowid']}",
+                                   timeout=int(config().get("timeout", 1500)))
+                except subprocess.TimeoutExpired:
+                    res = {"status": "error", "reason": tr("не уложился по времени")}
             res.update(id=f"v{r['rowid']}", company=r["company"], title=r["title"], took=int(time.time() - t0))
             results.append(res)
             if not dry:
@@ -406,7 +446,8 @@ def _apply(con, r, res: dict, cfg: dict) -> None:
 
 LABEL = {"platform": N_("🏢 отклик на площадке, отправьте сами"), "submitted": N_("📨 отправлено"), "already": N_("✔️ отклик уже был"), "closed": N_("🚫 закрыта"), "unsuitable": N_("⏭ не подошла"),
          "captcha": N_("🧩 капча, в Chrome"), "blocked": N_("🛡 защита от ботов, в Chrome"), "login": N_("🔑 нужен вход, в Chrome"),
-         "no_form": N_("✉️ без формы, вручную"), "email": N_("📧 по почте"), "need_owner": N_("❓ жду ваш ответ"), "error": N_("⚠️ ошибка")}
+         "no_form": N_("✉️ без формы, вручную"),
+         "unclear": N_("❔ отправил, но подтверждения не видно: проверьте почту, повторно не отправлял"), "email": N_("📧 по почте"), "need_owner": N_("❓ жду ваш ответ"), "error": N_("⚠️ ошибка")}
 
 
 def _report(results: list[dict]) -> None:

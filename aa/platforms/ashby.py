@@ -10,6 +10,7 @@ from aa.platforms import slug_title
 from aa.texttools import parse_money
 NAME = "ashby"
 HOSTS = r"ashbyhq\.com"
+DIRECT_FILL = True   # форму заполняет скрипт по листу ответов (browser/form_fill.mjs), проверено на живых формах
 API = "https://api.ashbyhq.com/posting-api/job-board/{}"
 NOTES = """Если после отправки Ashby пишет, что заявка отмечена как спам или не принята, защиту не обходить и не
 отправлять повторно: сообщить в отчёте, форму оставить владельцу."""

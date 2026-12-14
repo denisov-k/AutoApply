@@ -13,6 +13,7 @@ log = logging.getLogger("aa.platforms.greenhouse")
 NAME = "greenhouse"
 ID = "gh"
 HOSTS = r"greenhouse\.io"
+DIRECT_FILL = True   # форму заполняет скрипт по листу ответов (browser/form_fill.mjs), проверено на живых формах
 NOTES = """После отправки Greenhouse иногда просит код из письма («security code»): его достаёт
 `python browser/fetch_code.py greenhouse --alnum` (раздел «Код подтверждения из письма»)."""
 
