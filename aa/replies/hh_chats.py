@@ -12,6 +12,7 @@ from aa.apply import cards as bot_cards
 from aa import hh
 from aa.vacancies import chat_profile
 from aa.core import kv_get, kv_set
+from aa import profiles
 log = logging.getLogger("aa.hh")
 
 
@@ -156,3 +157,33 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
             errors.append(f"подготовка к собеседованию: {e}")
     stats["hh_new_invitations"] = changed["invitation"]
     stats["hh_new_discards"] = changed["discard"]
+
+
+# ---------------------------------------------------------------- переписки для бота и очереди
+
+def chat_get(con, chat_id, message_id):
+    return con.execute("SELECT rowid,* FROM chat_replies WHERE chat_id=? AND message_id=?", (chat_id, message_id)).fetchone()
+
+
+def chat_by_rowid(con, rowid):
+    return con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rowid,)).fetchone()
+
+
+def chat_update(con, chat_id, message_id, status: str | None = None, answer: str | None = None) -> None:
+    """Статус переписки (alerted, pending, sent, skipped) и/или черновик ответа."""
+    sets, args = [], []
+    if status is not None:
+        sets.append("status=?")
+        args.append(status)
+    if answer is not None:
+        sets.append("answer=?")
+        args.append(answer)
+    con.execute(f"UPDATE chat_replies SET {', '.join(sets)} WHERE chat_id=? AND message_id=?", (*args, chat_id, message_id))
+    con.commit()
+
+
+def chats_waiting(con) -> list:
+    """Переписки активного профиля, где что-то нужно от владельца: сначала «нужен ваш ответ», потом черновики."""
+    cond, arg = profiles.mine(con)
+    return con.execute(f"SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') AND {cond} "
+                       "ORDER BY status='alerted' DESC, created_at DESC", arg).fetchall()

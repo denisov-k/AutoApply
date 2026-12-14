@@ -45,6 +45,9 @@ from aa.bot.screens import ai_view
 from aa import i18n
 from aa.bot.router import callback, command
 from aa.llm import translate
+from aa import vacancies
+from aa.replies import hh_chats
+from aa import report
 
 
 # ------------------------------------------------------------------ кнопки
@@ -57,7 +60,7 @@ def _cb_menu(cb, action, key, con):
 
 @callback("v")
 def _cb_vacancy(cb, action, key, con):
-    row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
+    row = vacancies.get(con, key)
     if not row:
         return tr("не найдено")
     if action == "skip":
@@ -92,21 +95,18 @@ def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/scor
 
 @callback("e")
 def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/replies/inbox.py)
-    con.execute(inbox.SCHEMA)
-    row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
+    row = inbox.mail_get(con, key)
     if not row:
         return tr("не найдено")
     if action == "skip":
-        con.execute("UPDATE mail_replies SET status='skipped' WHERE key=?", (key,))
-        con.commit()
+        inbox.mail_update(con, key, status="skipped")
         return tr("⏭ пропущено")
     if action == "edit":
         kv_set(con, "await_edit", f"e:{key}")
         return tr("✏️ пришлите текст ответа следующим сообщением")
     if action == "send" and row["status"] != "sent":
         inbox.reply(row)
-        con.execute("UPDATE mail_replies SET status='sent' WHERE key=?", (key,))
-        con.commit()
+        inbox.mail_update(con, key, status="sent")
         return tr("✅ ответ отправлен на {p0}", p0=row['from_addr'])
     return tr("уже отправлено")
 
@@ -115,12 +115,11 @@ def _cb_mail(cb, action, key, con):   # ответ работодателю на
 def _cb_chat(cb, action, key, con):   # ответ работодателю в чате hh
     chat_s, msg_s = key.split(":")
     where = (chat_s, msg_s)
-    row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", where).fetchone()
+    row = hh_chats.chat_get(con, *where)
     if not row:
         return tr("не найдено")
     if action == "skip":
-        con.execute("UPDATE chat_replies SET status='skipped' WHERE chat_id=? AND message_id=?", where)
-        con.commit()
+        hh_chats.chat_update(con, *where, status="skipped")
         return tr("⏭ пропущено")
     if action == "edit":
         kv_set(con, "await_edit", f"c:{key}")
@@ -130,15 +129,13 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         res = brain.answer_chats([{"chat_id": int(chat_s), "message_id": int(msg_s), "is_bot": False,
                                    "vacancy": vac, "company": comp, "history": row["question"]}])
         answer = ((res or [{}])[0].get("answer") or "").strip()
-        con.execute("UPDATE chat_replies SET answer=?, status='pending' WHERE chat_id=? AND message_id=?", (answer,) + where)
-        con.commit()
-        body, buttons = chat_card(con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", where).fetchone())
+        hh_chats.chat_update(con, *where, status="pending", answer=answer)
+        body, buttons = chat_card(hh_chats.chat_get(con, *where))
         telegram.send(body, buttons)
         return tr("✍️ черновик готов")
     if action == "send":
         hh.send_chat(hh.tool(), chat_s if str(chat_s).startswith("n") else int(chat_s), row["answer"])
-        con.execute("UPDATE chat_replies SET status='sent' WHERE chat_id=? AND message_id=?", where)
-        con.commit()
+        hh_chats.chat_update(con, *where, status="sent")
         return tr("✅ ответ отправлен в чат hh")
     return ""
 
@@ -223,7 +220,7 @@ def main_view(con) -> tuple[str, list]:
     lines = ["🏠 <b>AutoApply</b>",
              tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=telegram.esc(profiles.active(con)),
                 p1=tr("🚀 боевой") if live else tr("🧪 пробный"))]
-    run = con.execute("SELECT started_at, stats, errors FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    run = report.last_run(con)
     if run:
         st = json.loads(run["stats"] or "{}")
         new = sum((st.get("new") or {}).values())
@@ -285,7 +282,7 @@ def _cmd_manual(m, text, con):
 @command("/letter_")
 def _cmd_letter(m, text, con):
     rid = text.split("_", 1)[1].split("@")[0]
-    row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rid,)).fetchone()
+    row = vacancies.get(con, rid)
     if row:
         body, buttons = vacancy_card(row)
         telegram.send(body, buttons)
@@ -335,7 +332,7 @@ def _cb_link(cb, action, key, con):
 
 @callback("ip")
 def _cb_prep(cb, action, key, con):
-    row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone()
+    row = vacancies.get(con, key)
     if not row:
         return tr("не найдено")
     old = kv_get(con, f"interview_prep:{row['id']}", "")

@@ -162,3 +162,8 @@ def weekly() -> None:
         tip = advice(con)
         if tip:
             telegram.send(tip)
+
+
+def last_run(con):
+    """Последний завершённый прогон: started_at, stats (JSON), errors. None — прогонов ещё не было."""
+    return con.execute("SELECT started_at, stats, errors FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()

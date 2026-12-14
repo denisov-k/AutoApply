@@ -12,6 +12,8 @@ from aa.scoring import salary_dialog
 from aa.replies import inbox
 from aa.apply import hr_forms
 from aa.bot.router import awaiting
+from aa import vacancies
+from aa.replies import hh_chats
 
 
 def _is_secret_step(key: str) -> bool:
@@ -69,25 +71,21 @@ def _aw_salary(m, key, text, con):
 
 @awaiting("v")
 def _aw_letter(m, key, text, con):
-    con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, key))
-    con.commit()
-    body, buttons = vacancy_card(con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone())
+    vacancies.set_letter(con, key, text)
+    body, buttons = vacancy_card(vacancies.get(con, key))
     telegram.send(tr("Текст обновлён:\n\n") + body, buttons)
 
 
 @awaiting("e")
 def _aw_mail(m, key, text, con):
-    con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
-    con.commit()
-    body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
+    inbox.mail_update(con, key, answer=text)
+    body, buttons = inbox.card(inbox.mail_get(con, key))
     telegram.send(tr("Текст обновлён:\n\n") + body, buttons)
 
 
 @awaiting("c")
 def _aw_chat(m, key, text, con):
     chat_s, msg_s = key.split(":")
-    con.execute("UPDATE chat_replies SET answer=? WHERE chat_id=? AND message_id=?", (text, chat_s, msg_s))
-    con.commit()
-    body, buttons = chat_card(con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
-                                          (chat_s, msg_s)).fetchone())
+    hh_chats.chat_update(con, chat_s, msg_s, answer=text)
+    body, buttons = chat_card(hh_chats.chat_get(con, chat_s, msg_s))
     telegram.send(tr("Текст обновлён:\n\n") + body, buttons)

@@ -439,3 +439,37 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         except Exception as e:  # noqa: BLE001
             log.warning("подготовка к собеседованию: %s", e)
     time.sleep(1)
+
+
+# ---------------------------------------------------------------- письма для бота
+
+def mail_get(con, key: str):
+    con.execute(SCHEMA)
+    return con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
+
+
+def mail_update(con, key: str, status: str | None = None, answer: str | None = None) -> None:
+    """Статус письма (pending, sent, skipped, seen) и/или черновик ответа."""
+    sets, args = [], []
+    if status is not None:
+        sets.append("status=?")
+        args.append(status)
+    if answer is not None:
+        sets.append("answer=?")
+        args.append(answer)
+    con.execute(f"UPDATE mail_replies SET {', '.join(sets)} WHERE key=?", (*args, key))
+    con.commit()
+
+
+def alert_mail_by_sender(con, since: str) -> dict[str, int]:
+    """Письма-рассылки с даты since: домен отправителя → сколько писем. {} — почта не подключена."""
+    try:
+        rows = con.execute("SELECT from_addr, count(*) n FROM mail_replies WHERE kind='alert' AND created_at>? "
+                           "GROUP BY from_addr", (since,)).fetchall()
+    except Exception:  # noqa: BLE001 — таблицы ещё нет
+        return {}
+    out: dict[str, int] = {}
+    for r in rows:
+        dom = (r["from_addr"] or "").rsplit("@", 1)[-1]
+        out[dom] = out.get(dom, 0) + r["n"]
+    return out

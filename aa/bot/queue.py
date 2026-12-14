@@ -15,12 +15,13 @@ log = logging.getLogger("aa.bot")
 from aa import telegram
 from aa.apply.cards import vacancy_card
 from aa import profiles
-from aa.profiles import mine
 from aa.apply import hr_forms
 from aa.apply import mail
 from aa.scoring import brain
 from aa import hh
 from aa.apply import tg_dm
+from aa import vacancies
+from aa.replies import hh_chats
 
 
 MENU_FILTERS = {"a": (N_("Все"), None), "d": (N_("ЛС"), ("dm",)), "f": (N_("Формы"), ("form",)),
@@ -39,9 +40,7 @@ def _menu_title(flt: str) -> str:
 
 def _chat_rows(con) -> list:
     """Ответы работодателей на hh, где что-то нужно от владельца: сначала «нужен ваш ответ», потом черновики."""
-    cond, arg = mine(con)
-    return con.execute(f"SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') AND {cond} "
-                       "ORDER BY status='alerted' DESC, created_at DESC", arg).fetchall()
+    return hh_chats.chats_waiting(con)
 
 
 def menu_items(con, flt: str) -> list:
@@ -71,7 +70,7 @@ def menu_chat_card(row) -> str:
 
 def _menu_rows(con, flt: str) -> list:
     routes = MENU_FILTERS.get(flt, MENU_FILTERS["a"])[1]
-    rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC, rowid").fetchall()
+    rows = vacancies.owner_queue(con)
     return [r for r in rows if routes is None or apply_route(r) in routes]
 
 
@@ -124,14 +123,13 @@ def send_menu(header: str = "") -> int | None:
 
 def _menu_chat_action(con, action: str, rid: str) -> str:
     """Кнопки под ответом работодателя в очереди. Возвращает подпись для всплывающего уведомления."""
-    row = con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rid,)).fetchone()
+    row = hh_chats.chat_by_rowid(con, rid)
     if not row or row["status"] not in ("alerted", "pending"):
         return tr("уже разобрано")
     where = (row["chat_id"], row["message_id"])
 
     def mark(status: str) -> None:
-        con.execute("UPDATE chat_replies SET status=? WHERE chat_id=? AND message_id=?", (status,) + where)
-        con.commit()
+        hh_chats.chat_update(con, *where, status=status)
 
     if action == "skip":
         mark("skipped")
@@ -152,8 +150,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
         answer = ((res or [{}])[0].get("answer") or "").strip()
         if not answer:
             return tr("❌ черновик не получился")
-        con.execute("UPDATE chat_replies SET answer=? WHERE chat_id=? AND message_id=?", (answer,) + where)
-        con.commit()
+        hh_chats.chat_update(con, *where, answer=answer)
         return tr("✍️ черновик готов")
     if action == "send":
         if not row["answer"]:
@@ -171,7 +168,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
 def form_view(rid: str, flt: str, pos: int, page: int = 0, fresh: bool = False) -> tuple[str, list]:
     """Черновик ответов на анкету от HR: страницы с вопросами и ответами. Отправляет форму владелец сам."""
     con = db()
-    row = con.execute("SELECT rowid,* FROM chat_replies WHERE rowid=?", (rid,)).fetchone()
+    row = hh_chats.chat_by_rowid(con, rid)
     back = [(tr("↩️ К сообщению работодателя"), f"m:go:{flt}:{pos}")]
     if not row:
         return tr("Чат не найден."), [back]
@@ -235,7 +232,7 @@ def menu_callback(cb: dict, action: str, key: str) -> None:
         note = _menu_chat_action(con, action, parts[0][1:])
     else:
         rid, flt, pos = parts[0], parts[1], int(parts[2] or 0)
-        row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rid,)).fetchone()
+        row = vacancies.get(con, rid)
         if not row or row["status"] != "queued":
             note = tr("уже разобрано")
         elif action == "skip":

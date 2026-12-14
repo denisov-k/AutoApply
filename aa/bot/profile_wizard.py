@@ -26,6 +26,8 @@ from aa.collectors.by_country import COUNTRY_SOURCES
 from aa.collectors.registry import TITLES as SOURCE_NAMES
 from aa import keys
 from aa.apply import subscribe
+from aa import vacancies
+from aa.replies import inbox
 
 log = logging.getLogger("aa.profile")
 QUESTIONS = [
@@ -244,19 +246,8 @@ def status() -> str:
     """/alerts: рассылки за 30 дней по отправителям и сколько вакансий из них."""
     con = db()
     since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
-    try:
-        rows = con.execute("SELECT from_addr, count(*) n FROM mail_replies WHERE kind='alert' AND created_at>? "
-                           "GROUP BY from_addr", (since,)).fetchall()
-    except Exception:  # noqa: BLE001 — таблицы ещё нет (почта не подключена)
-        rows = []
-    by_dom: dict[str, int] = {}
-    for r in rows:
-        dom = (r["from_addr"] or "").rsplit("@", 1)[-1]
-        by_dom[dom] = by_dom.get(dom, 0) + r["n"]
-    vac: dict[str, int] = {}
-    for r in con.execute("SELECT extra FROM vacancies WHERE source='alert' AND found_at>?", (since,)):
-        dom = json.loads(r["extra"] or "{}").get("alert_from", "?")
-        vac[dom] = vac.get(dom, 0) + 1
+    by_dom = inbox.alert_mail_by_sender(con, since)
+    vac = vacancies.alerts_by_sender(con, since)
     lines = [tr("🔔 <b>Рассылки вакансий за 30 дней</b>")]
     if by_dom:
         for dom, n in sorted(by_dom.items(), key=lambda x: -x[1]):

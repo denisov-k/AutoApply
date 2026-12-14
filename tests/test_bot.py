@@ -1,4 +1,5 @@
 """Маршрутизация бота: команды, ожидания ответа (секреты, ответы в формы), задачи для Claude, кнопки."""
+import unittest
 from unittest import mock
 
 from base import TempEnv
@@ -358,3 +359,14 @@ class LockedForm(TempEnv):
         with mock.patch.object(core, "ROOT", self.tmp), mock.patch.object(core, "PROFILE", self.tmp / "profile"):
             _, rows = profile_view(core.db())
         self.assertNotIn("w:prn:", [d for row in rows for _, d in row])
+
+
+class NoSqlInBot(unittest.TestCase):
+    def test_bot_uses_access_functions(self):
+        """Интерфейс бота не ходит в базу напрямую: вакансии — aa/vacancies.py, переписки и письма — aa/replies/."""
+        import re
+        from aa.core import ROOT
+        hits = [f"{p.name}:{i}" for p in (ROOT / "aa" / "bot").glob("*.py")
+                for i, ln in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                if re.search(r"\.execute\(|\b(SELECT|UPDATE|INSERT|DELETE)\s", ln)]
+        self.assertEqual(hits, [])

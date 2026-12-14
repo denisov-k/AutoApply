@@ -67,7 +67,6 @@ class VacancyStatuses(unittest.TestCase):
 
     def test_all_literals_known(self):
         import ast
-        from pathlib import Path
         from aa.core import ROOT, STATUSES
         bad = []
         for p in (ROOT / "aa").rglob("*.py"):

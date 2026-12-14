@@ -48,3 +48,29 @@ def upsert_vacancy(con: sqlite3.Connection, v: Vacancy) -> bool:
     cols = ",".join(d)
     con.execute(f"INSERT INTO vacancies({cols}) VALUES({','.join('?' * len(d))})", list(d.values()))
     return True
+
+
+# ---------------------------------------------------------------- чтение и правка для бота и очереди
+
+def get(con: sqlite3.Connection, rowid) -> sqlite3.Row | None:
+    """Вакансия по номеру строки (так её называют кнопки бота: v<rowid>)."""
+    return con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rowid,)).fetchone()
+
+
+def set_letter(con: sqlite3.Connection, rowid, text: str) -> None:
+    con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, rowid))
+    con.commit()
+
+
+def owner_queue(con: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Очередь владельца (кроме hh, его бот отправляет сам): лучшие по оценке первыми."""
+    return con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC, rowid").fetchall()
+
+
+def alerts_by_sender(con: sqlite3.Connection, since: str) -> dict[str, int]:
+    """Вакансии из почтовых рассылок с даты since: отправитель рассылки → сколько вакансий."""
+    out: dict[str, int] = {}
+    for r in con.execute("SELECT extra FROM vacancies WHERE source='alert' AND found_at>?", (since,)):
+        dom = json.loads(r["extra"] or "{}").get("alert_from", "?")
+        out[dom] = out.get(dom, 0) + 1
+    return out
