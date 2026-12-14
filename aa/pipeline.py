@@ -13,7 +13,7 @@ import time
 import traceback
 
 from aa.scoring import brain, filters
-from aa.core import ROOT, pid_alive, Vacancy, db, in_work_hours, load_config, log_incident, now_iso, set_status
+from aa.core import APPROVED, sql_in, ROOT, pid_alive, Vacancy, db, in_work_hours, load_config, log_incident, now_iso, set_status
 from aa.apply.route import hh_link_id
 from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
@@ -159,7 +159,7 @@ def _find_duplicate(con, vid: str, company: str, title: str) -> str | None:
         return None
     rows = con.execute(
         "SELECT id, company, title FROM vacancies WHERE id<>? AND company<>'' "
-        "AND status IN ('scored','queued','applied','tg_auto','tg_sent','done') AND found_at > datetime('now','-14 days')",
+        f"AND status IN {sql_in(APPROVED)} AND found_at > datetime('now','-14 days')",
         (vid,)).fetchall()
     for r in rows:
         if _norm(r["company"]) == c and _norm(r["title"]) == t:

@@ -6,12 +6,12 @@ import time
 
 from aa import profiles, telegram
 from aa.apply.route import apply_route
-from aa.core import db, kv_get, kv_set
+from aa.core import APPROVED, db, kv_get, kv_set, sql_in
 from aa.i18n import N_, tr
 from aa.insights import MIN_INVITES, advice, outcomes
 
 CHANNELS = (("hh", "hh"), ("Telegram", "tg"), (N_("Сайты"), None))   # None = все остальные источники
-GOOD = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
+GOOD = sql_in(APPROVED)
 
 
 def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
@@ -104,7 +104,7 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
     start = (datetime.now(timezone.utc) - timedelta(seconds=took + 5)).isoformat(timespec="seconds")
     msk = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
     new = stats.get("new") or {}
-    good = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
+    good = GOOD
 
     def cond(src):
         return "source=?" if src else "source NOT IN ('hh','tg')"

@@ -398,7 +398,7 @@ def _talk_rows(con) -> list:
     """Наши TG-отклики за 30 дней — в них ищем новые входящие от рекрутера."""
     since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
     return con.execute(
-        "SELECT * FROM vacancies WHERE source='tg' AND status IN ('applied','interview') "
+        "SELECT * FROM vacancies WHERE source='tg' AND status='applied' "
         "AND status_reason LIKE 'написал @% в Telegram' AND applied_at > ?", (since,)).fetchall()
 
 

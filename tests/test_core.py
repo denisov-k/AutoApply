@@ -1,5 +1,7 @@
 """Общее: конфиг и оверлей профиля, страны, обрезка текста, журналы."""
 import json
+import re
+import unittest
 from unittest import mock
 
 from base import TempEnv
@@ -57,3 +59,34 @@ class NoTokenInLogs(TempEnv):
     def test_httpx_quiet(self):
         import logging
         self.assertGreaterEqual(logging.getLogger("httpx").level, logging.WARNING)   # адреса с токеном бота не в журнал
+
+
+class VacancyStatuses(unittest.TestCase):
+    """Каждый статус вакансии в коде (set_status и SQL по таблице vacancies) есть в core.STATUSES: опечатка в строке
+    иначе ничем не ловится."""
+
+    def test_all_literals_known(self):
+        import ast
+        from pathlib import Path
+        from aa.core import ROOT, STATUSES
+        bad = []
+        for p in (ROOT / "aa").rglob("*.py"):
+            tree = ast.parse(p.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "set_status" \
+                        and len(node.args) >= 3 and isinstance(node.args[2], ast.Constant):
+                    if node.args[2].value not in STATUSES:
+                        bad.append(f"{p.name}:{node.lineno} set_status {node.args[2].value}")
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and "vacancies" in node.value \
+                        and not re.search(r"chat_replies|mail_replies|vacancy_eval", node.value):
+                    sql = node.value
+                    vals = re.findall(r"\bstatus\s*(?:=|<>|!=)\s*'(\w+)'", sql)
+                    for grp in re.findall(r"\bstatus\s+(?:NOT\s+)?IN\s*\(([^)]*)\)", sql):
+                        vals += re.findall(r"'(\w+)'", grp)
+                    bad += [f"{p.name}:{node.lineno} SQL {v}" for v in vals if v not in STATUSES]
+        self.assertEqual(bad, [])
+
+    def test_set_status_rejects_unknown(self):
+        from aa import core
+        with self.assertRaises(ValueError):
+            core.set_status(None, "x", "tg_sent")

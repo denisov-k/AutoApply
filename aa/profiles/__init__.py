@@ -20,7 +20,7 @@ import re
 import shutil
 import time
 
-from aa.core import PROFILE, ROOT, db, kv_get, kv_set
+from aa.core import EVALUATING, PROFILE, ROOT, db, kv_get, kv_set
 from aa.i18n import tr
 import logging
 
@@ -32,7 +32,7 @@ LISTS = {"channels.txt": "# Telegram-каналы с вакансиями это
 STORE = PROFILE / "profiles"
 DEFAULT = "основной"
 WINDOW_DAYS = 30
-EVAL_STATUSES = ("new", "filtered", "rejected", "scored", "ready", "queued")   # оценка или её ожидание, не действие
+EVAL_STATUSES = EVALUATING   # оценка или её ожидание, не действие (aa/core.py)
 EVAL_FIELDS = ("status", "status_reason", "score", "verdict", "resume_variant", "lang", "letter", "brain")
 PROFILE_KV = ("alert_suggestions", "salary_countries", "profile_countries", "salary_asked", "co_pending")
 EVAL_SCHEMA = ("CREATE TABLE IF NOT EXISTS vacancy_eval (profile TEXT, id TEXT, status TEXT, status_reason TEXT, "

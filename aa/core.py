@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS vacancies (
   location TEXT, remote INTEGER, description TEXT, posted_at TEXT, contact TEXT,
   extra TEXT,
   found_at TEXT,
-  status TEXT DEFAULT 'new',      -- new | filtered | scored | rejected | queued | applied | done | skipped | failed
+  status TEXT DEFAULT 'new',      -- значения и переходы: STATUSES ниже
   status_reason TEXT,
   score INTEGER, verdict TEXT, resume_variant TEXT, lang TEXT,
   letter TEXT, brain TEXT,
@@ -176,7 +176,40 @@ def kv_set(con: sqlite3.Connection, k: str, v: str) -> None:
     con.commit()
 
 
+# Статусы вакансии (vacancies.status). Обычный путь: new → ready → scored → applied (hh, бот сам)
+# или → queued → done (владелец: форма в Chrome, ЛС, почта); tg_auto → tg_sending → applied (сообщение рекрутёру с
+# аккаунта владельца), mail_auto → mail_sending → applied (письмо работодателю). Отсев: filtered (предфильтр или
+# «найдена другим профилем»), rejected (ИИ, дубль), skipped (владелец или проверка очереди убрали).
+STATUSES = {
+    "new": "найдена, ждёт предфильтра",
+    "filtered": "отсеяна предфильтром или найдена другим профилем",
+    "ready": "прошла предфильтр, ждёт ИИ-оценки",
+    "scored": "одобрена ИИ, ждёт отклика",
+    "rejected": "отклонена ИИ или дубль",
+    "queued": "в очереди владельца: форма, ЛС, почта",
+    "tg_auto": "в очереди на сообщение рекрутёру в Telegram",
+    "tg_sending": "сообщение рекрутёру отправляется",
+    "mail_auto": "в очереди на письмо работодателю",
+    "mail_sending": "письмо работодателю отправляется",
+    "applied": "отклик отправлен ботом",
+    "done": "отклик отправлен владельцем",
+    "skipped": "убрана из очереди",
+}
+EVALUATING = ("new", "filtered", "rejected", "scored", "ready", "queued")   # оценка или её ожидание, ещё не действие
+APPROVED = ("scored", "queued", "applied", "tg_auto", "tg_sending", "mail_auto", "mail_sending", "done")   # прошли оценку
+WAITING = ("queued", "scored", "tg_auto", "mail_auto")   # ждут отклика
+SENT = ("applied", "done")   # отклик ушёл
+
+
+def sql_in(statuses: tuple[str, ...]) -> str:
+    """('a','b') для «status IN ...» в запросе. Значения только из STATUSES."""
+    assert all(x in STATUSES for x in statuses), statuses
+    return "(" + ",".join(f"'{x}'" for x in statuses) + ")"
+
+
 def set_status(con: sqlite3.Connection, vid: str, status: str, reason: str = "", **fields) -> None:
+    if status not in STATUSES:
+        raise ValueError(f"неизвестный статус вакансии: {status}")
     sets = ["status=?", "status_reason=?"] + [f"{k}=?" for k in fields]
     con.execute(f"UPDATE vacancies SET {', '.join(sets)} WHERE id=?", [status, reason, *fields.values(), vid])
     con.commit()
