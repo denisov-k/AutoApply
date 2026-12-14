@@ -5,6 +5,9 @@ import sqlite3
 from aa.i18n import N_, tr
 from aa.insights import MIN_INVITES, outcomes
 from aa import profiles
+from aa.core import db
+from aa.apply.route import apply_route
+from aa import telegram
 
 
 CHANNELS = (("hh", "hh"), ("Telegram", "tg"), (N_("Сайты"), None))   # None = все остальные источники
@@ -91,4 +94,53 @@ def incidents_text(con: sqlite3.Connection, days: int = 7, limit: int = 15) -> s
     lines.append(tr("\n<b>Последние:</b>"))
     for r in recent:
         lines.append(f"{r['ts'][:16]} [{r['category']}/{r['source']}] {r['message'][:120]}")
+    return "\n".join(lines)
+
+
+def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
+    """Отчёт о прогоне в одном и том же виде: таблица по каналам, что ждёт владельца, общий счёт."""
+    from datetime import datetime, timedelta, timezone
+    con = db()
+    start = (datetime.now(timezone.utc) - timedelta(seconds=took + 5)).isoformat(timespec="seconds")
+    msk = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
+    new = stats.get("new") or {}
+    good = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
+
+    def cond(src):
+        return "source=?" if src else "source NOT IN ('hh','tg')"
+
+    rows = []
+    for name, src in CHANNELS:
+        arg = (src,) if src else ()
+        found = new.get(src, 0) if src else sum(v for k, v in new.items() if k not in ("hh", "tg"))
+        fit = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND found_at>=? AND status IN {good}", arg + (start,)).fetchone()[0]
+        sent = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND applied_at>=? AND status IN ('applied','done')", arg + (start,)).fetchone()[0]
+        rows.append((tr(name), found, fit, sent))
+    table = [tr("Канал     Новых Подошло Ушло   ")] + [f"{n:<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
+    table.append(f"{tr("Итого"):<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
+    prof = f" · {profiles.active(con)}" if len(profiles.enabled(con)) > 1 else ""   # несколько профилей в работе: чей отчёт
+    lines = [tr("🤖 <b>autoapply{p0}</b>{p3} · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60)), p3=prof), "<pre>" + "\n".join(table) + "</pre>"]
+    wait = []
+    q = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh'").fetchall()
+    if q:
+        from collections import Counter
+        by = Counter(apply_route(r) for r in q)
+        parts = [f"{label} {by[k]}" for k, label in (("dm", tr("личка")), ("form", tr("формы")), ("email", tr("почта")), ("hh", tr("уйдут через hh")), ("none", tr("без контакта"))) if by[k]]
+        fresh = stats.get("cards_sent", 0)
+        wait.append(tr("📥 Очередь: {p0}", p0=len(q)) + (tr(" (новых {p0})", p0=fresh) if fresh else "") + f" · {', '.join(parts)} · /queue")
+    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
+    if drafts:
+        wait.append(tr("💬 Ответы HR на подтверждение: {p0}", p0=drafts))
+    if stats.get("chats_need_you"):
+        items = "\n".join(f"   • {telegram.esc(x)}" for x in stats["chats_need_you"][:10])
+        wait.append(tr("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n") + items)
+    lines.append(tr("\n<b>Ждёт вас</b>\n") + ("\n".join(wait) if wait else tr("ничего")))
+
+    st = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
+    news = ""
+    if stats.get("hh_new_invitations") or stats.get("hh_new_discards"):
+        news = tr(" (за прогон: +{p0} приглаш., +{p1} отказ.)", p0=stats.get('hh_new_invitations', 0), p1=stats.get('hh_new_discards', 0))
+    lines.append(tr("\n<b>Ответы на hh</b>\nБез ответа {p0} · приглашений {p1} · отказов {p2}{p3}", p0=st.get('response', 0), p1=st.get('invitation', 0) + st.get('interview', 0), p2=st.get('discard', 0), p3=news))
+    if errors:
+        lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {telegram.esc(e)}" for e in errors[:12]))
     return "\n".join(lines)

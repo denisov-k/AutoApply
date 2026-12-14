@@ -1,7 +1,7 @@
 """Конвейер поиска: сбор → предфильтр и детали → ИИ-оценка → отклики и очередь → чаты hh → статусы → отчёт.
 
 Запуск из командной строки: run.py run / collect / watch (aa/pipeline.cmd_run, cmd_watch). Каждый включённый
-профиль проходит конвейер по очереди (for_each_profile).
+профиль проходит конвейер по очереди (profiles.for_each_enabled).
 """
 from __future__ import annotations
 
@@ -14,13 +14,11 @@ import traceback
 
 from aa.scoring import brain, filters
 from aa.core import ROOT, pid_alive, Vacancy, db, in_work_hours, load_config, log_incident, now_iso, set_status
-from aa.apply.route import apply_route, hh_link_id
+from aa.apply.route import hh_link_id
 from aa.vacancies import upsert_vacancy
-from aa.apply.formqueue import queue_form
-from aa.i18n import N_, tr
+from aa.i18n import tr
 from aa.collectors.registry import NAMES as ALL_SOURCES   # порядок сбора из реестра источников
 from aa import telegram
-from aa.bot import cards as bot_cards
 from aa.bot import queue as bot_queue
 from aa.collectors import registry
 from aa.collectors import by_country
@@ -28,10 +26,10 @@ from aa.apply import original
 from aa.scoring import triage
 from aa.apply import hh
 from aa.apply import tg_dm
-from aa.vacancies import chat_profile
 from aa.core import kv_get, kv_set
-from aa import profiles
 from aa.bot import router as bot_router
+from aa.apply import hh_chats
+from aa import report
 
 log = logging.getLogger("aa")
 LOCK = ROOT / "work" / "run.lock"
@@ -369,149 +367,8 @@ def push_queue(cfg: dict, stats: dict) -> None:
 
 # ---------------------------------------------------------------- 5. чаты hh
 
-def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
-    if hh_tool is None:
-        return
-    con = db()
-    try:
-        pending = hh.pending_chats(hh_tool)
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"чаты hh: {type(e).__name__}: {str(e)[:200]}")
-        # 23.11: этот шаг молча падал с 11.11 две недели. Теперь громкий алерт в бот, не чаще раза в 6 часов.
-        if time.time() - float(kv_get(con, "chats_fail_alert", "0") or 0) > 6 * 3600:
-            kv_set(con, "chats_fail_alert", str(time.time()))
-            telegram.send(tr("🚨 <b>Автоответы HR на hh не работают</b>: ") + telegram.esc(str(e)[:300])
-                     + tr(". Переписки копятся без ответа, напишите Claude в бот или в терминал."))
-        return
-    fresh = [c for c in pending if not con.execute(
-        "SELECT 1 FROM chat_replies WHERE chat_id=? AND message_id=?", (c["chat_id"], c["message_id"])).fetchone()]
-    stats["chats_new"] = len(fresh)
-    if not fresh:
-        return
-
-    def save(c: dict, answer: str, status: str) -> None:
-        con.execute("INSERT OR REPLACE INTO chat_replies VALUES(?,?,?,?,?,?,?,NULL,?)",
-                    (c["chat_id"], c["message_id"], f"{c['vacancy']} — {c['company']}", c["history"], answer, status, now_iso(),
-                     chat_profile(con, c["vacancy"], c["company"])))
-        con.commit()
-
-    # Отвечаем сами и живым HR, и HR-ботам: владельцу уведомление, что ответили.
-    # Человеку передаём только оффер, документы, большое тестовое (needs_human). Пишем только в рабочие часы.
-    todo = fresh if in_work_hours(load_config(), "chat_hours_msk") else []
-    form_chats: list[dict] = []   # чаты со ссылкой на анкету: черновик ответов готовим заранее
-    stats["chats_human"] = len([c for c in fresh if not c["is_bot"]])
-    if not todo:
-        return
-    try:
-        answers = {a.get("chat_id"): a for a in brain.answer_chats(todo)}
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"ИИ-ответы в чатах: {e}")
-        return
-    auto = 0
-    auto_reply = bool(load_config().get("chats", {}).get("auto_reply", True))
-    for c in todo:
-        a = answers.get(c["chat_id"]) or {}
-        answer = (a.get("answer") or "").strip()
-        if a.get("reject") and not a.get("needs_human"):
-            save(c, "", "rejected")     # отказ или вакансия закрыта: в очередь не кладём, не отвечаем
-            stats["chats_rejected"] = stats.get("chats_rejected", 0) + 1
-            continue
-        if a.get("form_url"):
-            queue_form(a["form_url"], f"{c['vacancy']} — {c['company']}")
-            form_chats.append(c)
-        if bool(a.get("needs_human")) or dry:
-            save(c, answer, "alerted")
-            alert_chat(hh_tool, c, tr("🙋 <b>Нужен ваш ответ</b>: {p0}", p0=telegram.esc(a.get('why') or '')))
-            continue
-        if not answer:
-            save(c, "", "noreply")      # автоответ «изучим резюме» и т.п.
-            continue
-        if c.get("is_bot") and len(answer) > 40:
-            # анкета работодателя принимает только короткий ответ: длинный она не поймёт и спросит снова
-            save(c, answer, "alerted")
-            alert_chat(hh_tool, c, tr("🙋 <b>Анкета работодателя ждёт короткий ответ</b> («Да», «Нет», вариант): ответьте "
-                                      "кнопками в приложении hh или пришлите короткий ответ через «Править»."))
-            continue
-        if not auto_reply:
-            # [chats] auto_reply = false: черновик владельцу на подтверждение, сами не отправляем
-            save(c, answer, "pending")
-            row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
-                              (c["chat_id"], c["message_id"])).fetchone()
-            body, buttons = bot_cards.chat_card(row)
-            telegram.send(tr("✋ <b>Ответ HR на подтверждение</b> · {p0}\n", p0=telegram.esc(c['company'])) + body, buttons)
-            stats["chats_pending"] = stats.get("chats_pending", 0) + 1
-            continue
-        try:
-            hh.send_chat(hh_tool, c["chat_id"], answer)
-            save(c, answer, "sent")
-            auto += 1
-            if not c["is_bot"]:
-                last = c["history"].rsplit("\n", 1)[-1][-600:]
-                telegram.send(tr("🤖 <b>Ответил HR</b>: {p0} — {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=telegram.esc(c['vacancy']), p1=telegram.esc(c['company']), p2=telegram.esc(last), p3=telegram.esc(answer[:900])))
-        except Exception as e:  # noqa: BLE001
-            if "no_invitation" in str(e) or "not_allowed" in str(e):
-                save(c, answer, "noreply")   # после отказа hh не даёт писать: молча пропускаем
-                continue
-            save(c, answer, "alerted")
-            errors.append(f"отправка в чат {c['chat_id']}: {e}")
-    stats["chats_auto"] = auto
-    for c in form_chats:   # черновик ответов на анкету заранее, чтобы кнопка в очереди открывала его сразу
-        row = con.execute("SELECT rowid,* FROM chat_replies WHERE chat_id=? AND message_id=?",
-                          (c["chat_id"], c["message_id"])).fetchone()
-        if row:
-            try:
-                from aa.apply import hr_forms
-                d = hr_forms.draft(con, row)
-                stats["forms_drafted"] = stats.get("forms_drafted", 0) + (0 if d.get("error") else 1)
-            except Exception as e:  # noqa: BLE001
-                log.warning("черновик анкеты %s: %s", c["chat_id"], e)
-
-
-def alert_chat(hh_tool, c: dict, head: str) -> None:
-    link = hh.chat_link(hh_tool, c["chat_id"])
-    last = c["history"].rsplit("\n", 1)[-1] if c["history"] else ""
-    text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=telegram.esc(c['vacancy']), p2=telegram.esc(c['company']), p3=telegram.esc(last[-1200:]), p4=telegram.esc(link)))
-    key = f"{c['chat_id']}:{c['message_id']}"
-    telegram.send(text, [[(tr("✍️ Черновик ответа"), f"c:draft:{key}"), (tr("👌 Отвечу сам"), f"c:skip:{key}")]])
-
 
 # ---------------------------------------------------------------- 6. статусы откликов hh
-
-def track(stats: dict, errors: list[str], hh_tool) -> None:
-    if hh_tool is None:
-        return
-    con = db()
-    changed = {"invitation": 0, "discard": 0}
-    prep: list[str] = []   # новые приглашения: справка к собеседованию (aa/apply/interview.py)
-    try:
-        for n in hh.negotiations(hh_tool):
-            vid = f"hh:{(n.get('vacancy') or {}).get('id')}"
-            state = (n.get("state") or {}).get("id", "")
-            row = con.execute("SELECT hh_state FROM vacancies WHERE id=?", (vid,)).fetchone()
-            if row is None or row["hh_state"] == state:
-                continue
-            con.execute("UPDATE vacancies SET hh_state=?, hh_state_at=? WHERE id=?", (state, n.get("updated_at") or now_iso(), vid))
-            invited = ("invitation", "interview")   # hh отдаёт то одно, то другое для одного и того же приглашения
-            if state in invited and row["hh_state"] in invited:
-                continue
-            key = "invitation" if state in invited else state
-            if key in changed:
-                changed[key] += 1
-            if state in invited:
-                v = n.get("vacancy") or {}
-                prep.append(vid)
-                telegram.send(tr("🎉 <b>Приглашение на собеседование!</b>\n<b>{p0}</b> — {p1}\n\n🔗 <a href=\"{p2}\">Вакансия</a> · <a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>", p0=telegram.esc(v.get('name')), p1=telegram.esc((v.get('employer') or {}).get('name')), p2=telegram.esc(v.get('alternate_url'))))
-        con.commit()
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"статусы hh: {e}")
-    for vid in prep:
-        try:
-            from aa.apply import interview
-            interview.prepare(vid)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"подготовка к собеседованию: {e}")
-    stats["hh_new_invitations"] = changed["invitation"]
-    stats["hh_new_discards"] = changed["discard"]
 
 
 # ---------------------------------------------------------------- запуск
@@ -529,81 +386,6 @@ def hh_login_ok(t) -> bool:
     if n >= 2:
         telegram.alert_once("hh_login", tr("🔑 <b>Слетел вход в hh.ru</b>. Отклики, ответы HR и напоминания на hh остановлены. Войти заново: /setup → «Войти в hh», код из SMS пришлёте сюда."))
     return False
-
-
-CHANNELS = (("hh", "hh"), ("Telegram", "tg"), (N_("Сайты"), None))   # None = все остальные источники
-
-
-def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
-    """Отчёт о прогоне в одном и том же виде: таблица по каналам, что ждёт владельца, общий счёт."""
-    from datetime import datetime, timedelta, timezone
-    con = db()
-    start = (datetime.now(timezone.utc) - timedelta(seconds=took + 5)).isoformat(timespec="seconds")
-    msk = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
-    new = stats.get("new") or {}
-    good = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_sending','done')"
-
-    def cond(src):
-        return "source=?" if src else "source NOT IN ('hh','tg')"
-
-    rows = []
-    for name, src in CHANNELS:
-        arg = (src,) if src else ()
-        found = new.get(src, 0) if src else sum(v for k, v in new.items() if k not in ("hh", "tg"))
-        fit = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND found_at>=? AND status IN {good}", arg + (start,)).fetchone()[0]
-        sent = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND applied_at>=? AND status IN ('applied','done')", arg + (start,)).fetchone()[0]
-        rows.append((tr(name), found, fit, sent))
-    table = [tr("Канал     Новых Подошло Ушло   ")] + [f"{n:<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
-    table.append(f"{tr("Итого"):<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
-    prof = f" · {profiles.active(con)}" if len(profiles.enabled(con)) > 1 else ""   # несколько профилей в работе: чей отчёт
-    lines = [tr("🤖 <b>autoapply{p0}</b>{p3} · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60)), p3=prof), "<pre>" + "\n".join(table) + "</pre>"]
-    wait = []
-    q = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh'").fetchall()
-    if q:
-        from collections import Counter
-        by = Counter(apply_route(r) for r in q)
-        parts = [f"{label} {by[k]}" for k, label in (("dm", tr("личка")), ("form", tr("формы")), ("email", tr("почта")), ("hh", tr("уйдут через hh")), ("none", tr("без контакта"))) if by[k]]
-        fresh = stats.get("cards_sent", 0)
-        wait.append(tr("📥 Очередь: {p0}", p0=len(q)) + (tr(" (новых {p0})", p0=fresh) if fresh else "") + f" · {', '.join(parts)} · /queue")
-    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
-    if drafts:
-        wait.append(tr("💬 Ответы HR на подтверждение: {p0}", p0=drafts))
-    if stats.get("chats_need_you"):
-        items = "\n".join(f"   • {telegram.esc(x)}" for x in stats["chats_need_you"][:10])
-        wait.append(tr("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n") + items)
-    lines.append(tr("\n<b>Ждёт вас</b>\n") + ("\n".join(wait) if wait else tr("ничего")))
-
-    st = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
-    news = ""
-    if stats.get("hh_new_invitations") or stats.get("hh_new_discards"):
-        news = tr(" (за прогон: +{p0} приглаш., +{p1} отказ.)", p0=stats.get('hh_new_invitations', 0), p1=stats.get('hh_new_discards', 0))
-    lines.append(tr("\n<b>Ответы на hh</b>\nБез ответа {p0} · приглашений {p1} · отказов {p2}{p3}", p0=st.get('response', 0), p1=st.get('invitation', 0) + st.get('interview', 0), p2=st.get('discard', 0), p3=news))
-    if errors:
-        lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {telegram.esc(e)}" for e in errors[:12]))
-    return "\n".join(lines)
-
-
-def for_each_profile(fn, args) -> None:
-    """Выполнить fn по очереди для каждого профиля «в работе» (aa/profiles/__init__.py), затем вернуть активный профиль."""
-    con = db()
-    orig, todo = profiles.active(con), profiles.enabled(con)
-    if len(todo) == 1 and todo[0] == orig:
-        fn()
-        return
-    dry0 = getattr(args, "dry_run", False)
-    try:
-        for name in [orig] + [n for n in todo if n != orig] if orig in todo else todo:
-            if profiles.switch(name, con, internal=True) not in ("", tr("профиль «{p0}» уже активен", p0=name)):
-                log.warning("профиль %s: не переключился", name)
-                continue
-            args.dry_run = dry0   # боевой или пробный режим у каждого профиля свой (cmd_run смотрит [mode] live)
-            try:
-                fn()
-            except Exception:  # noqa: BLE001 — сбой одного профиля не мешает остальным
-                log.exception("профиль %s", name)
-    finally:
-        if profiles.active(con) != orig:
-            profiles.switch(orig, con, internal=True)
 
 
 def cmd_run(args) -> None:
@@ -638,12 +420,12 @@ def cmd_run(args) -> None:
             act(cfg, stats, errors, hh_tool, args.dry_run)
             crossmatch_hh(cfg, stats, errors, hh_tool, args.dry_run)
             push_queue(cfg, stats)
-            chats(stats, errors, hh_tool, args.dry_run)
+            hh_chats.chats(stats, errors, hh_tool, args.dry_run)
             if not args.dry_run:
                 from aa.apply import mail, tg_dm
                 tg_dm.send_pending(cfg, stats, errors)
                 mail.send_pending(cfg, stats, errors)
-            track(stats, errors, hh_tool)
+            hh_chats.track(stats, errors, hh_tool)
             try:
                 from aa import rates
                 err = rates.update()   # курсы валют раз в сутки (open.er-api.com)
@@ -662,7 +444,7 @@ def cmd_run(args) -> None:
         log.error(crash_tb)
     finally:
         took = time.time() - t0
-        text = summary(stats, errors, args.dry_run, took)
+        text = report.summary(stats, errors, args.dry_run, took)
         print(text)
         if args.cmd == "run":
             telegram.send(text)
@@ -709,8 +491,8 @@ def cmd_watch(args) -> None:
         t = hh.tool()
         if not hh_login_ok(t):
             return
-        chats(stats, errors, t, dry)
-        track(stats, errors, t)
+        hh_chats.chats(stats, errors, t, dry)
+        hh_chats.track(stats, errors, t)
         if not dry:
             try:
                 from aa.apply import followups

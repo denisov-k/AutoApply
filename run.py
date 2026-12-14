@@ -24,9 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aa.core import db, load_config, load_env, setup_logging  # noqa: E402
 from aa.apply.formqueue import forms_list, forms_mark  # noqa: E402
 from aa.i18n import tr  # noqa: E402
-from aa.pipeline import cmd_run, cmd_watch, for_each_profile  # noqa: E402
+from aa.pipeline import cmd_run, cmd_watch  # noqa: E402
 from aa.report import incidents_text, stats_text  # noqa: E402
 from aa.bot import router as bot_router  # noqa: E402
+from aa import profiles  # noqa: E402
 
 log = setup_logging()
 
@@ -43,7 +44,7 @@ def main() -> None:
     p.add_argument("--value", action="store_true", help="salary-hint: только середина рынка")
     args = p.parse_args()
     if args.cmd in ("run", "collect"):
-        for_each_profile(lambda: cmd_run(args), args)
+        profiles.for_each_enabled(lambda: cmd_run(args), args)
     elif args.cmd == "watch":
         cmd_watch(args)
     elif args.cmd == "bot":
@@ -84,7 +85,7 @@ def main() -> None:
         def check():   # очередь у каждого профиля своя (aa/profiles/__init__.py), проверяем все включённые
             gone = original.check_queue(db())
             print(tr("снято закрытых: {p0}", p0=len(gone)) + "".join("\n- " + t for t in gone))
-        for_each_profile(check, args)
+        profiles.for_each_enabled(check, args)
     elif args.cmd == "setup":
         # первый запуск: токен бота и владелец; дальше настройка продолжается в боте (/setup)
         from aa.bot import setup_wizard
@@ -103,7 +104,7 @@ def main() -> None:
         if args.target:
             one()
         else:
-            for_each_profile(one, args)
+            profiles.for_each_enabled(one, args)
 
 if __name__ == "__main__":
     main()

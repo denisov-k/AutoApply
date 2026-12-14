@@ -6,6 +6,7 @@ from base import TempEnv, example_config
 from aa import core
 from aa import vacancies
 from aa.core import Vacancy
+from aa.apply import hh_chats
 
 
 class Collect(TempEnv):
@@ -28,8 +29,7 @@ class Collect(TempEnv):
 
 class BotQuestionnaire(TempEnv):
     def test_long_answer_to_bot_not_sent(self):
-        from aa import pipeline as run
-        hours = mock.patch.object(run, "in_work_hours", return_value=True)   # тест не зависит от времени суток
+        hours = mock.patch.object(hh_chats, "in_work_hours", return_value=True)   # тест не зависит от времени суток
         hours.start()
         self.addCleanup(hours.stop)
         from aa.scoring import brain
@@ -41,22 +41,21 @@ class BotQuestionnaire(TempEnv):
         cfg.setdefault("chats", {})["auto_reply"] = True
         with mock.patch.object(hh, "pending_chats", return_value=[chat]), \
                 mock.patch.object(brain, "answer_chats", return_value=[{"chat_id": "n1", "answer": long}]), \
-                mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(run, "alert_chat") as alert, \
-                mock.patch.object(run, "load_config", return_value=cfg), mock.patch("aa.telegram.send"):
-            run.chats({}, [], object(), False)
+                mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(hh_chats, "alert_chat") as alert, \
+                mock.patch.object(hh_chats, "load_config", return_value=cfg), mock.patch("aa.telegram.send"):
+            hh_chats.chats({}, [], object(), False)
         send_chat.assert_not_called()
         alert.assert_called_once()
         with mock.patch.object(hh, "pending_chats", return_value=[dict(chat, message_id=2)]), \
                 mock.patch.object(brain, "answer_chats", return_value=[{"chat_id": "n1", "answer": "Да"}]), \
-                mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(run, "load_config", return_value=cfg), \
+                mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(hh_chats, "load_config", return_value=cfg), \
                 mock.patch("aa.telegram.send"):
-            run.chats({}, [], object(), False)
+            hh_chats.chats({}, [], object(), False)
         send_chat.assert_called_once_with(mock.ANY, "n1", "Да")
 
 
 class ForEachProfile(TempEnv):
     def test_visits_enabled_and_restores_active(self):
-        from aa import pipeline as run
         from aa import profiles
         state = {"active": "основной"}
         seen = []
@@ -67,17 +66,16 @@ class ForEachProfile(TempEnv):
         with mock.patch.object(profiles, "active", side_effect=lambda con=None: state["active"]), \
                 mock.patch.object(profiles, "enabled", return_value=["основной", "ЕС виза"]), \
                 mock.patch.object(profiles, "switch", side_effect=switch):
-            run.for_each_profile(lambda: seen.append(state["active"]), mock.Mock(dry_run=False))
+            profiles.for_each_enabled(lambda: seen.append(state["active"]), mock.Mock(dry_run=False))
         self.assertEqual(seen, ["основной", "ЕС виза"])
         self.assertEqual(state["active"], "основной")      # активный профиль вернулся
 
     def test_single_profile_runs_once(self):
-        from aa import pipeline as run
         from aa import profiles
         seen = []
         with mock.patch.object(profiles, "active", return_value="основной"), \
                 mock.patch.object(profiles, "enabled", return_value=["основной"]):
-            run.for_each_profile(lambda: seen.append(1), mock.Mock(dry_run=False))
+            profiles.for_each_enabled(lambda: seen.append(1), mock.Mock(dry_run=False))
         self.assertEqual(seen, [1])
 
 

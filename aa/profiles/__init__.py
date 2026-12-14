@@ -22,8 +22,10 @@ import time
 
 from aa.core import PROFILE, ROOT, db, kv_get, kv_set
 from aa.i18n import tr
+import logging
 
 OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал, пока сам не найдёт
+log = logging.getLogger("aa.profiles")
 FILES = ("criteria.md", "facts.md", "tone.md", "search.toml", "channels.txt", "companies.txt")
 LISTS = {"channels.txt": "# Telegram-каналы с вакансиями этого профиля, по одному на строку. Подбирает\n# scripts/discover_channels.py (раз в неделю и кнопкой после анкеты /profile).\n",
          "companies.txt": "# Компании этого профиля: <система>:<slug>  # Название. Подбирает scripts/discover_companies.py\n# (раз в неделю и кнопкой после анкеты /profile). Системы: greenhouse, lever, ashby,\n# smartrecruiters, workable, recruitee, personio, teamtailor.\n"}
@@ -198,3 +200,26 @@ def discover_in_background() -> None:
     for script in ("discover_channels.py", "discover_companies.py"):
         subprocess.Popen([sys.executable, str(ROOT / "scripts" / script)], cwd=ROOT,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def for_each_enabled(fn, args) -> None:
+    """Выполнить fn по очереди для каждого профиля «в работе» (aa/profiles/__init__.py), затем вернуть активный профиль."""
+    con = db()
+    orig, todo = active(con), enabled(con)
+    if len(todo) == 1 and todo[0] == orig:
+        fn()
+        return
+    dry0 = getattr(args, "dry_run", False)
+    try:
+        for name in [orig] + [n for n in todo if n != orig] if orig in todo else todo:
+            if switch(name, con, internal=True) not in ("", tr("профиль «{p0}» уже активен", p0=name)):
+                log.warning("профиль %s: не переключился", name)
+                continue
+            args.dry_run = dry0   # боевой или пробный режим у каждого профиля свой (cmd_run смотрит [mode] live)
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 — сбой одного профиля не мешает остальным
+                log.exception("профиль %s", name)
+    finally:
+        if active(con) != orig:
+            switch(orig, con, internal=True)
