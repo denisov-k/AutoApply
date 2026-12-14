@@ -175,6 +175,10 @@ def on_text(con, text: str) -> str:
 def hint_text(h: dict | None) -> str:
     if not h:
         return tr("По рынку данных мало: похожих вакансий с указанной зарплатой в базе меньше {p0}.", p0=MIN_HINT)
+    if h.get("estimate"):
+        f = lambda v: f"{v:,}".replace(",", " ")   # noqa: E731
+        return tr("Оценка рынка ({p0}, вакансий с вилкой в базе мало): середина {p1} {p2} брутто в год, обычно {p3}–{p4}.",
+                  p0=h["region"], p1=f(h["median"]), p2=h["currency"], p3=f(h["low"]), p4=f(h["high"]))
     ex = "; ".join(f"{t[:40]} ({c[:20]}): {lo:,}–{hi:,}".replace(",", " ") for t, c, lo, hi in h["examples"])
     f = lambda v: f"{v:,}".replace(",", " ")   # noqa: E731
     return tr("По рынку ({p0}): середина {p1} {p2} брутто в год, обычно {p3}–{p4} (по {p5} похожим вакансиям с указанной "

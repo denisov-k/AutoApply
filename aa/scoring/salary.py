@@ -30,6 +30,7 @@ from aa import llm
 from aa import hh
 from aa import geo
 from aa import texttools
+from aa import prompts
 log = logging.getLogger("aa.scoring.salary")
 EVERY_DAYS = 30
 AUTO_APPLY_DAYS = 3
@@ -325,3 +326,28 @@ def form_hint(country: str, title: str, con=None) -> dict | None:
             "region": region, "examples": [(t, c, int(lo), int(hi)) for t, c, lo, hi, _ in use[:4]]}
 
 
+
+
+def estimate_hint(country: str, title: str) -> dict | None:
+    """Оценка середины рынка от LLM, когда вакансий с вилкой в базе мало. Решение владельца: в вопросах о зарплате
+    ставить середину рынка и его не спрашивать. Не вышло — None."""
+    r = llm.run(prompts.load("salary_estimate").format(title=title, country=country), "salary-estimate",
+                timeout=180, check=False)
+    try:
+        d = llm.extract_json(r.text or "") or {}
+        med, cur = int(float(d["median"])), str(d.get("currency") or "").upper()[:3]
+    except (KeyError, TypeError, ValueError, llm.LLMError) as e:
+        log.warning("salary estimate failed: %s", e)
+        return None
+    if med <= 0 or not cur:
+        return None
+
+    def r5(v) -> int:
+        return int(round(float(v) / 1000) * 1000)
+    return {"low": r5(d.get("low") or med), "high": r5(d.get("high") or med), "median": r5(med), "n": 0,
+            "similar": False, "estimate": True, "currency": cur, "region": country or "?", "examples": []}
+
+
+def hint_or_estimate(country: str, title: str, con=None) -> dict | None:
+    """Вилка по базе, а если данных мало — оценка LLM."""
+    return form_hint(country, title, con) or estimate_hint(country, title)

@@ -57,8 +57,8 @@ def main() -> None:
         print(json.dumps(forms_list(), ensure_ascii=False, indent=1))
     elif args.cmd == "salary-hint":   # salary-hint DE "Team Lead Engineering": рыночная вилка для формы
         from aa.scoring import salary, salary_dialog
-        h = salary.form_hint(args.target or "", " ".join(args.rest or []))
-        if args.value:   # для форм: только середина рынка числом; данных мало — код выхода 1
+        h = salary.hint_or_estimate(args.target or "", " ".join(args.rest or []))
+        if args.value:   # для форм: только середина рынка числом; не вышло даже оценить — код выхода 1
             if not h:
                 sys.exit(1)
             print(f"{h['median']} {h['currency']} gross per year")

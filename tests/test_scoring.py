@@ -100,6 +100,14 @@ class SalaryHint(TempEnv):
         self.assertIn("EUR", salary_dialog.hint_text(h))
         self.assertIn("EUR", salary.form_hint("FR", "Team Lead", con)["region"])   # мало во Франции: страны с евро
         self.assertIsNone(salary.form_hint("US", "Team Lead", con))                # долларов нет совсем
+        with mock.patch.object(salary.llm, "run", return_value=salary.llm.Result(
+                ok=True, text='{"median": 152300, "low": 130000, "high": 170000, "currency": "usd"}')):
+            h = salary.hint_or_estimate("US", "Team Lead", con)                   # мало данных: оценка LLM
+        self.assertTrue(h["estimate"])
+        self.assertEqual((h["median"], h["currency"]), (152000, "USD"))
+        self.assertIn("Оценка", salary_dialog.hint_text(h))
+        with mock.patch.object(salary.llm, "run", return_value=salary.llm.Result(ok=False, text="")):
+            self.assertIsNone(salary.hint_or_estimate("US", "Team Lead", con))
 
 
 
