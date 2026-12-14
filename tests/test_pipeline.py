@@ -81,10 +81,7 @@ class ForEachProfile(TempEnv):
 
 class CompanyDiscovery(TempEnv):
     def test_rank_and_triage_budget(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("dc", str(core.ROOT / "scripts" / "discover_companies.py"))
-        dc = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(dc)
+        from aa.discovery import companies as dc
         big = {"it": {"ats": "greenhouse", "slug": "big", "name": "Big"}, "total": 400,
                "fit": [{"title": f"Engineer {i}", "location": "Berlin", "text": ""} for i in range(60)]}
         visa = {"it": {"ats": "lever", "slug": "visa", "name": "Visa"}, "total": 20,
@@ -97,11 +94,8 @@ class CompanyDiscovery(TempEnv):
         self.assertEqual(sorted([big, visa], key=dc._rank)[0]["it"]["slug"], "visa")   # виза первой
 
     def test_prune_useless_company(self):
-        import importlib.util
         from datetime import date, timedelta
-        spec = importlib.util.spec_from_file_location("dc", str(core.ROOT / "scripts" / "discover_companies.py"))
-        dc = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(dc)
+        from aa.discovery import companies as dc
         con = core.db()
         old = (date.today() - timedelta(days=30)).isoformat()
         p = self.tmp / "companies.txt"

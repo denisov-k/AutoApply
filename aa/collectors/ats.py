@@ -87,7 +87,7 @@ def ats_title_key(company: str, title: str) -> str:
 _locations_note = platforms.locations_note
 
 
-NEW_PER_COMPANY = 10   # крупная компания не забивает оценку одним сбором (scripts/discover_companies.py: PER_COMPANY)
+NEW_PER_COMPANY = 10   # крупная компания не забивает оценку одним сбором (aa/discovery/companies.py: PER_COMPANY)
 
 
 def ats(cfg: dict, days: int, title_re: str) -> Iterator[Vacancy]:
