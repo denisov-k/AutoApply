@@ -289,7 +289,7 @@ def stats_view(con, days: int = 7) -> tuple[str, list]:
     """Общая статистика: воронка и исходы откликов; период переключается кнопками в том же сообщении."""
     from aa.report import stats_text
     rows = [[((("✅ " if d == days else "") + tr("{p0} дней", p0=d)), f"st:{d}:") for d in (7, 30, 60)]]
-    extra = [(tr("🎯 Собеседования"), "mn:prep:")]
+    extra = [(tr("📊 Воронка"), "st:funnel:"), (tr("🎯 Собеседования"), "mn:prep:")]
     if sum(x["result"] == "invite" for x in outcomes(con, days)) >= MIN_INVITES:
         extra.insert(0, (tr("💡 Что поправить"), f"st:advice:{days}"))
     return stats_text(con, days), rows + [extra]
@@ -300,8 +300,18 @@ def _cmd_stats(m, text, con):
     telegram.send(*stats_view(con, 60 if text.startswith("/insights") else 7))
 
 
+@command("/funnel")
+def _cmd_funnel(m, text, con):
+    from aa import funnel
+    telegram.send(funnel.text())
+
+
 @callback("st")
 def _cb_stats(cb, action, key, con):
+    if action == "funnel":
+        from aa import funnel
+        telegram.send(funnel.text())
+        return ""
     if action == "advice":
         threading.Thread(target=lambda: telegram.send(insights.advice(con=None, days=int(key or 60)) or
                                              tr("Советов пока нет: мало приглашений.")), daemon=True).start()

@@ -35,7 +35,7 @@ def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup",
-                                    "letter", "check-queue", "platform-notes", "form-sheet", "worker", "jobs"])
+                                    "letter", "check-queue", "platform-notes", "form-sheet", "worker", "jobs", "funnel"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("rest", nargs="*", default=[])   # salary-hint: название роли
     p.add_argument("--dry-run", action="store_true")
@@ -45,6 +45,9 @@ def main() -> None:
     args = p.parse_args()
     if args.cmd in ("run", "collect"):
         cmd_run(args)   # цепочки по профилям «в работе» ставит сам (aa/jobs.py)
+    elif args.cmd == "funnel":   # воронка откликов: funnel [дней]
+        from aa import funnel
+        print(funnel.text(int(args.target or funnel.WINDOW_DAYS)))
     elif args.cmd == "worker":   # обработчик очереди задач (в контейнере рядом с ботом)
         from aa import jobs
         jobs.worker()

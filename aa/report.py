@@ -1,6 +1,7 @@
 """Сводки: отчёт запуска, статистика воронки, итоги недели в бот."""
 from __future__ import annotations
 
+import logging
 import sqlite3
 import time
 
@@ -10,6 +11,7 @@ from aa.core import APPROVED, db, kv_get, kv_set, sql_in
 from aa.i18n import N_, tr
 from aa.insights import MIN_INVITES, advice, outcomes
 
+log = logging.getLogger("aa.report")
 CHANNELS = (("hh", "hh"), ("Telegram", "tg"), (N_("Сайты"), None))   # None = все остальные источники
 GOOD = sql_in(APPROVED)
 
@@ -159,6 +161,11 @@ def weekly() -> None:
     from aa.report import stats_text
     if outcomes(con, 7) or outcomes(con):
         telegram.send(tr("🗓 <b>Итоги недели</b>\n\n") + stats_text(con, 7))
+        try:
+            from aa import funnel
+            telegram.send(funnel.text())   # где отклики работают: каналы, источники, страны, порог оценки
+        except Exception as e:  # noqa: BLE001
+            log.warning("воронка: %s", e)
         tip = advice(con)
         if tip:
             telegram.send(tip)
