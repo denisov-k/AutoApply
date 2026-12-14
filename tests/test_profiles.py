@@ -134,7 +134,7 @@ class Subscribe(TempEnv):
         with mock.patch.dict(os.environ, {"SMTP_USER": "me@example.com"}), \
                 mock.patch.object(subscribe, "subscribe_one", side_effect=[{"status": "confirm_pending", "sender_hint": "uitzendbureau.nl"},
                                                                             {"status": "account", "reason": "вход"}]) as one, \
-                mock.patch("aa.bot.send"), mock.patch("aa.apply.webforms.LOCK", self.tmp / "forms.lock"):
+                mock.patch("aa.telegram.send"), mock.patch("aa.apply.webforms.LOCK", self.tmp / "forms.lock"):
             self.assertEqual(subscribe.tick({"mode": {"live": False}}), [])   # без согласия ничего
             one.assert_not_called()
             subscribe.set_consent(True, con)
@@ -150,7 +150,7 @@ class Subscribe(TempEnv):
         con = core.db()
         core.kv_set(con, "alert_subs", json.dumps({"uitzendbureau.nl": {"status": "confirm_pending", "sender": "uitzendbureau.nl"}}))
         links = [("Bevestig je e-mailadres", "https://www.uitzendbureau.nl/alert/confirm?t=1"), ("Afmelden", "https://x/unsub")]
-        with mock.patch.object(httpx, "get", return_value=httpx.Response(200)) as get, mock.patch("aa.bot.send"):
+        with mock.patch.object(httpx, "get", return_value=httpx.Response(200)) as get, mock.patch("aa.telegram.send"):
             self.assertTrue(subscribe.confirm_from_mail(con, "mail.uitzendbureau.nl", "Bevestig je vacature alert", links))
         self.assertIn("confirm", get.call_args[0][0])
         self.assertEqual(subscribe.subs(con)["uitzendbureau.nl"]["status"], "confirmed")

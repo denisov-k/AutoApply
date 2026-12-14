@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env, setup_logging  # noqa: E402
 from aa.i18n import tr  # noqa: E402
+from aa import telegram
 
 load_env()
 log = setup_logging("discover")
@@ -383,8 +384,7 @@ def main() -> None:
     write_atomic(path, "\n".join(new_lines) + "\n")
 
     try:
-        from aa import bot
-        bot.send(tr("<b>Telegram-каналы обновлены</b>\n") + html.escape(report))
+        telegram.send(tr("<b>Telegram-каналы обновлены</b>\n") + html.escape(report))
     except Exception as e:  # noqa: BLE001
         log.warning("bot: %s", e)
 

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from aa.core import ROOT, WORK_DIR
 from aa.i18n import tr
+from aa import telegram
 
 log = logging.getLogger("aa.llm")
 _AUTH_RE = re.compile(r"/login|log ?in|logged out|not authenticated|authenticat|unauthori[sz]ed|\b401\b|invalid api key|oauth|token.{0,20}expired", re.I)
@@ -48,14 +49,13 @@ def exe() -> str | None:
 def health(failed: bool, text: str) -> None:
     """Слетел вход в Claude или кончились лимиты → предупреждение владельцу в бот."""
     try:
-        from aa import bot
         if not failed:
-            bot.alert_clear("claude_login")
-            bot.alert_clear("claude_limit")
+            telegram.alert_clear("claude_login")
+            telegram.alert_clear("claude_limit")
         elif _AUTH_RE.search(text):
-            bot.alert_once("claude_login", tr("🔑 <b>Слетел вход в Claude на сервере</b>. Оценка вакансий, письма и ответы HR остановлены. Нужно войти заново: claude → /login в терминале сервера."))
+            telegram.alert_once("claude_login", tr("🔑 <b>Слетел вход в Claude на сервере</b>. Оценка вакансий, письма и ответы HR остановлены. Нужно войти заново: claude → /login в терминале сервера."))
         elif _LIMIT_RE.search(text):
-            bot.alert_once("claude_limit", tr("⏳ <b>Кончились лимиты Claude</b>. Прогоны продолжатся, когда лимиты обновятся. Если повторяется, можно перевести оценку вакансий на Sonnet."), hours=12)
+            telegram.alert_once("claude_limit", tr("⏳ <b>Кончились лимиты Claude</b>. Прогоны продолжатся, когда лимиты обновятся. Если повторяется, можно перевести оценку вакансий на Sonnet."), hours=12)
     except Exception:  # noqa: BLE001
         log.exception("claude health alert")
 
@@ -119,8 +119,7 @@ def _run_other(prov: str, prompt: str, tag: str, tools, mcp_config, model, cont,
         err = f"{PROVIDER_NAMES[prov]}: {type(e).__name__}: {str(e)[:400]}"
         if isinstance(e, ProviderError) and (" 401" in str(e) or " 403" in str(e)):
             try:
-                from aa import bot
-                bot.alert_once(f"llm_key_{prov}", f"🔑 {PROVIDER_NAMES[prov]} не принимает ключ API. Новый ключ: /accounts")
+                telegram.alert_once(f"llm_key_{prov}", f"🔑 {PROVIDER_NAMES[prov]} не принимает ключ API. Новый ключ: /accounts")
             except Exception:  # noqa: BLE001
                 pass
         (WORK_DIR / f"last_answer_{tag}.txt").write_text(err, encoding="utf-8")

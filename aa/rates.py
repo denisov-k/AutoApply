@@ -11,6 +11,7 @@ import json
 import logging
 import time
 from aa.i18n import tr
+from aa import telegram
 
 log = logging.getLogger("aa.rates")
 URL = "https://open.er-api.com/v6/latest/RUB"
@@ -50,7 +51,6 @@ def update(force: bool = False) -> str:
     """Из run: скачать курсы раз в сутки. Возвращает '' или текст ошибки."""
     import httpx
 
-    from aa import bot
     from aa.core import db, kv_get, kv_set
     con = db()
     at = float(kv_get(con, "fx_at", "0") or 0)
@@ -68,11 +68,11 @@ def update(force: bool = False) -> str:
         kv_set(con, "fx_rates", json.dumps(rates))
         kv_set(con, "fx_at", str(time.time()))
         _CACHE[0] = 0
-        bot.alert_clear("fx_stale")
+        telegram.alert_clear("fx_stale")
         return ""
     except Exception as e:  # noqa: BLE001
         log.warning("курсы валют: %s", e)
         if at and time.time() - at > STALE:
-            bot.alert_once("fx_stale", tr("💱 Курсы валют не обновлялись {p0} дн. (open.er-api.com: {p1}). Пороги зарплаты считаются по старым.", p0=int((time.time() - at) // 86400), p1=type(e).__name__),
+            telegram.alert_once("fx_stale", tr("💱 Курсы валют не обновлялись {p0} дн. (open.er-api.com: {p1}). Пороги зарплаты считаются по старым.", p0=int((time.time() - at) // 86400), p1=type(e).__name__),
                            hours=72)
         return tr("курсы валют: {p0}", p0=e)

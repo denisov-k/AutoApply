@@ -13,6 +13,7 @@ import httpx
 
 from aa.core import SECRETS, db, kv_get, kv_set
 from aa.i18n import N_, tr
+from aa import telegram
 
 SERVICES = {
     "superjob": {
@@ -58,10 +59,9 @@ def remind(service: str) -> None:
 
 
 def ask(service: str) -> None:
-    from aa import bot
     s = SERVICES[service]
     kv_set(db(), "await_edit", f"w:key_{service}")
-    bot.send(tr("🔑 Для источника «{p0}» нужен бесплатный ключ {p1}.\n{p2}\nКлюч сохраню на сервере в secrets/, сообщение с ним удалю из чата. Не нужен этот источник: /setup (и [boards] {p3} = false в config.toml).", p0=tr(s['why']), p1=s['title'], p2=tr(s['steps']), p3=service))
+    telegram.send(tr("🔑 Для источника «{p0}» нужен бесплатный ключ {p1}.\n{p2}\nКлюч сохраню на сервере в secrets/, сообщение с ним удалю из чата. Не нужен этот источник: /setup (и [boards] {p3} = false в config.toml).", p0=tr(s['why']), p1=s['title'], p2=tr(s['steps']), p3=service))
 
 
 def _check(service: str, key: str) -> bool:

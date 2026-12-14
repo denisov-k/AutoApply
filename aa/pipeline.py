@@ -12,32 +12,18 @@ import re
 import time
 import traceback
 
-from aa import bot
 from aa.scoring import brain, filters
-from aa.core import ROOT, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, log_incident, now_iso, set_status, upsert_vacancy
+from aa.core import ROOT, pid_alive, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, log_incident, now_iso, set_status, upsert_vacancy
 from aa.apply.formqueue import queue_form
 from aa.i18n import N_, tr
 from aa.collectors.registry import NAMES as ALL_SOURCES   # порядок сбора из реестра источников
+from aa import telegram
+from aa.bot import cards as bot_cards
+from aa.bot import commands as bot_cmd
+from aa.bot import queue as bot_queue
 
 log = logging.getLogger("aa")
 LOCK = ROOT / "work" / "run.lock"
-
-
-def _pid_alive(pid: str) -> bool:
-    """Lock от упавшего процесса (обрыв сети, сон ноутбука) не должен блокировать следующие прогоны."""
-    try:
-        pid_i = int(pid)
-    except ValueError:
-        return False
-    if os.name == "nt":
-        import subprocess
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid_i}", "/NH"], capture_output=True, text=True, errors="replace").stdout
-        return str(pid_i) in out
-    try:
-        os.kill(pid_i, 0)
-        return True
-    except OSError:
-        return False
 
 
 def row_to_vac(r) -> Vacancy:
@@ -369,7 +355,7 @@ def push_queue(cfg: dict, stats: dict) -> None:
     new = con.execute("SELECT id FROM vacancies WHERE status='queued' AND source!='hh' AND tg_message_id IS NULL").fetchall()
     sent = 0
     if new:
-        mid = bot.send_menu(tr("🆕 Новых в очереди: {p0}\n", p0=len(new)))
+        mid = bot_queue.send_menu(tr("🆕 Новых в очереди: {p0}\n", p0=len(new)))
         if mid:
             con.executemany("UPDATE vacancies SET tg_message_id=? WHERE id=?", [(mid, r["id"]) for r in new])
             con.commit()
@@ -394,7 +380,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         from aa.core import kv_get, kv_set
         if time.time() - float(kv_get(con, "chats_fail_alert", "0") or 0) > 6 * 3600:
             kv_set(con, "chats_fail_alert", str(time.time()))
-            bot.send(tr("🚨 <b>Автоответы HR на hh не работают</b>: ") + bot.esc(str(e)[:300])
+            telegram.send(tr("🚨 <b>Автоответы HR на hh не работают</b>: ") + telegram.esc(str(e)[:300])
                      + tr(". Переписки копятся без ответа, напишите Claude в бот или в терминал."))
         return
     fresh = [c for c in pending if not con.execute(
@@ -436,7 +422,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             form_chats.append(c)
         if bool(a.get("needs_human")) or dry:
             save(c, answer, "alerted")
-            alert_chat(hh_tool, c, tr("🙋 <b>Нужен ваш ответ</b>: {p0}", p0=bot.esc(a.get('why') or '')))
+            alert_chat(hh_tool, c, tr("🙋 <b>Нужен ваш ответ</b>: {p0}", p0=telegram.esc(a.get('why') or '')))
             continue
         if not answer:
             save(c, "", "noreply")      # автоответ «изучим резюме» и т.п.
@@ -452,8 +438,8 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             save(c, answer, "pending")
             row = con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
                               (c["chat_id"], c["message_id"])).fetchone()
-            body, buttons = bot.chat_card(row)
-            bot.send(tr("✋ <b>Ответ HR на подтверждение</b> · {p0}\n", p0=bot.esc(c['company'])) + body, buttons)
+            body, buttons = bot_cards.chat_card(row)
+            telegram.send(tr("✋ <b>Ответ HR на подтверждение</b> · {p0}\n", p0=telegram.esc(c['company'])) + body, buttons)
             stats["chats_pending"] = stats.get("chats_pending", 0) + 1
             continue
         try:
@@ -462,7 +448,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
             auto += 1
             if not c["is_bot"]:
                 last = c["history"].rsplit("\n", 1)[-1][-600:]
-                bot.send(tr("🤖 <b>Ответил HR</b>: {p0} — {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=bot.esc(c['vacancy']), p1=bot.esc(c['company']), p2=bot.esc(last), p3=bot.esc(answer[:900])))
+                telegram.send(tr("🤖 <b>Ответил HR</b>: {p0} — {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=telegram.esc(c['vacancy']), p1=telegram.esc(c['company']), p2=telegram.esc(last), p3=telegram.esc(answer[:900])))
         except Exception as e:  # noqa: BLE001
             if "no_invitation" in str(e) or "not_allowed" in str(e):
                 save(c, answer, "noreply")   # после отказа hh не даёт писать: молча пропускаем
@@ -486,9 +472,9 @@ def alert_chat(hh_tool, c: dict, head: str) -> None:
     from aa.apply import hh
     link = hh.chat_link(hh_tool, c["chat_id"])
     last = c["history"].rsplit("\n", 1)[-1] if c["history"] else ""
-    text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=bot.esc(c['vacancy']), p2=bot.esc(c['company']), p3=bot.esc(last[-1200:]), p4=bot.esc(link)))
+    text = (tr("{p0}\n<b>{p1}</b> — {p2}\n\n<i>{p3}</i>\n\n💬 <a href=\"{p4}\">Открыть чат</a> · <a href=\"https://hh.ru/applicant/negotiations\">Все отклики</a>", p0=head, p1=telegram.esc(c['vacancy']), p2=telegram.esc(c['company']), p3=telegram.esc(last[-1200:]), p4=telegram.esc(link)))
     key = f"{c['chat_id']}:{c['message_id']}"
-    bot.send(text, [[(tr("✍️ Черновик ответа"), f"c:draft:{key}"), (tr("👌 Отвечу сам"), f"c:skip:{key}")]])
+    telegram.send(text, [[(tr("✍️ Черновик ответа"), f"c:draft:{key}"), (tr("👌 Отвечу сам"), f"c:skip:{key}")]])
 
 
 # ---------------------------------------------------------------- 6. статусы откликов hh
@@ -517,7 +503,7 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
             if state in invited:
                 v = n.get("vacancy") or {}
                 prep.append(vid)
-                bot.send(tr("🎉 <b>Приглашение на собеседование!</b>\n<b>{p0}</b> — {p1}\n\n🔗 <a href=\"{p2}\">Вакансия</a> · <a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>", p0=bot.esc(v.get('name')), p1=bot.esc((v.get('employer') or {}).get('name')), p2=bot.esc(v.get('alternate_url'))))
+                telegram.send(tr("🎉 <b>Приглашение на собеседование!</b>\n<b>{p0}</b> — {p1}\n\n🔗 <a href=\"{p2}\">Вакансия</a> · <a href=\"https://hh.ru/applicant/negotiations\">Отклики и чат</a>", p0=telegram.esc(v.get('name')), p1=telegram.esc((v.get('employer') or {}).get('name')), p2=telegram.esc(v.get('alternate_url'))))
         con.commit()
     except Exception as e:  # noqa: BLE001
         errors.append(f"статусы hh: {e}")
@@ -541,12 +527,12 @@ def hh_login_ok(t) -> bool:
     con = db()
     if ok:
         kv_set(con, "hh_login_fails", "0")
-        bot.alert_clear("hh_login")
+        telegram.alert_clear("hh_login")
         return True
     n = int(kv_get(con, "hh_login_fails", "0") or 0) + 1
     kv_set(con, "hh_login_fails", str(n))
     if n >= 2:
-        bot.alert_once("hh_login", tr("🔑 <b>Слетел вход в hh.ru</b>. Отклики, ответы HR и напоминания на hh остановлены. Войти заново: /setup → «Войти в hh», код из SMS пришлёте сюда."))
+        telegram.alert_once("hh_login", tr("🔑 <b>Слетел вход в hh.ru</b>. Отклики, ответы HR и напоминания на hh остановлены. Войти заново: /setup → «Войти в hh», код из SMS пришлёте сюда."))
     return False
 
 
@@ -589,7 +575,7 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
     if drafts:
         wait.append(tr("💬 Ответы HR на подтверждение: {p0}", p0=drafts))
     if stats.get("chats_need_you"):
-        items = "\n".join(f"   • {bot.esc(x)}" for x in stats["chats_need_you"][:10])
+        items = "\n".join(f"   • {telegram.esc(x)}" for x in stats["chats_need_you"][:10])
         wait.append(tr("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n") + items)
     lines.append(tr("\n<b>Ждёт вас</b>\n") + ("\n".join(wait) if wait else tr("ничего")))
 
@@ -599,7 +585,7 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
         news = tr(" (за прогон: +{p0} приглаш., +{p1} отказ.)", p0=stats.get('hh_new_invitations', 0), p1=stats.get('hh_new_discards', 0))
     lines.append(tr("\n<b>Ответы на hh</b>\nБез ответа {p0} · приглашений {p1} · отказов {p2}{p3}", p0=st.get('response', 0), p1=st.get('invitation', 0) + st.get('interview', 0), p2=st.get('discard', 0), p3=news))
     if errors:
-        lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {bot.esc(e)}" for e in errors[:12]))
+        lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {telegram.esc(e)}" for e in errors[:12]))
     return "\n".join(lines)
 
 
@@ -628,7 +614,7 @@ def for_each_profile(fn, args) -> None:
 
 
 def cmd_run(args) -> None:
-    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600 and _pid_alive(LOCK.read_text().strip()):
+    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600 and pid_alive(LOCK.read_text().strip()):
         log.warning("уже идёт другой запуск (%s)", LOCK)
         return
     LOCK.write_text(str(os.getpid()))
@@ -645,7 +631,7 @@ def cmd_run(args) -> None:
     crash_tb: str | None = None
     try:
         try:
-            bot.process_updates()
+            bot_cmd.process_updates()
         except Exception as e:  # noqa: BLE001
             log.warning("bot updates: %s", e)
         hh_tool = None
@@ -687,7 +673,7 @@ def cmd_run(args) -> None:
         text = summary(stats, errors, args.dry_run, took)
         print(text)
         if args.cmd == "run":
-            bot.send(text)
+            telegram.send(text)
         con.execute("UPDATE runs SET finished_at=?, stats=?, errors=? WHERE id=?",
                     (now_iso(), json.dumps(stats, ensure_ascii=False), json.dumps(errors, ensure_ascii=False), run_id))
         con.commit()

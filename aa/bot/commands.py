@@ -12,11 +12,12 @@ import threading
 import time
 
 
-from aa import bot
 from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env, now_iso, set_env, set_status
 from aa.i18n import N_, tr
 
-from aa.bot.queue import _menu_callback, _menu_edit, _menu_items, chat_card, forms_howto, menu_view, send_menu, vacancy_card
+from aa.bot.cards import chat_card, forms_howto, vacancy_card
+from aa.bot.queue import _menu_callback, _menu_edit, _menu_items, menu_view, send_menu
+from aa import telegram
 
 log = logging.getLogger("aa.bot")
 
@@ -71,9 +72,9 @@ def awaiting(kind: str, secret: Callable = lambda key: False, exclusive: bool = 
 
 def _delete_message(m: dict) -> None:
     try:
-        bot.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+        telegram.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
     except Exception:  # noqa: BLE001
-        bot.send(tr("Не смог удалить сообщение с секретом, удалите его сами."))
+        telegram.send(tr("Не смог удалить сообщение с секретом, удалите его сами."))
 
 
 # ------------------------------------------------------------------ кнопки
@@ -167,7 +168,7 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         con.execute("UPDATE chat_replies SET answer=?, status='pending' WHERE chat_id=? AND message_id=?", (answer,) + where)
         con.commit()
         body, buttons = chat_card(con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?", where).fetchone())
-        bot.send(body, buttons)
+        telegram.send(body, buttons)
         return tr("✍️ черновик готов")
     if action == "send":
         from aa.apply import hh
@@ -187,9 +188,9 @@ def handle_callback(cb: dict) -> None:
     if note is None:
         return
     try:
-        bot.api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190])
+        telegram.api("answerCallbackQuery", callback_query_id=cb["id"], text=note[:190])
         if note and msg and not note.startswith("✏️"):
-            bot.api("editMessageReplyMarkup", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
+            telegram.api("editMessageReplyMarkup", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
                  reply_markup={"inline_keyboard": [[{"text": note[:60], "callback_data": "noop"}]]})
     except Exception as e:  # noqa: BLE001
         log.warning("callback reply: %s", e)
@@ -204,8 +205,8 @@ def run_in_progress() -> str:
     if not lock.exists() or time.time() - lock.stat().st_mtime > 3 * 3600:
         return ""
     try:
-        from aa.pipeline import _pid_alive
-        if not _pid_alive(lock.read_text().strip()):
+        from aa.core import pid_alive
+        if not pid_alive(lock.read_text().strip()):
             return ""
     except Exception:  # noqa: BLE001
         pass
@@ -217,11 +218,11 @@ def run_in_progress() -> str:
 def _cmd_run(m, text, con):
     started = run_in_progress()
     if started:
-        bot.send(tr("⏳ Поиск уже идёт, начат в {p0} МСК. Отчёт придёт по завершении.", p0=started))
+        telegram.send(tr("⏳ Поиск уже идёт, начат в {p0} МСК. Отчёт придёт по завершении.", p0=started))
         return
     subprocess.Popen([sys.executable, str(ROOT / "run.py"), "run"], cwd=ROOT,
                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    bot.send(tr("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении."))
+    telegram.send(tr("🚀 Запускаю поиск и отклики. Отчёт придёт по завершении."))
 
 
 @command("/queue")
@@ -233,24 +234,24 @@ def _cmd_queue(m, text, con):
 def _cmd_forms(m, text, con):
     """Формы на сайтах: та же очередь с фильтром «Формы» и подсказкой, как заполнить их в Chrome."""
     text, buttons = menu_view("f", 0, tr("{p0}\n\n", p0=forms_howto()))
-    bot.send(text, buttons)
+    telegram.send(text, buttons)
 
 
 @command("/menu")
 def _cmd_main(m, text, con):
-    bot.send(*main_view(con))
+    telegram.send(*main_view(con))
 
 
 @command("/accounts")
 def _cmd_accounts(m, text, con):
     from aa.bot import setup_wizard
-    bot.send(*setup_wizard.accounts())
+    telegram.send(*setup_wizard.accounts())
 
 
 @command("/settings")
 def _cmd_settings(m, text, con):
     from aa.bot import setup_wizard
-    bot.send(*setup_wizard.settings())
+    telegram.send(*setup_wizard.settings())
 
 
 MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: что ждёт вас")), ("profiles", N_("Профиль: что ищем, о себе, рассылки")),
@@ -260,7 +261,7 @@ MAIN_COMMANDS = (("menu", N_("Главное")), ("queue", N_("Очередь: �
 def set_commands() -> None:
     """Список команд в меню Telegram (кнопка «Меню» и подсказки при наборе /). Остальные команды работают."""
     try:
-        bot.api("setMyCommands", commands=[{"command": c, "description": tr(d)} for c, d in MAIN_COMMANDS])
+        telegram.api("setMyCommands", commands=[{"command": c, "description": tr(d)} for c, d in MAIN_COMMANDS])
     except Exception as e:  # noqa: BLE001
         log.warning("setMyCommands: %s", e)
 
@@ -276,7 +277,7 @@ def main_view(con) -> tuple[str, list]:
     from aa import profiles
     live = bool(load_config().get("mode", {}).get("live", False))
     lines = ["🏠 <b>AutoApply</b>",
-             tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=bot.esc(profiles.active(con)),
+             tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=telegram.esc(profiles.active(con)),
                 p1=tr("🚀 боевой") if live else tr("🧪 пробный"))]
     run = con.execute("SELECT started_at, stats, errors FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
     if run:
@@ -324,14 +325,14 @@ def _cmd_salary(m, text, con):
     from aa.scoring import salary
     codes = [c.upper() for c in re.findall(r"\b[A-Za-z]{2}\b", text[7:])]
     if codes:
-        bot.send(tr("💰 Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(codes)))
+        telegram.send(tr("💰 Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(codes)))
         threading.Thread(target=salary.set_countries, args=(load_config(), codes), daemon=True).start()
         return
     if (kv_get(con, "await_edit") or "").startswith("k:"):
         kv_set(con, "await_edit", "")
     txt = salary.propose(load_config(), con, force=True)
     if not kv_get(con, "salary_pending"):
-        bot.send(txt)
+        telegram.send(txt)
 
 
 @command("/manual")
@@ -346,7 +347,7 @@ def _cmd_letter(m, text, con):
     row = con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (rid,)).fetchone()
     if row:
         body, buttons = vacancy_card(row)
-        bot.send(body, buttons)
+        telegram.send(body, buttons)
 
 
 @command("/ai", "/claude", "/new")   # /claude: прежнее имя, работает как синоним
@@ -354,7 +355,7 @@ def _cmd_claude(m, text, con):
     task = text.split(maxsplit=1)[1] if " " in text else ""
     new = text.startswith(("/claude_new", "/ai_new", "/new"))
     if not task:
-        bot.send(tr("Напишите задачу: <code>/ai обнови список каналов</code>. Новый разговор — /new &lt;задача&gt;."))
+        telegram.send(tr("Напишите задачу: <code>/ai обнови список каналов</code>. Новый разговор — /new &lt;задача&gt;."))
         return
     start_claude(task, new)
 
@@ -372,14 +373,14 @@ def stats_view(con, days: int = 7) -> tuple[str, list]:
 
 @command("/stats", "/insights")   # /insights: прежняя отдельная команда, теперь та же статистика
 def _cmd_stats(m, text, con):
-    bot.send(*stats_view(con, 60 if text.startswith("/insights") else 7))
+    telegram.send(*stats_view(con, 60 if text.startswith("/insights") else 7))
 
 
 @callback("st")
 def _cb_stats(cb, action, key, con):
     if action == "advice":
         from aa import insights
-        threading.Thread(target=lambda: bot.send(insights.advice(con=None, days=int(key or 60)) or
+        threading.Thread(target=lambda: telegram.send(insights.advice(con=None, days=int(key or 60)) or
                                              tr("Советов пока нет: мало приглашений.")), daemon=True).start()
         return tr("⏳ смотрю, что поправить, до минуты")
     if action.isdigit() and cb.get("message"):
@@ -393,9 +394,9 @@ def _cmd_prep(m, text, con):
     from aa.apply import interview
     rows = interview.invited(con)
     if not rows:
-        bot.send(tr("🎯 Приглашений пока нет. Когда придёт приглашение (hh или письмо), бот сам пришлёт справку к собеседованию."))
+        telegram.send(tr("🎯 Приглашений пока нет. Когда придёт приглашение (hh или письмо), бот сам пришлёт справку к собеседованию."))
         return
-    bot.send(tr("🎯 <b>Приглашения</b>: выберите, к какому собеседованию подготовиться."),
+    telegram.send(tr("🎯 <b>Приглашения</b>: выберите, к какому собеседованию подготовиться."),
          [[(f"{r['title'][:40]} — {(r['company'] or '')[:20]}", f"ip:go:{r['rowid']}")] for r in rows[:10]])
 
 
@@ -413,7 +414,7 @@ def _cb_prep(cb, action, key, con):
         return tr("не найдено")
     old = kv_get(con, f"interview_prep:{row['id']}", "")
     if old and action == "go":
-        bot.send(interview.text(row, json.loads(old)), [[(tr("🔄 Обновить"), f"ip:new:{row['rowid']}")]])
+        telegram.send(interview.text(row, json.loads(old)), [[(tr("🔄 Обновить"), f"ip:new:{row['rowid']}")]])
         return ""
     threading.Thread(target=interview.prepare, args=(row["id"], True), daemon=True).start()
     return tr("⏳ готовлю справку, до пары минут")
@@ -428,7 +429,7 @@ def _cmd_facts(m, text, con):
 @command("/profiles")
 def _cmd_profiles(m, text, con):
     from aa.bot.screens import profile_view
-    bot.send(*profile_view(con))
+    telegram.send(*profile_view(con))
 
 
 @command("/profile")
@@ -445,12 +446,12 @@ def _cmd_alerts(m, text, con):
         threading.Thread(target=profile_wizard.suggest_alerts, daemon=True).start()
     elif arg in ("on", "off"):
         subscribe.set_consent(arg == "on", con)
-        bot.send(tr("📬 Подписки на рассылки вакансий ботом разрешены: оформлю на подобранных площадках, где не нужен аккаунт. В форму ввожу почту и, если требуется, имя и фамилию.")
+        telegram.send(tr("📬 Подписки на рассылки вакансий ботом разрешены: оформлю на подобранных площадках, где не нужен аккаунт. В форму ввожу почту и, если требуется, имя и фамилию.")
              if arg == "on" else tr("📬 Подписки ботом выключены. Оформленные рассылки остаются, отписаться можно по ссылке в письме."))
         if arg == "on":
             threading.Thread(target=subscribe.tick, daemon=True).start()
     else:
-        bot.send(profile_wizard.status())
+        telegram.send(profile_wizard.status())
 
 
 @command("/setup")
@@ -489,7 +490,7 @@ def live_text(con) -> tuple[str, list]:
 
 @command("/live")
 def _cmd_live(m, text, con):
-    bot.send(*live_text(con))
+    telegram.send(*live_text(con))
 
 
 @callback("ai")
@@ -510,7 +511,7 @@ def _cb_ai(cb, action, key, con):
 @callback("lv")
 def _cb_live(cb, action, key, con):
     if action == "ask":
-        bot.send(tr(LIVE_WARNING), [[(tr("✅ Да, включить"), "lv:on:"), (tr("Отмена"), "lv:cancel:")]])
+        telegram.send(tr(LIVE_WARNING), [[(tr("✅ Да, включить"), "lv:on:"), (tr("Отмена"), "lv:cancel:")]])
         return ""
     if action == "on":
         kv_set(con, "mode_live", "1")
@@ -536,7 +537,7 @@ def _cmd_lang(m, text, con):
             row = []
     if row:
         rows.append(row)
-    bot.send(tr("🌐 Язык интерфейса бота (письма работодателям пишутся на языке вакансии):"), rows)
+    telegram.send(tr("🌐 Язык интерфейса бота (письма работодателям пишутся на языке вакансии):"), rows)
 
 
 @callback("l")
@@ -554,14 +555,14 @@ def _lang_ready(code: str) -> None:
     n = i18n.missing(code)
     if not n:
         set_commands()
-        bot.send(tr("✅ Язык интерфейса: {p0}", p0=i18n.LANGS[code]))
+        telegram.send(tr("✅ Язык интерфейса: {p0}", p0=i18n.LANGS[code]))
         return
-    bot.send(tr("🌐 Готовлю перевод интерфейса: {p0} строк, это несколько минут. Пока сообщения будут по-русски.", p0=n))
+    telegram.send(tr("🌐 Готовлю перевод интерфейса: {p0} строк, это несколько минут. Пока сообщения будут по-русски.", p0=n))
 
     def job():
         done, failed = i18n.build(code)
         set_commands()
-        bot.send(tr("✅ Интерфейс переведён: {p0}. Строк: {p1}{p2}.", p0=i18n.LANGS[code], p1=done,
+        telegram.send(tr("✅ Интерфейс переведён: {p0}. Строк: {p1}{p2}.", p0=i18n.LANGS[code], p1=done,
                 p2=tr(", не удалось {p0} (останутся по-русски)", p0=failed) if failed else ""))
     threading.Thread(target=job, daemon=True).start()
 
@@ -572,8 +573,8 @@ def _cmd_start(m, text, con):
     from aa.bot import setup_wizard
     i18n.detect((m.get("from") or {}).get("language_code"), con)
     set_commands()
-    bot.send(tr(START_TEXT))
-    bot.send(*main_view(con))
+    telegram.send(tr(START_TEXT))
+    telegram.send(*main_view(con))
     setup_wizard.start()
 
 
@@ -604,15 +605,15 @@ def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить �
     err = salary.on_key(text)
     if err:
         kv_set(con, "await_edit", f"k:{key}")
-        bot.send(err)
+        telegram.send(err)
         return
     countries = [c for c in salary.targets(load_config(), con) if c in salary.ADZUNA] or [
         c for c in key.split(",") if c in salary.ADZUNA]
     if not countries:
-        bot.send(tr("🔑 Ключ Adzuna сохранён. У активного профиля нет зарубежных стран поиска, поэтому сейчас он не используется. "
+        telegram.send(tr("🔑 Ключ Adzuna сохранён. У активного профиля нет зарубежных стран поиска, поэтому сейчас он не используется. "
                 "Он включится сам для профиля со странами, где есть Adzuna, или после /salary NL DE."))
         return
-    bot.send(tr("🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(countries)))
+    telegram.send(tr("🔑 Ключ Adzuna сохранён. Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(countries)))
     threading.Thread(target=salary.set_countries, args=(load_config(), countries), daemon=True).start()
 
 
@@ -620,18 +621,18 @@ def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить �
 def _aw_form_answer(m, key, text, con):   # правка ответа в черновике анкеты: «7: новый ответ»
     mm = re.match(r"\s*№?\s*(\d+)\s*[:.)]\s*(.+)", text, re.S)
     if not mm:
-        bot.send(tr("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ»."))
+        telegram.send(tr("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ»."))
         return
     from aa.apply import hr_forms
     kv_set(con, "await_edit", f"f:{key}")   # режим остаётся: можно прислать следующую правку
-    bot.send(hr_forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
+    telegram.send(hr_forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
          + tr(". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету»."))
 
 
 @awaiting("s")
 def _aw_salary(m, key, text, con):
     from aa.scoring import salary
-    bot.send(salary.on_text(con, text))
+    telegram.send(salary.on_text(con, text))
 
 
 @awaiting("v")
@@ -639,7 +640,7 @@ def _aw_letter(m, key, text, con):
     con.execute("UPDATE vacancies SET letter=? WHERE rowid=?", (text, key))
     con.commit()
     body, buttons = vacancy_card(con.execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (key,)).fetchone())
-    bot.send(tr("Текст обновлён:\n\n") + body, buttons)
+    telegram.send(tr("Текст обновлён:\n\n") + body, buttons)
 
 
 @awaiting("e")
@@ -648,7 +649,7 @@ def _aw_mail(m, key, text, con):
     con.execute("UPDATE mail_replies SET answer=? WHERE key=?", (text, key))
     con.commit()
     body, buttons = inbox.card(con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone())
-    bot.send(tr("Текст обновлён:\n\n") + body, buttons)
+    telegram.send(tr("Текст обновлён:\n\n") + body, buttons)
 
 
 @awaiting("c")
@@ -658,7 +659,7 @@ def _aw_chat(m, key, text, con):
     con.commit()
     body, buttons = chat_card(con.execute("SELECT * FROM chat_replies WHERE chat_id=? AND message_id=?",
                                           (chat_s, msg_s)).fetchone())
-    bot.send(tr("Текст обновлён:\n\n") + body, buttons)
+    telegram.send(tr("Текст обновлён:\n\n") + body, buttons)
 
 
 # ------------------------------------------------------------------ входящее сообщение
@@ -678,7 +679,7 @@ def handle_text(m: dict) -> None:
             kv_set(con, "await_edit", "")
             site_accounts.on_cookies(m, waiting.split("_", 1)[1])
         else:
-            bot.send(tr("Файлы бот принимает, когда ждёт резюме (/facts) или cookies сайта (/accounts)."))
+            telegram.send(tr("Файлы бот принимает, когда ждёт резюме (/facts) или cookies сайта (/accounts)."))
         return
     for prefix, fn in COMMANDS:
         if text.startswith(prefix):
@@ -690,18 +691,18 @@ def handle_text(m: dict) -> None:
     if spec and text and not text.startswith("/") and not spec.accepts(key, text):
         # ждали ключ, а пришло обычное сообщение: не удалять его и не принимать за ключ
         kv_set(con, "await_edit", "")
-        bot.send(tr("Это не похоже на ключ, поэтому ждать его перестал. Прислать ключ позже: /setup."))
+        telegram.send(tr("Это не похоже на ключ, поэтому ждать его перестал. Прислать ключ позже: /setup."))
         spec, pending = None, ""
     if text and not text.startswith("/") and not (spec and spec.exclusive):
         from aa.apply import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
         note = owner.take_reply(con, (m.get("reply_to_message") or {}).get("message_id"), text)
         if note:
-            bot.send(note)
+            telegram.send(note)
             return
     if kv_get(con, "await_captcha") == "1" and text and not text.startswith("/"):
         kv_set(con, "await_captcha", "")
         kv_set(con, "captcha_answer", text)
-        bot.send(tr("Принял, отправляю капчу."))
+        telegram.send(tr("Принял, отправляю капчу."))
         return
     if spec:
         kv_set(con, "await_edit", "")
@@ -715,7 +716,7 @@ def handle_text(m: dict) -> None:
     url = is_link(text)
     if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/apply/linkadd.py)
         from aa.apply import linkadd
-        bot.send(tr("🔎 Смотрю вакансию по ссылке, это до минуты."))
+        telegram.send(tr("🔎 Смотрю вакансию по ссылке, это до минуты."))
         threading.Thread(target=linkadd.add, args=(url,), daemon=True).start()
         return
     if text and not text.startswith("/"):
@@ -743,7 +744,7 @@ def start_claude(task: str, new: bool) -> None:
         _CLAUDE_LOCK = threading.Lock()
     busy = _CLAUDE_LOCK.locked()
     threading.Thread(target=_claude_locked, args=(task, new), daemon=True).start()
-    bot.send(tr("⏳ Claude занят прошлой задачей, эта следующая в очереди.") if busy else tr("🧠 Взял, думаю..."))
+    telegram.send(tr("⏳ Claude занят прошлой задачей, эта следующая в очереди.") if busy else tr("🧠 Взял, думаю..."))
 
 
 def _claude_locked(task: str, new: bool) -> None:
@@ -759,23 +760,23 @@ def _claude_task(task: str, new: bool) -> None:
                 tools=os.environ.get("AA_CLAUDE_TOOLS", "Read Grep Glob").split(), system=OWNER_ROLE)
     out = (r.text if r.ok else tr("ошибка: {p0}", p0=r.error)).strip() or tr("(пустой ответ)")
     for i in range(0, min(len(out), 16000), 3900):
-        bot.send(bot.esc(out[i:i + 3900]))
+        telegram.send(telegram.esc(out[i:i + 3900]))
 
 
 def process_updates(timeout: int = 0) -> int:
     """Забирает накопившиеся нажатия/сообщения. timeout>0 — long polling."""
     con = db()
     offset = int(kv_get(con, "tg_offset", "0") or 0)
-    updates = bot.api("getUpdates", offset=offset, timeout=timeout, allowed_updates=["message", "callback_query"])
+    updates = telegram.api("getUpdates", offset=offset, timeout=timeout, allowed_updates=["message", "callback_query"])
     for u in updates:
         kv_set(con, "tg_offset", str(u["update_id"] + 1))
         m = u.get("message")
         cb = u.get("callback_query")
         sender = str(((m or cb or {}).get("from") or {}).get("id", ""))
-        if not bot.chat_id() and m and (m.get("text") or "").startswith("/start"):
+        if not telegram.chat_id() and m and (m.get("text") or "").startswith("/start"):
             set_env("TG_CHAT_ID", str(m["chat"]["id"]))
             log.info("TG_CHAT_ID сохранён: %s", m["chat"]["id"])
-        if sender != bot.chat_id():
+        if sender != telegram.chat_id():
             continue  # чужие сообщения игнорируем
         try:
             if cb:
@@ -789,7 +790,7 @@ def process_updates(timeout: int = 0) -> int:
                 log_incident(con, f"бот: {type(e).__name__}: {e}")
             except Exception:  # noqa: BLE001
                 pass
-            bot.send(tr("😕 Не получилось обработать это сообщение. Попробуйте ещё раз; если повторится, ошибка уже "
+            telegram.send(tr("😕 Не получилось обработать это сообщение. Попробуйте ещё раз; если повторится, ошибка уже "
                     "записана в журнал. Главное: /menu"))
     return len(updates)
 

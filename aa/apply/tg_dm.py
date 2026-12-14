@@ -18,6 +18,7 @@ from pathlib import Path
 from aa.core import ROOT, SECRETS, db, kv_get, kv_set, now_iso, set_status
 from aa.i18n import tr
 from aa import llm
+from aa import telegram
 
 log = logging.getLogger("aa.apply.tg_dm")
 MSK = timezone(timedelta(hours=3))
@@ -279,8 +280,7 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
             set_status(con, r["id"], "tg_auto", r["status_reason"] or "")
             kv_set(con, "dm_pause_until", str(time.time() + 86400))
             errors.append(f"Telegram ограничил отправку ({type(e).__name__}) — автоотклики в TG на паузе 24 ч")
-            from aa import bot
-            bot.send(tr("⚠️ Telegram ограничил отправку сообщений ({p0}). Автоотклики в TG на паузе 24 часа.", p0=type(e).__name__))
+            telegram.send(tr("⚠️ Telegram ограничил отправку сообщений ({p0}). Автоотклики в TG на паузе 24 часа.", p0=type(e).__name__))
             break
         except SKIPPABLE(tge) as e:
             set_status(con, r["id"], "queued", f"не удалось написать @{user}: {type(e).__name__}")
@@ -300,9 +300,8 @@ def _send_rows(c, con, rows, cfg: dict, stats: dict, errors: list[str], max_now:
             set_status(con, r["id"], "applied", f"написал @{user} в Telegram", applied_at=now_iso())
         sent += 1
         try:
-            from aa import bot
             title = (json.loads(r["brain"] or "{}").get("title") or r["title"] or "")[:100]
-            bot.send(tr("✈️ {p0} @{p1} в Telegram: {p2}", p0=tr('Дополнил в чате с') if more else tr('Написал'), p1=bot.esc(user), p2=bot.esc(title)))
+            telegram.send(tr("✈️ {p0} @{p1} в Telegram: {p2}", p0=tr('Дополнил в чате с') if more else tr('Написал'), p1=telegram.esc(user), p2=telegram.esc(title)))
         except Exception:  # noqa: BLE001
             pass
         time.sleep(random.uniform(20, 60))
@@ -408,7 +407,6 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
     """Рекрутер ответил — отвечаем сами по профилю, владельцу уведомление.
     Оффер, документы, большое тестовое — только алерт. Последнее слово наше — ничего не делаем."""
     import json
-    from aa import bot
     from aa.scoring import brain
     from aa.core import in_work_hours
     ok, why = _can_send(con, cfg)
@@ -445,14 +443,14 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
         last_in = ch["history"].rsplit("\n", 1)[-1][-600:]
         if a.get("needs_human"):
             kv_set(con, ch["_key"], "alerted")
-            bot.send(tr("🙋 <b>Рекрутер @{p0} — нужен ваш ответ</b>: {p1}\n{p2}\n\n<i>{p3}</i>", p0=bot.esc(ch['chat_id']), p1=bot.esc(a.get('why') or ''), p2=bot.esc(ch['vacancy']), p3=bot.esc(last_in)))
+            telegram.send(tr("🙋 <b>Рекрутер @{p0} — нужен ваш ответ</b>: {p1}\n{p2}\n\n<i>{p3}</i>", p0=telegram.esc(ch['chat_id']), p1=telegram.esc(a.get('why') or ''), p2=telegram.esc(ch['vacancy']), p3=telegram.esc(last_in)))
             continue
         if not answer:
             kv_set(con, ch["_key"], "noreply")
             continue
         if not cfg.get("chats", {}).get("auto_reply", True):
             kv_set(con, ch["_key"], "drafted")
-            bot.send(tr("✋ <b>Рекрутёр @{p0} ответил в Telegram</b>: {p1}\n\n<i>{p2}</i>\n\nЧерновик ответа (отправьте сами в чате с рекрутёром):\n<pre>{p3}</pre>", p0=bot.esc(ch['chat_id']), p1=bot.esc(ch['vacancy']), p2=bot.esc(last_in), p3=bot.esc(answer[:1500])))
+            telegram.send(tr("✋ <b>Рекрутёр @{p0} ответил в Telegram</b>: {p1}\n\n<i>{p2}</i>\n\nЧерновик ответа (отправьте сами в чате с рекрутёром):\n<pre>{p3}</pre>", p0=telegram.esc(ch['chat_id']), p1=telegram.esc(ch['vacancy']), p2=telegram.esc(last_in), p3=telegram.esc(answer[:1500])))
             continue
         try:
             c.send_message(ch["chat_id"], answer)
@@ -461,5 +459,5 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
             continue
         kv_set(con, ch["_key"], now_iso())
         stats["dm_replied"] = stats.get("dm_replied", 0) + 1
-        bot.send(tr("🤖 <b>Ответил рекрутеру @{p0}</b>: {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=bot.esc(ch['chat_id']), p1=bot.esc(ch['vacancy']), p2=bot.esc(last_in), p3=bot.esc(answer[:900])))
+        telegram.send(tr("🤖 <b>Ответил рекрутеру @{p0}</b>: {p1}\n\n<i>{p2}</i>\n\n➡️ {p3}", p0=telegram.esc(ch['chat_id']), p1=telegram.esc(ch['vacancy']), p2=telegram.esc(last_in), p3=telegram.esc(answer[:900])))
         time.sleep(random.uniform(20, 60))

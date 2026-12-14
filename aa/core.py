@@ -355,3 +355,20 @@ def apply_route(row) -> str:
     if EMAIL_RE.search(contact):
         return "email"
     return "none"
+
+
+def pid_alive(pid: str) -> bool:
+    """Lock от упавшего процесса (обрыв сети, сон ноутбука) не должен блокировать следующие прогоны."""
+    try:
+        pid_i = int(pid)
+    except ValueError:
+        return False
+    if os.name == "nt":
+        import subprocess
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid_i}", "/NH"], capture_output=True, text=True, errors="replace").stdout
+        return str(pid_i) in out
+    try:
+        os.kill(pid_i, 0)
+        return True
+    except OSError:
+        return False

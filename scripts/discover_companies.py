@@ -24,11 +24,11 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from aa import bot  # noqa: E402
 from aa import platforms  # noqa: E402
 from aa.collectors.ats import ATS_LINE, AtsTitle
 from aa.core import ROOT, db, kv_get, kv_set, load_config, load_env  # noqa: E402
 from aa.i18n import tr  # noqa: E402
+from aa import telegram
 
 log = logging.getLogger("aa.discover_companies")
 VACANCY_BUDGET = 300   # вакансий к оценке от новых компаний за запуск (после быстрого разбора; ~20 вызовов на оценку)
@@ -272,12 +272,12 @@ def main() -> None:
         tmp.write_text(text.rstrip("\n") + "\n" + "\n".join(lines) + "\n", encoding="utf-8")
         tmp.replace(p)
     if added or off:
-        bot.send((tr("🏢 <b>Новые компании для откликов через сайт</b>: ") + ", ".join(
-            f"{bot.esc(it['name'])} ({n})" for it, _, n in added)
+        telegram.send((tr("🏢 <b>Новые компании для откликов через сайт</b>: ") + ", ".join(
+            f"{telegram.esc(it['name'])} ({n})" for it, _, n in added)
             + tr("\nВакансий к оценке: {p0}. Всего компаний: {p1}.", p0=used, p1=len(have) + len(added))
             + (tr(" Ещё подходят и ждут очереди: {p0}, подбор продолжится завтра.", p0=len(pending)) if pending else "")
             if added else "")
-            + (tr("\n🧹 Отключены компании без толку за {p0} дней: {p1}", p0=YIELD_DAYS, p1=bot.esc(", ".join(off))) if off else ""))
+            + (tr("\n🧹 Отключены компании без толку за {p0} дней: {p1}", p0=YIELD_DAYS, p1=telegram.esc(", ".join(off))) if off else ""))
 
 
 if __name__ == "__main__":

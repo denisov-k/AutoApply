@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from aa.core import SECRETS, db, kv_get, kv_set
 from aa.i18n import tr
 from aa import llm
+from aa import telegram
 
 log = logging.getLogger("aa.scoring.salary")
 EVERY_DAYS = 30
@@ -284,12 +285,11 @@ def remind_key(countries: list[str]) -> None:
 
 
 def ask_key(countries: list[str]) -> None:
-    from aa import bot
     con = db()
     kv_set(con, "await_edit", "k:" + ",".join(countries))
     head = (tr("🔑 Вакансии и зарплаты по {p0} берутся из Adzuna, нужен ключ.", p0=', '.join(countries)) if countries
             else tr("🔑 Для вакансий и зарплат за рубежом нужен ключ Adzuna."))
-    bot.send(head + "\n" + tr("Adzuna платный: после регистрации 25 тестовых запросов, дальше подписка с картой (цены видны в кабинете после ввода карты). Один сбор по стране тратит 1-2 запроса на каждый поисковый запрос.\n1. Зарегистрируйтесь на developer.adzuna.com и подтвердите почту.\n2. В Dashboard → API Access Details скопируйте Application ID и Application Key.\n3. Пришлите их сюда одним сообщением через пробел: «app_id app_key».\nКлюч сохраню на сервере в secrets/, а сообщение с ним удалю из чата. Отказаться: /salary без стран (порог по этим странам будет из config.toml)."))
+    telegram.send(head + "\n" + tr("Adzuna платный: после регистрации 25 тестовых запросов, дальше подписка с картой (цены видны в кабинете после ввода карты). Один сбор по стране тратит 1-2 запроса на каждый поисковый запрос.\n1. Зарегистрируйтесь на developer.adzuna.com и подтвердите почту.\n2. В Dashboard → API Access Details скопируйте Application ID и Application Key.\n3. Пришлите их сюда одним сообщением через пробел: «app_id app_key».\nКлюч сохраню на сервере в secrets/, а сообщение с ним удалю из чата. Отказаться: /salary без стран (порог по этим странам будет из config.toml)."))
 
 
 def on_key(text: str) -> str:
@@ -309,7 +309,6 @@ def on_key(text: str) -> str:
 
 def set_countries(cfg: dict, countries: list[str]) -> None:
     """Сохранить страны, собрать по ним вакансии и прислать предложение. Идёт в фоне (из бота)."""
-    from aa import bot
     con = db()
     kv_set(con, "salary_countries", json.dumps(countries))
     notes, need_key = [], []
@@ -326,19 +325,18 @@ def set_countries(cfg: dict, countries: list[str]) -> None:
     kv_set(con, "salary_asked", json.dumps(sorted(asked | (set(countries) - set(need_key)))))
     text = propose(cfg, con, force=True, only=[c for c in countries if c not in need_key])
     if notes or not kv_get(con, "salary_pending"):
-        bot.send("\n".join(notes) + ("\n\n" + text if not kv_get(con, "salary_pending") else ""))
+        telegram.send("\n".join(notes) + ("\n\n" + text if not kv_get(con, "salary_pending") else ""))
     if need_key:
         ask_key(need_key)
 
 
 def tick(cfg: dict) -> None:
     """Из run: предложить пороги, как только есть данные, для новой страны и раз в 30 дней; через 3 дня без ответа применить."""
-    from aa import bot
     con = db()
     pend = json.loads(kv_get(con, "salary_pending", "") or "{}")
     if pend and time.time() - pend.get("at", 0) > AUTO_APPLY_DAYS * 86400:
         _apply(con, pend["floors"])
-        bot.send(tr("💰 Ответа не было, поставил пороги зарплаты по рынку:\n") + _lines(pend["floors"]) + tr("\nИзменить: /salary"))
+        telegram.send(tr("💰 Ответа не было, поставил пороги зарплаты по рынку:\n") + _lines(pend["floors"]) + tr("\nИзменить: /salary"))
         return
     if pend or time.time() - float(kv_get(con, "salary_checked_at", "0") or 0) < 86400:
         return
@@ -365,7 +363,6 @@ def tick(cfg: dict) -> None:
 
 def propose(cfg: dict, con=None, force: bool = False, only: list[str] | None = None) -> str:
     """Посчитать пороги по рынкам и прислать предложение в бот. Возвращает текст (для /salary)."""
-    from aa import bot
     con = con or db()
     m = market(cfg, con)
     if only is not None:
@@ -387,7 +384,7 @@ def propose(cfg: dict, con=None, force: bool = False, only: list[str] | None = N
         return tr("💰 Пороги совпадают с рынком:\n") + _lines(new)
     kv_set(con, "salary_pending", json.dumps({"floors": new, "at": time.time()}))
     text = (tr("💰 <b>Пороги зарплаты по рынку</b>, ₽ в месяц, верх вилки\nПорог: нижняя четверть вилок вашей профессии, отдельно по странам.\n\nСейчас:\n") + _lines(now) + tr("\n\nПо рынку:\n") + _lines(new, m) + tr("\n\n{p0}\n\nПоставить по рынку? Или пришлите свои цифры, по строке на страну: «RU 250000 / 300000».\nБез ответа через {p1} дня поставлю цифры по рынку.", p0=default, p1=AUTO_APPLY_DAYS))
-    bot.send(text, [[(tr("✅ Поставить"), "s:apply:"), (tr("Оставить как есть"), "s:keep:"), (tr("✏️ Свои цифры"), "s:edit:")]])
+    telegram.send(text, [[(tr("✅ Поставить"), "s:apply:"), (tr("Оставить как есть"), "s:keep:"), (tr("✏️ Свои цифры"), "s:edit:")]])
     return text
 
 

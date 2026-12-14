@@ -14,6 +14,7 @@ from datetime import date
 
 from aa.core import ROOT, db, kv_get, kv_set
 from aa.i18n import tr
+from aa import telegram
 
 ANSWERS = ROOT / "profile" / "answers.md"
 SKIP_RE = re.compile(r"^\s*(пропусти\w*|skip|не отвеча\w*|не знаю)\s*\.?\s*$", re.I)
@@ -44,12 +45,11 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
         scope: str = tr("везде"), timeout: int = 540) -> str | None:
     """Спросить владельца и ждать ответ до timeout секунд. None: ответа нет (вопрос остаётся открытым,
     поздний ответ реплаем всё равно запишется). "SKIP": владелец сказал пропустить форму."""
-    from aa import bot
-    head = tr("❓ <b>Вопрос из формы</b>{p0}\n\n", p0=': ' + bot.esc(form) if form else '')
+    head = tr("❓ <b>Вопрос из формы</b>{p0}\n\n", p0=': ' + telegram.esc(form) if form else '')
     tail = (tr("\n\n<i>Ответьте текстом. Запомню и больше не спрошу. «пропусти»: пропустить эту форму.</i>") if save
             else tr("\n\n<i>Ответьте текстом в течение нескольких минут. «пропусти»: пропустить форму.</i>"))
-    body = head + bot.esc(question) + tail
-    mid = bot.send_photo(photo, body, html_caption=True) if photo else bot.send(body)
+    body = head + telegram.esc(question) + tail
+    mid = telegram.send_photo(photo, body, html_caption=True) if photo else telegram.send(body)
     if not mid:
         return None
     con = db()

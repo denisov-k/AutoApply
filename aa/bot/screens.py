@@ -73,10 +73,10 @@ def ai_view(con) -> tuple[str, list]:
 
 
 def view(name: str, con) -> tuple[str, list] | None:
-    from aa import bot
+    from aa.bot import commands
     from aa.bot import setup_wizard
     if name == "main":
-        return bot.main_view(con)
+        return commands.main_view(con)
     if name == "profile":
         return profile_view(con)
     if name == "profiles":

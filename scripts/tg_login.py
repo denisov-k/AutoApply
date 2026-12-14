@@ -16,9 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aa.core import db, kv_get, kv_set, load_env  # noqa: E402
 
 load_env()
-from aa import bot
 from aa.apply import tg_dm  # noqa: E402
 from aa.i18n import tr  # noqa: E402
+from aa import telegram
 from telethon import errors  # noqa: E402
 
 BOT = "--bot" in sys.argv
@@ -26,7 +26,7 @@ BOT = "--bot" in sys.argv
 
 def say(text: str) -> None:
     if text:
-        bot.send(text) if BOT else print(text)
+        telegram.send(text) if BOT else print(text)
 
 
 def show_qr(url: str):
@@ -39,7 +39,7 @@ def show_qr(url: str):
         return None
     buf = io.BytesIO()
     qrcode.make(url).save(buf, format="PNG")
-    return bot.send_photo(buf.getvalue(), tr("Telegram на телефоне: Настройки → Устройства → Подключить устройство, отсканируйте этот код. Он действует 2 минуты."))
+    return telegram.send_photo(buf.getvalue(), tr("Telegram на телефоне: Настройки → Устройства → Подключить устройство, отсканируйте этот код. Он действует 2 минуты."))
 
 
 def ask_password() -> str:
@@ -48,7 +48,7 @@ def ask_password() -> str:
     con = db()
     kv_set(con, "setup_tg_2fa", "")
     kv_set(con, "await_edit", "w:tg_2fa")
-    bot.send(tr("🔐 У аккаунта включена двухэтапная проверка. Пришлите облачный пароль Telegram, сообщение с ним я удалю из чата. Жду 5 минут."))
+    telegram.send(tr("🔐 У аккаунта включена двухэтапная проверка. Пришлите облачный пароль Telegram, сообщение с ним я удалю из чата. Жду 5 минут."))
     for _ in range(150):
         pw = kv_get(con, "setup_tg_2fa", "")
         if pw:
@@ -61,7 +61,7 @@ def ask_password() -> str:
 def drop(mid) -> None:
     if BOT and mid:
         try:
-            bot.api("deleteMessage", chat_id=bot.chat_id(), message_id=mid)
+            telegram.api("deleteMessage", chat_id=telegram.chat_id(), message_id=mid)
         except Exception:  # noqa: BLE001
             pass
 

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from aa.core import db, kv_get, kv_set
 from aa.i18n import tr
+from aa import telegram
 
 log = logging.getLogger("aa.apply.interview")
 MSK = timezone(timedelta(hours=3))
@@ -59,7 +60,7 @@ def _chat(con, row) -> str:
 
 def prepare(vid: str, fresh: bool = False, notify: bool = True) -> dict | None:
     """Справка по вакансии vid (vacancies.id). Возвращает данные справки или None."""
-    from aa import bot, llm
+    from aa import llm
     from aa.scoring import brain
     con = db()
     if not fresh:
@@ -80,13 +81,13 @@ def prepare(vid: str, fresh: bool = False, notify: bool = True) -> dict | None:
     if not isinstance(data, dict):
         log.warning("подготовка %s: %s", vid, r.error if not r.ok else "нет JSON")
         if notify:
-            bot.send(tr("😕 Не получилось подготовить справку к собеседованию: {p0}. Попробуйте ещё раз: /prep",
+            telegram.send(tr("😕 Не получилось подготовить справку к собеседованию: {p0}. Попробуйте ещё раз: /prep",
                         p0=html.escape(row["title"][:80])))
         return None
     kv_set(con, f"interview_prep:{vid}", json.dumps(data, ensure_ascii=False))
     _schedule(con, vid, data.get("when") or "", row)
     if notify:
-        bot.send(text(row, data), [[(tr("🔄 Обновить"), f"ip:new:{row['rowid']}")]])
+        telegram.send(text(row, data), [[(tr("🔄 Обновить"), f"ip:new:{row['rowid']}")]])
     return data
 
 
@@ -116,7 +117,6 @@ def _schedule(con, vid: str, when: str, row) -> None:
 
 def remind() -> None:
     """Из watch: напоминание в 09:00 МСК в день собеседования и за час до него."""
-    from aa import bot
     con = db()
     items = json.loads(kv_get(con, "interview_reminders", "") or "[]")
     now, keep, changed = datetime.now(MSK), [], False
@@ -128,7 +128,7 @@ def remind() -> None:
         morning = at.replace(hour=9, minute=0)
         for kind, when in (("morning", morning), ("hour", at - timedelta(hours=1))):
             if kind not in x["sent"] and when <= now < at and not (kind == "morning" and at - now < timedelta(hours=1)):
-                bot.send(tr("⏰ <b>Собеседование {p0}</b> в {p1} МСК: {p2} — {p3}. Справка: /prep",
+                telegram.send(tr("⏰ <b>Собеседование {p0}</b> в {p1} МСК: {p2} — {p3}. Справка: /prep",
                             p0=tr("сегодня") if kind == "morning" else tr("через час"), p1=at.strftime("%H:%M"),
                             p2=html.escape(x["title"]), p3=html.escape(x["company"])))
                 x["sent"].append(kind)

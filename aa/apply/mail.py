@@ -21,6 +21,7 @@ from email.utils import formataddr, formatdate, make_msgid
 
 from aa.core import EMAIL_RE, apply_route, db, now_iso, set_status
 from aa.i18n import tr
+from aa import telegram
 
 log = logging.getLogger("aa.apply.mail")
 MAX_PER_TICK = 3  # писем за один проход watch (каждые 15 минут)
@@ -184,14 +185,13 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
     rows = con.execute("SELECT rowid,* FROM vacancies WHERE status='mail_auto' ORDER BY score DESC LIMIT ?", (MAX_PER_TICK,)).fetchall()
     if not rows:
         return
-    from aa import bot
     try:
         smtp = connect()
     except Exception as e:  # noqa: BLE001
         errors.append(f"почта: вход не удался ({type(e).__name__})")
-        bot.alert_once("smtp_login", tr("⚠️ Не удалось войти в почту для отправки откликов. Проверьте пароль приложения: scripts/mail_setup.py"))
+        telegram.alert_once("smtp_login", tr("⚠️ Не удалось войти в почту для отправки откликов. Проверьте пароль приложения: scripts/mail_setup.py"))
         return
-    bot.alert_clear("smtp_login")
+    telegram.alert_clear("smtp_login")
     sent = 0
     try:
         for r in rows:
@@ -215,7 +215,7 @@ def send_pending(cfg: dict, stats: dict, errors: list[str]) -> None:
             set_status(con, r["id"], "applied", f"написал на почту {to}", applied_at=now_iso())
             sent += 1
             title = (json.loads(r["brain"] or "{}").get("title") or r["title"] or "")[:100]
-            bot.send(tr("📧 Отправил письмо на {p0}: {p1}", p0=bot.esc(to), p1=bot.esc(title)))
+            telegram.send(tr("📧 Отправил письмо на {p0}: {p1}", p0=telegram.esc(to), p1=telegram.esc(title)))
             time.sleep(5)
     finally:
         try:

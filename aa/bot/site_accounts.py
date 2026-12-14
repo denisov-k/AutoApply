@@ -18,6 +18,7 @@ import httpx
 
 from aa.core import WORK_DIR, db, kv_get, kv_set
 from aa.i18n import N_, tr
+from aa import telegram
 
 SITES = {"habr": N_("Хабр Карьера"), "getmatch": N_("getmatch")}
 COOKIE_HOWTO = N_("🍪 <b>Вход в {p0}</b>: сайт показывает капчу при входе, поэтому войдите в своём Chrome, затем выгрузите "
@@ -39,46 +40,42 @@ def status(site: str) -> dict | None:
 
 def check_all(notify: bool = True) -> None:
     """Проверить входы на все сайты (запускает браузер, до минуты на сайт)."""
-    from aa import bot
     from aa.apply import webforms
     if webforms.busy():
         if notify:
-            bot.send(tr("Браузер сервера сейчас занят формами, проверю входы позже: /accounts"))
+            telegram.send(tr("Браузер сервера сейчас занят формами, проверю входы позже: /accounts"))
         return
     for site in SITES:
         webforms.site_login("check", site)
     if notify:
         from aa.bot.setup_wizard import accounts
-        bot.send(*accounts())
+        telegram.send(*accounts())
 
 
 def login_getmatch() -> None:
-    from aa import bot
     from aa.apply import webforms
     ok = webforms.site_login("login", "getmatch")
-    bot.send(tr("✅ Вход в getmatch выполнен.") if ok else
+    telegram.send(tr("✅ Вход в getmatch выполнен.") if ok else
              tr("❌ Войти в getmatch не получилось: код из письма не пришёл или сайт не принял. Попробуйте позже."))
 
 
 def ask_cookies(site: str) -> None:
-    from aa import bot
     kv_set(db(), "await_edit", f"w:cookies_{site}")
-    bot.send(tr(COOKIE_HOWTO, p0=tr(SITES[site])))
+    telegram.send(tr(COOKIE_HOWTO, p0=tr(SITES[site])))
 
 
 def on_cookies(m: dict, site: str) -> None:
     """Файл cookies от владельца: в профиль браузера сервера, файл удалить."""
-    from aa import bot
     from aa.apply import webforms
     try:
-        bot.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
+        telegram.api("deleteMessage", chat_id=m["chat"]["id"], message_id=m["message_id"])
     except Exception:  # noqa: BLE001
-        bot.send(tr("Не смог удалить сообщение с cookies, удалите его сами."))
+        telegram.send(tr("Не смог удалить сообщение с cookies, удалите его сами."))
     doc = m.get("document") or {}
     if (doc.get("file_size") or 0) > 2 * 1024 * 1024:
-        bot.send(tr("Файл слишком большой для cookies. Выгрузите cookies только этого сайта."))
+        telegram.send(tr("Файл слишком большой для cookies. Выгрузите cookies только этого сайта."))
         return
-    info = bot.api("getFile", file_id=doc["file_id"])
+    info = telegram.api("getFile", file_id=doc["file_id"])
     ext = ".json" if re.search(r"\.json$", doc.get("file_name") or "", re.I) else ".txt"
     dst = WORK_DIR / f"cookies_{secrets.token_hex(8)}{ext}"
 
@@ -91,7 +88,7 @@ def on_cookies(m: dict, site: str) -> None:
         finally:
             dst.unlink(missing_ok=True)
         ok = webforms.site_login("check", site)
-        bot.send(tr("✅ Вход в {p0} перенесён, файл удалён.", p0=tr(SITES[site])) if ok else
+        telegram.send(tr("✅ Вход в {p0} перенесён, файл удалён.", p0=tr(SITES[site])) if ok else
                  tr("❌ Вход в {p0} не появился. Проверьте, что выгружали cookies, будучи вошедшим, и пришлите файл ещё раз: /accounts",
                     p0=tr(SITES[site])))
     threading.Thread(target=job, daemon=True).start()

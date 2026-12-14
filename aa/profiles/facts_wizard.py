@@ -20,6 +20,7 @@ import httpx
 from aa.core import PROFILE, WORK_DIR, db, kv_get, kv_set
 from aa.i18n import tr
 from aa import llm
+from aa import telegram
 
 log = logging.getLogger("aa.facts")
 UPLOAD = WORK_DIR / "cv_upload"
@@ -43,8 +44,7 @@ COMPOSE = """Составь файл facts.md для бота поиска ра�
 
 
 def _send(text: str, buttons=None):
-    from aa import bot
-    return bot.send(text, buttons)
+    return telegram.send(text, buttons)
 
 
 def facts_is_example() -> bool:
@@ -59,7 +59,6 @@ def start() -> None:
 
 def on_document(m: dict) -> None:
     """Файл с резюме: скачать из Telegram и разобрать в фоне."""
-    from aa import bot
     doc = m.get("document") or {}
     name = re.sub(r"[^\w.\- ]", "_", doc.get("file_name") or "resume")[:80]
     if (doc.get("file_size") or 0) > MAX_BYTES:
@@ -70,7 +69,7 @@ def on_document(m: dict) -> None:
         kv_set(db(), "await_edit", "w:fx_cv")
         _send(tr("Пока понимаю PDF и текстовые файлы (.txt, .md). Сохраните резюме в PDF или пришлите текстом."))
         return
-    info = bot.api("getFile", file_id=doc["file_id"])
+    info = telegram.api("getFile", file_id=doc["file_id"])
     UPLOAD.mkdir(parents=True, exist_ok=True)
     dst = UPLOAD / name
     r = httpx.get(f"https://api.telegram.org/file/bot{os.environ['TG_BOT_TOKEN']}/{info['file_path']}", timeout=120)

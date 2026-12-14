@@ -12,6 +12,7 @@ import time
 
 from aa.core import db, kv_get, kv_set
 from aa.i18n import tr
+from aa import telegram
 
 WINDOW_DAYS = 60
 MIN_INVITES = 3   # меньше — выводы о том, что работает, делать рано
@@ -84,7 +85,6 @@ def advice(con=None, days: int = WINDOW_DAYS) -> str:
 def weekly() -> None:
     """Из watch: по понедельникам после 10:00 МСК, раз в неделю."""
     from datetime import datetime, timedelta, timezone
-    from aa import bot
     now = datetime.now(timezone(timedelta(hours=3)))
     con = db()
     if now.weekday() != 0 or now.hour < 10:
@@ -94,8 +94,8 @@ def weekly() -> None:
     kv_set(con, "insights_sent", str(time.time()))
     from aa.report import stats_text
     if outcomes(con, 7) or outcomes(con):
-        bot.send(tr("🗓 <b>Итоги недели</b>\n\n") + stats_text(con, 7))
+        telegram.send(tr("🗓 <b>Итоги недели</b>\n\n") + stats_text(con, 7))
         tip = advice(con)
         if tip:
-            bot.send(tip)
+            telegram.send(tip)
 

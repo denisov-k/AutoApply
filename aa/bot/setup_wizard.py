@@ -15,6 +15,7 @@ import sys
 
 from aa.core import ROOT, SECRETS, db, kv_get, kv_set, set_env
 from aa.i18n import N_, tr
+from aa import telegram
 
 HOSTS = {"icloud.com": "smtp.mail.me.com", "me.com": "smtp.mail.me.com", "mac.com": "smtp.mail.me.com",
          "gmail.com": "smtp.gmail.com", "googlemail.com": "smtp.gmail.com", "yandex.ru": "smtp.yandex.ru",
@@ -31,8 +32,7 @@ SECRET_STEPS = {"mail_pass", "tg_keys", "tg_2fa", "hh_code"}   # и все key_<
 
 
 def _send(text: str, buttons=None):
-    from aa import bot
-    return bot.send(text, buttons)
+    return telegram.send(text, buttons)
 
 
 def _ask(step: str, text: str) -> None:

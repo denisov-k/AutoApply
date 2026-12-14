@@ -95,7 +95,7 @@ class LinkAdd(TempEnv):
         sent = []
         with mock.patch.object(linkadd, "_page", return_value=v), \
                 mock.patch.object(brain, "score_batch", return_value=[{"score": 75, "letter": "Здравствуйте", "reason": "ок"}]), \
-                mock.patch("aa.bot.send", lambda t, b=None: sent.append((t, b)) or 42), \
+                mock.patch("aa.telegram.send", lambda t, b=None: sent.append((t, b)) or 42), \
                 mock.patch("aa.core.load_config", return_value=example_config()), \
                 mock.patch("aa.apply.linkadd.load_config", return_value=example_config()):
             linkadd.add("https://ex.com/j")
@@ -286,7 +286,7 @@ class InsightsAndInterview(TempEnv):
         at = (datetime.now(interview.MSK) + timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M")
         interview._schedule(con, "hh:1", at, {"title": "Тимлид", "company": "К"})
         sent = []
-        with mock.patch("aa.bot.send", lambda t, b=None: sent.append(t)):
+        with mock.patch("aa.telegram.send", lambda t, b=None: sent.append(t)):
             interview.remind()
             interview.remind()                       # повторно не напоминает
         self.assertEqual(len(sent), 1)

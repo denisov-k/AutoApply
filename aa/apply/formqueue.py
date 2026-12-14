@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 
-from aa import bot
 from aa.core import ROOT, apply_route, db, now_iso, set_status
 from aa.i18n import tr
+from aa import telegram
 
 FORMS_QUEUE = ROOT / "work" / "forms_queue.json"
 
@@ -70,4 +70,4 @@ def queue_form(url: str, title: str) -> None:
     if not any(x["url"] == url for x in q):
         q.append({"url": url, "title": title, "at": now_iso(), "done": False})
         p.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
-        bot.send(tr("📝 HR прислал анкету: {p0}\nДобавил в очередь на заполнение в Chrome, список по /forms.", p0=bot.esc(title)))
+        telegram.send(tr("📝 HR прислал анкету: {p0}\nДобавил в очередь на заполнение в Chrome, список по /forms.", p0=telegram.esc(title)))

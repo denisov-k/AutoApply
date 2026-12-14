@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from aa.core import PROFILE, db, kv_get, kv_set
 from aa.i18n import N_, tr
 from aa import llm
+from aa import telegram
 
 log = logging.getLogger("aa.profile")
 QUESTIONS = [
@@ -74,8 +75,7 @@ ALERTS = """Найди через веб-поиск, где человеку с 
 
 
 def _send(text: str, buttons=None):
-    from aa import bot
-    return bot.send(text, buttons)
+    return telegram.send(text, buttons)
 
 
 def start() -> None:

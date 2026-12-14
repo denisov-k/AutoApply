@@ -23,6 +23,7 @@ from aa.apply import mail
 from aa.core import Vacancy, db, kv_get, kv_set, now_iso, upsert_vacancy
 from aa.i18n import tr
 from aa import llm
+from aa import telegram
 
 log = logging.getLogger("aa.apply.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
@@ -172,7 +173,7 @@ def _classify(rows, vac, sender: str, subject: str, body: str) -> dict:
 
 
 def card(row) -> tuple[str, list]:
-    from aa.bot import esc as _e
+    from aa.telegram import esc as _e
     icon = {"invite": "📅", "test": "🧪", "question": "❓"}.get(row["kind"], "✉️")
     text = (tr("{p0} <b>Письмо: {p1}</b>\nОт: {p2}\n{p3}\n\n<blockquote expandable>{p4}</blockquote>", p0=icon, p1=_e(row['subject'] or '')[:150], p2=_e(row['from_addr']), p3=_e(row['summary'] or ''), p4=_e((row['body'] or '')[:1800])))
     buttons = []
@@ -228,7 +229,6 @@ def _new_uids(im, folder: str, con) -> tuple[str, list[bytes]]:
 def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
     if not mail.configured() or not cfg.get("mail", {}).get("read_replies", True):
         return
-    from aa import bot
     con = db()
     con.execute(SCHEMA)
     me = (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "").lower()
@@ -266,10 +266,10 @@ def poll(cfg: dict, stats: dict, errors: list[str]) -> None:
                     log.warning("inbox: перенос рассылок в папку: %s", e)
                 if calls[0] >= MAX_CLAUDE:
                     break
-        bot.alert_clear("imap_login")
+        telegram.alert_clear("imap_login")
     except Exception as e:  # noqa: BLE001
         errors.append(f"почта: чтение ответов: {type(e).__name__}")
-        bot.alert_once("imap_login", tr("⚠️ Не удалось прочитать почту (ответы работодателей). Проверьте пароль приложения: scripts/mail_setup.py"), hours=24)
+        telegram.alert_once("imap_login", tr("⚠️ Не удалось прочитать почту (ответы работодателей). Проверьте пароль приложения: scripts/mail_setup.py"), hours=24)
 
 
 def _alert_domain(con, domain: str) -> str:
@@ -362,7 +362,6 @@ def move_alerts(im, folder: str, uids: list[bytes], target: str) -> int:
 
 def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls: list, alerts: bool = True,
             moves: list | None = None) -> None:
-    from aa import bot
     _, data = im.uid("fetch", uid, "(BODY.PEEK[])")   # PEEK: письмо остаётся непрочитанным
     raw = next((d[1] for d in data if isinstance(d, tuple)), None)
     if not raw:
@@ -428,11 +427,11 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     if kind == "reject":
         con.execute("UPDATE mail_replies SET status='seen' WHERE key=?", (key,))
         con.commit()
-        bot.send(tr("📭 Отказ по почте: {p0}", p0=bot.esc(what[:120])))
+        telegram.send(tr("📭 Отказ по почте: {p0}", p0=telegram.esc(what[:120])))
         return
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     text, buttons = card(row)
-    bot.send(f"<b>{bot.esc(what[:120])}</b>\n" + text, buttons)
+    telegram.send(f"<b>{telegram.esc(what[:120])}</b>\n" + text, buttons)
     if kind == "invite" and vrow:   # приглашение письмом: справка к собеседованию (aa/apply/interview.py)
         try:
             from aa.apply import interview

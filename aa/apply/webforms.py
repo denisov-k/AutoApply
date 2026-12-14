@@ -17,12 +17,12 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from aa import bot
 
 from aa.collectors import common
 from aa.apply import mail
 from aa.core import EMAIL_RE, ROOT, clip, db, kv_get, kv_set, load_config, now_iso, set_status
 from aa.i18n import N_, tr
+from aa import telegram
 
 log = logging.getLogger("aa.apply.webforms")
 SHOTS = ROOT / "work" / "forms"
@@ -101,11 +101,11 @@ def _ensure_login(site: str, cache: dict, dry: bool = False) -> bool:
     if dry:
         return ok
     if ok:
-        bot.alert_clear(f"login_{site}")
+        telegram.alert_clear(f"login_{site}")
     elif site in AUTO_LOGIN:
-        bot.alert_once(f"login_{site}", tr("🔑 Не получилось войти в {p0} с сервера (вход по коду). Формы {p1} пока остаются для Chrome. Проверьте почту в .env (scripts/mail_setup.py) или напишите Claude.", p0=site, p1=site), hours=24)
+        telegram.alert_once(f"login_{site}", tr("🔑 Не получилось войти в {p0} с сервера (вход по коду). Формы {p1} пока остаются для Chrome. Проверьте почту в .env (scripts/mail_setup.py) или напишите Claude.", p0=site, p1=site), hours=24)
     else:
-        bot.alert_once(f"login_{site}", tr("🔑 Нет входа в {p0} в браузере сервера, эти формы остаются для Chrome. Войти: скажите Claude «войди в Хабр на сервере».", p0=site), hours=72)
+        telegram.alert_once(f"login_{site}", tr("🔑 Нет входа в {p0} в браузере сервера, эти формы остаются для Chrome. Войти: скажите Claude «войди в Хабр на сервере».", p0=site), hours=72)
     return ok
 
 
@@ -349,13 +349,13 @@ def _report(results: list[dict]) -> None:
     for res in results:
         if res.get("status") == "submitted":
             shot = SHOTS / Path(res.get("screenshot") or "").name if res.get("screenshot") else None
-            cap = tr("📨 <b>Отправил форму</b>: {p0} — {p1}", p0=bot.esc(res['title']), p1=bot.esc(res['company']))
+            cap = tr("📨 <b>Отправил форму</b>: {p0} — {p1}", p0=telegram.esc(res['title']), p1=telegram.esc(res['company']))
             if shot and shot.is_file():
-                bot.send_photo(shot.read_bytes(), cap, html_caption=True)
+                telegram.send_photo(shot.read_bytes(), cap, html_caption=True)
             else:
-                bot.send(cap)
+                telegram.send(cap)
     rest = [r for r in results if r.get("status") != "submitted"]
     if rest:
-        bot.send(tr("📝 <b>Формы с сервера</b>\n") + "\n".join(
-            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {bot.esc(clip(r['title'], 60))} — {bot.esc(r['company'])}"
-            + (f" ({bot.esc(clip(r.get('reason', ''), 200))})" if r.get("reason") else "") for r in rest))
+        telegram.send(tr("📝 <b>Формы с сервера</b>\n") + "\n".join(
+            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {telegram.esc(clip(r['title'], 60))} — {telegram.esc(r['company'])}"
+            + (f" ({telegram.esc(clip(r.get('reason', ''), 200))})" if r.get("reason") else "") for r in rest))

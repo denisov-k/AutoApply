@@ -41,14 +41,14 @@ class BotQuestionnaire(TempEnv):
         with mock.patch.object(hh, "pending_chats", return_value=[chat]), \
                 mock.patch.object(brain, "answer_chats", return_value=[{"chat_id": "n1", "answer": long}]), \
                 mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(run, "alert_chat") as alert, \
-                mock.patch.object(run, "load_config", return_value=cfg), mock.patch("aa.bot.send"):
+                mock.patch.object(run, "load_config", return_value=cfg), mock.patch("aa.telegram.send"):
             run.chats({}, [], object(), False)
         send_chat.assert_not_called()
         alert.assert_called_once()
         with mock.patch.object(hh, "pending_chats", return_value=[dict(chat, message_id=2)]), \
                 mock.patch.object(brain, "answer_chats", return_value=[{"chat_id": "n1", "answer": "Да"}]), \
                 mock.patch.object(hh, "send_chat") as send_chat, mock.patch.object(run, "load_config", return_value=cfg), \
-                mock.patch("aa.bot.send"):
+                mock.patch("aa.telegram.send"):
             run.chats({}, [], object(), False)
         send_chat.assert_called_once_with(mock.ANY, "n1", "Да")
 

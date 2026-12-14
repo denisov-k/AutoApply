@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from aa.core import ROOT, clip, db, kv_get, kv_set, load_config
 from aa.i18n import N_, tr
+from aa import telegram
 
 log = logging.getLogger("aa.profiles.subscribe")
 PER_TICK = 2
@@ -106,7 +107,6 @@ def subscribe_one(item: dict, dry: bool, cfg: dict) -> dict:
 
 def tick(cfg: dict | None = None, limit: int = PER_TICK) -> list[dict]:
     """Из watch и после подбора рассылок: подписаться на следующие площадки (если владелец разрешил)."""
-    from aa import bot
     from aa.apply import webforms
     con = db()
     if not consent(con) or not os.environ.get("SMTP_USER"):
@@ -131,8 +131,8 @@ def tick(cfg: dict | None = None, limit: int = PER_TICK) -> list[dict]:
                          "sender": base_domain(res.get("sender_hint") or dom)}
             _save(con, data)
             results.append({**res, "name": item.get("name"), "url": item.get("url")})
-            bot.send(tr("📬 Рассылка {p0}: {p1}\n{p2}", p0=bot.esc(item.get("name") or dom), p1=tr(LABEL[res["status"]]),
-                        p2=bot.esc(clip(res.get("alert") or res.get("reason") or "", 300))))
+            telegram.send(tr("📬 Рассылка {p0}: {p1}\n{p2}", p0=telegram.esc(item.get("name") or dom), p1=tr(LABEL[res["status"]]),
+                        p2=telegram.esc(clip(res.get("alert") or res.get("reason") or "", 300))))
     finally:
         lock.unlink(missing_ok=True)
     return results
@@ -142,7 +142,6 @@ def confirm_from_mail(con, domain: str, subject: str, links: list[tuple[str, str
     """Письмо от площадки, где ждём подтверждения: открыть ссылку подтверждения. True, если письмо обработано."""
     import httpx
 
-    from aa import bot
     data = subs(con)
     key = next((k for k, v in data.items() if v.get("status") == "confirm_pending"
                 and (base_domain(domain) in (k, v.get("sender")) or domain.endswith("." + k))), None)
@@ -160,12 +159,12 @@ def confirm_from_mail(con, domain: str, subject: str, links: list[tuple[str, str
             log.warning("подтверждение %s: %s", key, e)
     data[key].update(status="confirmed" if ok else "confirm_pending", at=time.time())
     _save(con, data)
-    name = bot.esc(data[key].get("name") or key)
+    name = telegram.esc(data[key].get("name") or key)
     if ok:
-        bot.send(tr("📬 Рассылка {p0}: {p1}", p0=name, p1=tr(LABEL["confirmed"])))
+        telegram.send(tr("📬 Рассылка {p0}: {p1}", p0=name, p1=tr(LABEL["confirmed"])))
     else:
-        bot.send(tr("📬 Рассылка {p0}: не смог подтвердить сам, откройте ссылку из письма «{p1}».",
-                    p0=name, p1=bot.esc(subject[:120])))
+        telegram.send(tr("📬 Рассылка {p0}: не смог подтвердить сам, откройте ссылку из письма «{p1}».",
+                    p0=name, p1=telegram.esc(subject[:120])))
     return True
 
 

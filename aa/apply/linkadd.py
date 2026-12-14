@@ -17,6 +17,8 @@ from bs4 import BeautifulSoup
 
 from aa.core import Vacancy, db, load_config, set_status, upsert_vacancy
 from aa.i18n import tr
+from aa import telegram
+from aa.bot import cards as bot_cards
 
 log = logging.getLogger("aa.apply.linkadd")
 URL_RE = re.compile(r"^\s*(https?://\S+)\s*$")
@@ -77,7 +79,6 @@ def _hh(hh_id: str) -> Vacancy | None:
 
 def add(url: str) -> None:
     """Прочитать, оценить и поставить в очередь. Всё сообщает владельцу в бот."""
-    from aa import bot
     from aa.scoring import brain
     con = db()
     try:
@@ -87,19 +88,19 @@ def add(url: str) -> None:
         log.warning("ссылка %s: %s", url, e)
         v = None
     if not v:
-        bot.send(tr("😕 Не получилось прочитать вакансию по ссылке: страница не открылась или требует входа. "
+        telegram.send(tr("😕 Не получилось прочитать вакансию по ссылке: страница не открылась или требует входа. "
                     "Пришлите текст вакансии сообщением: /ai оцени вакансию <текст>"))
         return
     old = con.execute("SELECT rowid, status FROM vacancies WHERE id=?", (v.id,)).fetchone()
     if old and old["status"] in ("applied", "done"):
-        bot.send(tr("✅ На эту вакансию отклик уже отправлен."))
+        telegram.send(tr("✅ На эту вакансию отклик уже отправлен."))
         return
     upsert_vacancy(con, v)
     con.commit()
     try:
         res = brain.score_batch([v], tag="link")[0]
     except Exception as e:  # noqa: BLE001
-        bot.send(tr("😕 Не получилось оценить вакансию: {p0}. Попробуйте позже.", p0=html.escape(str(e)[:200])))
+        telegram.send(tr("😕 Не получилось оценить вакансию: {p0}. Попробуйте позже.", p0=html.escape(str(e)[:200])))
         return
     lim = load_config()["limits"]
     s = int(res.get("score") or 0)
@@ -112,13 +113,13 @@ def add(url: str) -> None:
     set_status(con, v.id, "queued" if good else "rejected", "" if good else (res.get("reason") or "")[:300])
     con.commit()
     row = con.execute("SELECT rowid,* FROM vacancies WHERE id=?", (v.id,)).fetchone()
-    body, buttons = bot.vacancy_card(row)
+    body, buttons = bot_cards.vacancy_card(row)
     if good:
         head = tr("📥 <b>Вакансия по ссылке в очереди</b> · оценка {p0}\n", p0=s)
     else:
         head = tr("🤔 <b>Вакансия по ссылке не подошла</b> · оценка {p0}\n", p0=s)   # причина есть в карточке
         buttons = [[(tr("📥 В очередь всё равно"), f"lk:queue:{row['rowid']}")]] + (buttons or [])
-    mid = bot.send(head + body, buttons)
+    mid = telegram.send(head + body, buttons)
     if mid:   # очередь не пришлёт эту карточку второй раз
         con.execute("UPDATE vacancies SET tg_message_id=? WHERE id=?", (mid, v.id))
         con.commit()
