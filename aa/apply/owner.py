@@ -11,35 +11,19 @@ import json
 import os
 import re
 import time
-from datetime import date
 
 from aa.core import ROOT, db, kv_get, kv_set, set_status
 from aa.i18n import tr
 from aa import telegram
 
-ANSWERS = ROOT / "profile" / "answers.md"
+from aa.answers import ANSWERS  # noqa: E402,F401 — путь файла ответов (для старых вызовов)
 SKIP_RE = re.compile(r"^\s*(пропусти\w*|skip|не отвеча\w*|не знаю)\s*\.?\s*$", re.I)
-HEADER = ("# Ответы на вопросы из форм\n\nClaude берёт ответ отсюда, если вопрос в форме тот же по смыслу. В квадратных скобках область:\n[везде], страна ([США], [Германия]) или тип вакансии. Ответ действует только в своей области.\nФайл можно править руками.\n\n")
 
 
 def remember(question: str, answer: str, scope: str = tr("везде")) -> None:
-    if not ANSWERS.exists():
-        ANSWERS.write_text(HEADER, encoding="utf-8")
-    q = " ".join(question.split())
-    a = " ".join(answer.split())
-    head = f"- [{scope or tr("везде")}] {q} → "
-    line = f"{head}{a} ({date.today().isoformat()})\n"
-    lines = ANSWERS.read_text(encoding="utf-8").splitlines(keepends=True)
-    same = [i for i, ln in enumerate(lines) if ln.lower().startswith(head.lower())]
-    if any(lines[i][len(head):].rsplit(" (", 1)[0].strip() == a for i in same):
-        return   # тот же ответ уже записан: формы спрашивают одно и то же много раз
-    if same:     # тот же вопрос в той же области с новым ответом: заменить старый
-        lines[same[0]] = line
-        lines = [ln for i, ln in enumerate(lines) if i not in same[1:]]
-        ANSWERS.write_text("".join(lines), encoding="utf-8")
-        return
-    with ANSWERS.open("a", encoding="utf-8") as f:
-        f.write(line)
+    """Ответ владельца в базу ответов (aa/answers.py): тот же по смыслу вопрос в той же области заменяется."""
+    from aa import answers
+    answers.add(question, answer, scope)
 
 
 def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = True,

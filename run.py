@@ -73,9 +73,13 @@ def main() -> None:
             print(salary_dialog.hint_text(h))
     elif args.cmd == "contacts":   # для форм в Chrome: те же контакты и ответы владельца, что у серверных форм
         from aa.apply import webforms
-        from aa.apply.owner import ANSWERS
+        from aa import answers
         print(webforms.contacts_text())
-        print("\n===== answers.md =====\n" + (ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""))
+        if args.target:   # contacts v123: только ответы, верные для этой вакансии (страна, компания)
+            row = db().execute("SELECT company, location, title FROM vacancies WHERE rowid=?", (args.target.lstrip("v"),)).fetchone()
+            print("\n===== answers.md (для этой вакансии) =====\n" + (answers.for_vacancy(row["company"], row["location"], row["title"]) if row else ""))
+        else:
+            print("\n===== answers.md =====\n" + answers.all_text())
     elif args.cmd in ("forms-done", "forms-skip"):
         print(forms_mark(args.target, args.cmd == "forms-done"))
     elif args.cmd == "letter":   # letter v123: письмо вакансии, для форм без поля под письмо (приложить файлом)

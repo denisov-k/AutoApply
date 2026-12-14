@@ -228,14 +228,13 @@ class OwnerReplyDone(TempEnv):
         self.assertIn("уже принят", owner.take_reply(con, 60, "Yes"))
 
 
-class AnswersNoDuplicates(unittest.TestCase):
+class AnswersNoDuplicates(TempEnv):
     def test_same_answer_once_new_answer_replaces(self):
-        import tempfile
-        from pathlib import Path
         from unittest import mock
+        from aa import answers
         from aa.apply import owner
-        p = Path(tempfile.mkdtemp()) / "answers.md"
-        with mock.patch.object(owner, "ANSWERS", p):
+        p = self.tmp / "answers.md"
+        with mock.patch.object(answers, "ANSWERS", p):
             for _ in range(3):
                 owner.remember("Work authorisation?", "No", "DE")
             owner.remember("Phone?", "+7 1", "везде")

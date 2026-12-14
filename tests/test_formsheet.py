@@ -6,7 +6,7 @@ from unittest import mock
 
 from base import FakeHTTP, TempEnv, example_config, fixture
 
-from aa import core, llm, vacancies
+from aa import answers, core, llm, vacancies
 from aa.apply import formsheet, owner, webforms
 from aa.core import Vacancy
 from aa.platforms import greenhouse
@@ -59,7 +59,7 @@ class Sheet(TempEnv):
         self.con.execute("UPDATE vacancies SET status='queued', lang='en' WHERE id='ats:gh:acme:123'")
         self.con.commit()
         self.patches = [mock.patch.object(formsheet.brain, "profile_text", return_value="facts"),
-                        mock.patch.object(owner, "ANSWERS", self.tmp / "profile" / "answers.md"),
+                        mock.patch.object(answers, "ANSWERS", self.tmp / "profile" / "answers.md"),
                         mock.patch.dict(os.environ, {"SMTP_FROM": "me@example.com"})]
         for p in self.patches:
             p.start()

@@ -120,7 +120,7 @@ def _check(f: dict, value):
 
 def build(r, files: dict[str, str], letter_file: str = "") -> dict | None:
     """Лист ответов для вакансии r (строка vacancies). None — поля формы не прочитались."""
-    from aa.apply.owner import ANSWERS
+    from aa import answers as answers_db
     from aa.apply.webforms import contacts_text
     ex = json.loads(r["extra"] or "{}")
     got = read_fields(ex.get("apply_url") or r["url"])
@@ -135,7 +135,7 @@ def build(r, files: dict[str, str], letter_file: str = "") -> dict | None:
         else:
             rest.append(f)
     if rest:
-        answers = ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""
+        answers = answers_db.for_vacancy(r["company"], r["location"], r["title"])   # для этой страны и компании
         item = {"company": r["company"], "title": r["title"], "location": r["location"], "lang": r["lang"],
                 "letter": r["letter"] or ""}
         prompt = (prompts.load("form_answers")

@@ -7,6 +7,7 @@ config.toml
 profile/*.md
 !profile/*.example.md
 profile/*.pdf
+profile/*.bak
 
 # Данные и логи
 db/

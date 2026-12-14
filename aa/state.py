@@ -19,6 +19,7 @@ KEYS: dict[str, tuple[str, str, bool]] = {
     "llm_provider": ("llm", "выбранный в боте провайдер модели", False),
     "llm_session": ("llm", "id разговора Claude Code по тегу (продолжение разговора)", False),
     "key_asked": ("keys", "когда последний раз просили ключ API у владельца", False),
+    "answers_md": ("answers", "отпечаток profile/answers.md, совпадающий с базой ответов (правку руками видно по нему)", False),
     # профили
     "profile_active": ("profiles", "активный профиль", False),
     "profiles_enabled": ("profiles", "профили «в работе»", False),

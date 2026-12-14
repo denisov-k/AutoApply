@@ -215,9 +215,9 @@ def _direct_note(d: dict | None) -> str:
 
 
 def _prompt(r, dry: bool, files: dict[str, str], sheet: dict | None = None, note: str = "") -> str:
-    from aa.apply.owner import ANSWERS
+    from aa import answers as answers_db
     ex = _extra(r)
-    answers = ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else tr("(пока пусто)")
+    answers = answers_db.for_vacancy(r["company"], r["location"], r["title"])   # только ответы для этой страны и компании
     item = {"id": f"v{r['rowid']}", "company": r["company"], "title": r["title"], "url": r["url"],
             "apply_url": ex.get("apply_url") or r["url"], "lang": r["lang"], "location": r["location"],
             "source": r["source"], "letter": r["letter"] or ""}
