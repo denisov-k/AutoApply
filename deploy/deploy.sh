@@ -2,7 +2,8 @@
 # Обновить autoapply на сервере: подтянуть код, прогнать тесты и перезапустить, только если всё в порядке.
 #   deploy/deploy.sh [remote] [branch]      по умолчанию origin main
 # Порядок: git pull --ff-only → права файлов → тесты (упали — без перезапуска, код уже обновлён, см. вывод) →
-# ждём, пока закончатся поиск (work/run.lock) и формы (work/forms.lock), до 30 минут → перезапуск.
+# ждём, пока закончится небезопасная задача очереди (work/critical.lock: отклики, отправка, формы) и формы,
+# запущенные вручную (work/forms.lock), до 30 минут → перезапуск. Прерванные безопасные этапы продолжатся сами.
 # Docker (deploy/docker) или systemd (deploy/systemd) определяется сам.
 set -euo pipefail
 
@@ -44,10 +45,10 @@ fi
 tail -1 "$log"
 rm -f "$log"
 
-echo "== ждём окончания поиска и форм"
+echo "== ждём окончания отправок и форм"
 for ((i = 0; i < WAIT_MIN * 2; i++)); do
   busy=""
-  for f in work/run.lock work/forms.lock; do [ -f "$f" ] && busy="$busy $f"; done
+  for f in work/critical.lock work/forms.lock; do [ -f "$f" ] && busy="$busy $f"; done
   [ -z "$busy" ] && break
   ((i % 4 == 0)) && echo "   идёт:$busy"
   sleep 30

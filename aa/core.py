@@ -181,6 +181,11 @@ CREATE TABLE IF NOT EXISTS mail_replies (   -- письма работодате
   key TEXT PRIMARY KEY, msgid TEXT, from_addr TEXT, subject TEXT, vacancy_id TEXT, kind TEXT,
   summary TEXT, body TEXT, answer TEXT, status TEXT, created_at TEXT, refs TEXT
 );
+CREATE TABLE IF NOT EXISTS jobs (   -- очередь задач: прогон этапами, формы (aa/jobs.py)
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, profile TEXT, chain INTEGER, payload TEXT,
+  status TEXT, attempts INTEGER DEFAULT 0, run_after TEXT, created_at TEXT, started_at TEXT, finished_at TEXT, error TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 CREATE TABLE IF NOT EXISTS vacancy_eval (   -- оценки вакансий другими профилями (aa/profiles)
   profile TEXT, id TEXT, status TEXT, status_reason TEXT, score INTEGER, verdict TEXT, resume_variant TEXT,
   lang TEXT, letter TEXT, brain TEXT, PRIMARY KEY (profile, id)

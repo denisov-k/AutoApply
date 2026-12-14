@@ -41,6 +41,17 @@ def _today() -> str:
     return datetime.now(MSK).strftime("%Y-%m-%d")
 
 
+def _msk_date(iso: str) -> str:
+    """Дата отклика по Москве, как и «сегодня»: applied_at хранится в UTC, после 21:00 UTC это уже завтра."""
+    try:
+        d = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso[:10]
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(MSK).strftime("%Y-%m-%d")
+
+
 def _applied_at(con, vacancy_id) -> str | None:
     r = con.execute("SELECT applied_at FROM vacancies WHERE id=?", (f"hh:{vacancy_id}",)).fetchone()
     return r[0] if r and r[0] else None
@@ -66,7 +77,7 @@ def run_hh(cfg: dict, stats: dict, errors: list[str], t, dry: bool) -> None:
         st = json.loads(kv_get(con, key) or "{}")
         if st.get("stop") or st.get("last") == today:
             continue
-        start = st.get("start") or applied[:10]
+        start = st.get("start") or _msk_date(applied)
         age = datetime.strptime(today, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")
         if age > timedelta(days=DAYS):
             continue

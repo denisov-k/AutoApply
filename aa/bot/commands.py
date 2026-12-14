@@ -143,19 +143,16 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
 # ------------------------------------------------------------------ команды
 
 def run_in_progress() -> str:
-    """Время начала идущего прогона (ЧЧ:ММ по Москве) или "" (тот же lock, что в run.py)."""
-    from datetime import datetime, timedelta, timezone
-    lock = ROOT / "work" / "run.lock"
-    if not lock.exists() or time.time() - lock.stat().st_mtime > 3 * 3600:
+    """Время начала идущего прогона (ЧЧ:ММ по Москве) или "": в очереди задач есть невыполненная цепочка (aa/jobs.py)."""
+    from datetime import datetime, timedelta
+    from aa import jobs
+    started = jobs.run_started()
+    if not started:
         return ""
     try:
-        from aa.core import pid_alive
-        if not pid_alive(lock.read_text().strip()):
-            return ""
-    except Exception:  # noqa: BLE001 — lock-файла нет или он битый: считаем, что поиск не идёт
-        pass
-    msk = datetime.fromtimestamp(lock.stat().st_mtime, timezone.utc) + timedelta(hours=3)
-    return msk.strftime("%H:%M")
+        return (datetime.fromisoformat(started) + timedelta(hours=3)).strftime("%H:%M")
+    except ValueError:
+        return "?"
 
 
 @command("/run")

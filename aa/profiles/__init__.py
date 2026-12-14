@@ -78,8 +78,9 @@ def save_active(con=None) -> None:
 
 
 def _busy() -> bool:
-    lock = ROOT / "work" / "run.lock"
-    return lock.exists() and time.time() - lock.stat().st_mtime < 3 * 3600
+    """Идёт прогон или другая задача очереди (aa/jobs.py): профиль переключать нельзя, задача работает в его файлах."""
+    from aa import jobs
+    return jobs.busy()
 
 
 def _swap_state(old: str, new: str, con) -> int:

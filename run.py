@@ -35,7 +35,7 @@ def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup",
-                                    "letter", "check-queue", "platform-notes", "form-sheet"])
+                                    "letter", "check-queue", "platform-notes", "form-sheet", "worker", "jobs"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("rest", nargs="*", default=[])   # salary-hint: название роли
     p.add_argument("--dry-run", action="store_true")
@@ -44,7 +44,14 @@ def main() -> None:
     p.add_argument("--value", action="store_true", help="salary-hint: только середина рынка")
     args = p.parse_args()
     if args.cmd in ("run", "collect"):
-        profiles.for_each_enabled(lambda: cmd_run(args), args)
+        cmd_run(args)   # цепочки по профилям «в работе» ставит сам (aa/jobs.py)
+    elif args.cmd == "worker":   # обработчик очереди задач (в контейнере рядом с ботом)
+        from aa import jobs
+        jobs.worker()
+    elif args.cmd == "jobs":     # что в очереди задач сейчас
+        from aa import jobs
+        for r in jobs.pending(db()):
+            print(r["id"], r["status"], r["kind"], r["profile"], r["chain"] or "", r["created_at"], r["error"] or "")
     elif args.cmd == "watch":
         cmd_watch(args)
     elif args.cmd == "bot":
@@ -91,13 +98,10 @@ def main() -> None:
     elif args.cmd == "platform-notes":   # platform-notes <url> [--chrome]: особенности площадки формы
         from aa import platforms
         print(platforms.forms_notes(args.target, chrome="chrome" in args.rest) or tr("особенностей этой площадки не записано"))
-    elif args.cmd == "check-queue":   # раз в день: снять из очереди вакансии, закрытые у работодателя
-        from aa.apply import original
-
-        def check():   # очередь у каждого профиля своя (aa/profiles/__init__.py), проверяем все включённые
-            gone = original.check_queue(db())
-            print(tr("снято закрытых: {p0}", p0=len(gone)) + "".join("\n- " + t for t in gone))
-        profiles.for_each_enabled(check, args)
+    elif args.cmd == "check-queue":   # раз в день: снять из очереди вакансии, закрытые у работодателя (все профили в работе)
+        from aa import jobs
+        jobs.plan_each_profile(db(), "check_queue")
+        print(jobs.submit())
     elif args.cmd == "setup":
         # первый запуск: токен бота и владелец; дальше настройка продолжается в боте (/setup)
         from aa.bot import setup_wizard
@@ -107,16 +111,16 @@ def main() -> None:
         from aa.scoring import salary, salary_dialog
         print(salary_dialog.propose(load_config(), force=True))
     elif args.cmd == "forms-auto":
-        # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]; без v123 — по всем профилям в работе
+        # формы с сервера (headless): forms-auto [v123] [--dry-run] [--limit N]; без v123 — задачи по профилям в работе
         from aa.apply import webforms
-
-        def one():
+        if args.target:
             dry = args.dry_run or not load_config().get("mode", {}).get("live", False)
             print(json.dumps(webforms.run(dry=dry, limit=args.limit or None, only=args.target), ensure_ascii=False, indent=1))
-        if args.target:
-            one()
         else:
-            profiles.for_each_enabled(one, args)
+            from aa import jobs
+            if not jobs.pending(db(), ("forms",)):   # прошлые формы ещё в очереди: вторые не ставим
+                jobs.plan_each_profile(db(), "forms", {"dry": args.dry_run, "limit": args.limit or None})
+            print(jobs.submit())
 
 if __name__ == "__main__":
     main()

@@ -309,8 +309,8 @@ def _cleanup() -> None:
 
 
 def busy() -> bool:
-    run_lock = ROOT / "work" / "run.lock"
-    return run_lock.exists() and time.time() - run_lock.stat().st_mtime < 3 * 3600
+    """Браузер сервера занят формами (идёт проход очереди форм)."""
+    return LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600
 
 
 BLOCK_LIMIT = 2          # столько блокировок защитой от ботов за BLOCK_DAYS — и сайт пропускается сразу
@@ -343,9 +343,6 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
     cfg = load_config()
     if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600:
         log.info("forms: уже идёт")
-        return []
-    if busy() and not only:
-        log.info("forms: идёт run, пропускаю")
         return []
     LOCK.write_text(str(os.getpid()))
     results: list[dict] = []

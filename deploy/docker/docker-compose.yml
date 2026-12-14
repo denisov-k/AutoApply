@@ -18,6 +18,7 @@ services:
       - ../..:/app          # репозиторий: код + config.toml, .env, profile/, secrets/, db/, logs/
       - aa-home:/home/aa    # вход в Claude (~/.claude)
       - ./crontab:/etc/aa-crontab:ro   # расписание: правится без пересборки образа
+      - ./entrypoint.sh:/usr/local/bin/aa-entrypoint:ro   # какие процессы запускать: тоже без пересборки
     # Лимиты: основные сервисы сервера в приоритете
     mem_limit: 1200m
     memswap_limit: 1600m

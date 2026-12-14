@@ -119,8 +119,8 @@ class ProfileEvals(TempEnv):
         self.assertNotRegex(stats_text(con), r"Итого\s+2\s")
 
     def test_no_switch_during_run(self):
-        (self.tmp / "work").mkdir(exist_ok=True)
-        (self.tmp / "work" / "run.lock").write_text("1")
+        from aa import jobs
+        jobs.plan_run(core.db(), sources=["tg"])                          # прогон в очереди задач
         self.assertIn("идёт поиск", profiles.create("другой"))
 
 

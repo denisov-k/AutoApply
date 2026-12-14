@@ -294,10 +294,9 @@ class InstallVsSettings(TempEnv):
 
 class RunTwice(TempEnv):
     def test_second_press_says_already_running(self):
-        import os as _os
+        from aa import jobs
         sent = []
-        (self.tmp / "work").mkdir()
-        (self.tmp / "work" / "run.lock").write_text(str(_os.getpid()))   # живой процесс: этот
+        jobs.plan_run(core.db(), sources=["tg"])                          # прогон уже в очереди задач
         with mock.patch.object(bot_cmd, "ROOT", self.tmp), mock.patch.object(telegram, "send", lambda t, b=None: sent.append(t)),                 mock.patch.object(bot_cmd.subprocess, "Popen") as popen:
             bot_router.handle_text({"text": "/run", "chat": {"id": 1}, "message_id": 1})
         popen.assert_not_called()

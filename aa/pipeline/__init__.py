@@ -23,7 +23,6 @@ from aa import report
 from aa.pipeline import act, collect, prefilter, score
 
 log = logging.getLogger("aa")
-LOCK = ROOT / "work" / "run.lock"
 
 
 # ---------------------------------------------------------------- 1. сбор
@@ -62,75 +61,16 @@ def hh_login_ok(t) -> bool:
 
 
 def cmd_run(args) -> None:
-    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600 and pid_alive(LOCK.read_text().strip()):
-        log.warning("уже идёт другой запуск (%s)", LOCK)
-        return
-    LOCK.write_text(str(os.getpid()))
-    t0 = time.time()
-    stats: dict = {}
-    errors: list[str] = []
-    cfg = load_config()
-    if not cfg.get("mode", {}).get("live", False):
-        args.dry_run = True
-    sources = args.only.split(",") if args.only else ALL_SOURCES
+    """Прогон поиска: цепочка задач на каждый профиль «в работе» (aa/jobs.py). Обработчик очереди возьмёт её сам;
+    без обработчика цепочка выполняется здесь же, до конца."""
+    from aa import jobs
     con = db()
-    run_id = con.execute("INSERT INTO runs(started_at) VALUES(?)", (now_iso(),)).lastrowid
-    con.commit()
-    crash_tb: str | None = None
-    try:
-        try:
-            bot_router.process_updates()
-        except Exception as e:  # noqa: BLE001
-            log.warning("bot updates: %s", e)
-        hh_tool = None
-        if "hh" in sources:
-            t = hh.tool()
-            hh_tool = t if hh_login_ok(t) else None
-        collect.collect(cfg, sources, stats, errors, hh_tool)
-        if args.cmd == "run":
-            prefilter.prefilter_and_enrich(cfg, stats, hh_tool)
-            score.score(cfg, stats, errors)
-            act.act(cfg, stats, errors, hh_tool, args.dry_run)
-            act.crossmatch_hh(cfg, stats, errors, hh_tool, args.dry_run)
-            act.push_queue(cfg, stats)
-            hh_chats.chats(stats, errors, hh_tool, args.dry_run, cfg)
-            if not args.dry_run:
-                from aa.apply import mail, tg_dm
-                tg_dm.send_pending(cfg, stats, errors)
-                mail.send_pending(cfg, stats, errors)
-            hh_chats.track(stats, errors, hh_tool)
-            try:
-                from aa import rates
-                err = rates.update()   # курсы валют раз в сутки (open.er-api.com)
-                if err:
-                    errors.append(err)
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"курсы валют: {e}")
-            try:
-                from aa.scoring import salary_dialog
-                salary_dialog.tick(load_config())   # пороги зарплаты по рынку: раз в 30 дней предложение в бот
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"пороги зарплаты: {e}")
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"сбой запуска: {e}")
-        crash_tb = traceback.format_exc()
-        log.error(crash_tb)
-    finally:
-        took = time.time() - t0
-        text = report.summary(stats, errors, args.dry_run, took)
-        print(text)
-        if args.cmd == "run":
-            telegram.send(text)
-        con.execute("UPDATE runs SET finished_at=?, stats=?, errors=? WHERE id=?",
-                    (now_iso(), json.dumps(stats, ensure_ascii=False), json.dumps(errors, ensure_ascii=False), run_id))
-        con.commit()
-        for e in errors:  # структурированный журнал инцидентов для разбора и улучшений
-            ctx = crash_tb if e.startswith("сбой запуска") else None
-            try:
-                log_incident(con, e, run_id=run_id, context=ctx)
-            except Exception:  # noqa: BLE001
-                log.exception("log_incident")
-        LOCK.unlink(missing_ok=True)
+    if jobs.run_started(con):
+        log.warning("прогон уже в очереди или идёт")
+        return
+    sources = args.only.split(",") if args.only else None
+    chains = jobs.plan_run(con, dry=bool(args.dry_run), sources=sources, full=args.cmd == "run")
+    log.info("прогон: поставлены цепочки %s, %s", chains, jobs.submit())
 
 
 def cmd_watch(args) -> None:
