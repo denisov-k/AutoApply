@@ -7,6 +7,7 @@ from aa import core
 from aa import vacancies
 from aa.scoring import filters, salary
 from aa.core import Vacancy
+from aa.pipeline import prefilter as pipe_prefilter
 def vac(title, **kw):
     return Vacancy(id="t:1", source=kw.pop("source", "ats"), url="", title=title, **kw)
 
@@ -42,13 +43,12 @@ class Triage(TempEnv):
         return v
 
     def test_triage_replaces_regex(self):
-        from aa import pipeline as run
         from aa.scoring import triage
         a, b, c = self._new("Engineering Manager", 1), self._new("Бухгалтер", 2), self._new("Junior QA", 3)
         cfg = example_config()
         stats = {}
         with mock.patch.object(triage, "keep", return_value={a.id, c.id}) as keep:
-            run.prefilter_and_enrich(cfg, stats, None)
+            pipe_prefilter.prefilter_and_enrich(cfg, stats, None)
         con = core.db()
         st = {r["id"]: (r["status"], r["status_reason"]) for r in con.execute("SELECT id, status, status_reason FROM vacancies")}
         self.assertEqual(st[a.id][0], "ready")                 # регулярка бы отсекла («manager» нет в ключевых)
@@ -57,12 +57,11 @@ class Triage(TempEnv):
         self.assertEqual(sorted(v.id for v in keep.call_args[0][0]), [a.id, b.id])
 
     def test_fallback_to_regex(self):
-        from aa import pipeline as run
         from aa.scoring import triage
         a, b = self._new("Senior Frontend Developer", 1), self._new("Бухгалтер", 2)
         with mock.patch.object(triage, "keep", return_value=None):
             stats = {}
-            run.prefilter_and_enrich(example_config(), stats, None)
+            pipe_prefilter.prefilter_and_enrich(example_config(), stats, None)
         st = dict(core.db().execute("SELECT id, status FROM vacancies").fetchall())
         self.assertEqual((st[a.id], st[b.id]), ("ready", "filtered"))
         self.assertIn("регулярка", stats["triage"])

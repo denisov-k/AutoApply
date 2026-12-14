@@ -8,11 +8,13 @@ from aa import vacancies
 from aa.core import Vacancy
 from aa.apply import original
 from aa.replies import hh_chats
+from aa.pipeline import collect as pipe_collect
+from aa.pipeline import score as pipe_score
+from aa.pipeline import act as pipe_act
 
 
 class Collect(TempEnv):
     def test_collect_by_registry(self):
-        from aa import pipeline as run
         from aa.collectors import registry
         fake = registry.Source("fake", "Тест", lambda c: iter([Vacancy(id="fake:1", source="fake", url="u", title="Team Lead"),
                                                                Vacancy(id="fake:2", source="fake", url="u", title="Senior Dev")]))
@@ -21,7 +23,7 @@ class Collect(TempEnv):
         cfg["boards"]["fake"] = True
         stats, errors = {}, []
         with mock.patch.dict(registry.BY_NAME, {"fake": fake, "off": off}):
-            run.collect(cfg, ["fake", "off", "нет-такого"], stats, errors, None)
+            pipe_collect.collect(cfg, ["fake", "off", "нет-такого"], stats, errors, None)
         self.assertEqual(errors, [])
         self.assertEqual(stats["new"], {"fake": 2})        # выключенный и неизвестный не попадают в отчёт
         n = core.db().execute("SELECT count(*) FROM vacancies WHERE source='fake'").fetchone()[0]
@@ -118,7 +120,6 @@ class ScoreStage(TempEnv):
     """Этап оценки: пороги из [limits], вилка неизвестна / ниже порога, пустое письмо, дубль уже одобренной."""
 
     def test_thresholds_and_duplicates(self):
-        from aa import pipeline
         from aa.scoring import brain
         con = core.db()
         for vid, title, company in (("a:ok", "Lead A", "A"), ("a:low", "Lead B", "B"), ("a:nosal", "Lead C", "C"),
@@ -140,7 +141,7 @@ class ScoreStage(TempEnv):
         cfg = example_config()
         stats, errors = {}, []
         with mock.patch.object(brain, "score_batch", side_effect=fake):
-            pipeline.score(cfg, stats, errors)
+            pipe_score.score(cfg, stats, errors)
         st = {r["id"]: (r["status"], r["status_reason"] or "") for r in con.execute("SELECT id, status, status_reason FROM vacancies")}
         self.assertEqual(errors, [])
         self.assertEqual(stats["scored"], 6)
@@ -165,16 +166,15 @@ class ActStage(TempEnv):
         return con
 
     def run_act(self, dry: bool):
-        from aa import pipeline
         from aa import hh
         cfg = example_config()
         cfg["limits"]["max_auto_applies_per_run"] = 1
         stats, errors = {}, []
-        with mock.patch.object(pipeline, "in_work_hours", return_value=True), \
+        with mock.patch.object(pipe_act, "in_work_hours", return_value=True), \
                 mock.patch.object(original, "ensure_original", return_value=True), \
                 mock.patch.object(hh, "resume_map", return_value={"B": "r1"}), \
                 mock.patch.object(hh, "apply", return_value="ok") as apply:
-            pipeline.act(cfg, stats, errors, object(), dry)
+            pipe_act.act(cfg, stats, errors, object(), dry)
         return stats, apply
 
     def test_limit_per_run(self):

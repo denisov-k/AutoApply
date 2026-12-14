@@ -168,7 +168,7 @@ aa/                 слои снизу вверх; модуль импорти�
   report.py, insights.py   сводки, статистика, итоги недели
   bot/              интерфейс в Telegram: router (команды, кнопки, getUpdates), commands, awaits, ai_chat, queue,
                     screens, мастера (setup_wizard, profile_wizard, facts_wizard), site_accounts
-  pipeline.py       конвейер поиска: сбор → оценка → отклики → чаты hh → статусы → сводка
+  pipeline/         конвейер поиска: __init__ (run, watch), этапы collect, prefilter, score, act
 browser/            браузер сервера: Playwright MCP, входы на сайты, коды из почты
 prompts/            инструкции для ИИ: формы на сервере и в Chrome, подписка на рассылки
 scripts/            подбор каналов и компаний, входы в hh и Telegram, почта
