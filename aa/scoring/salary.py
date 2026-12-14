@@ -23,7 +23,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from aa import rates
+from aa import rates as fx_source
 from aa.core import SECRETS, db, kv_get, kv_set
 from aa.i18n import tr
 from aa import llm
@@ -51,7 +51,7 @@ ADZUNA_KEY = SECRETS / "adzuna.json"
 
 def fx_rates(cfg: dict) -> dict:
     """Курсы к рублю: [salary] rates_to_rub из конфига, поверх них свежие (aa/rates.py, обновляются раз в день)."""
-    return rates.merge(cfg.get("salary", {}).get("rates_to_rub") or {})
+    return fx_source.merge(cfg.get("salary", {}).get("rates_to_rub") or {})
 
 
 def monthly_rub(top, currency, period, rates: dict) -> float | None:
