@@ -30,6 +30,7 @@ from aa import platforms
 from aa.scoring import brain
 from aa import llm
 from aa.apply.formqueue import forms_list
+from aa.apply import formsheet
 from aa import web
 
 log = logging.getLogger("aa.apply.webforms")
@@ -145,7 +146,43 @@ def _platform_notes(url: str) -> str:
     return tr("\n===== Особенности площадки =====\n{p0}\n", p0=notes) if notes else ""
 
 
-def _prompt(r, dry: bool, files: dict[str, str]) -> str:
+def _sheet(con, r, files: dict[str, str], dry: bool) -> tuple[dict | None, dict | None]:
+    """Лист ответов до браузера (aa/apply/formsheet): (лист, результат-стоп). Обязательные поля без ответа спрашиваются
+    у владельца сейчас, пока браузер не открыт; нет ответа — форма ждёт (need_owner) без браузерной сессии."""
+    ex = _extra(r)
+    url = ex.get("apply_url") or r["url"]
+    sheet = ex.get("form_sheet")
+    if not formsheet.fresh(sheet, url):
+        sheet = formsheet.build(r, files, _letter_file(r))
+    if not sheet:
+        return None, None
+    stop = None
+    if not dry:
+        form = f"{r['company'] or ''}, {r['title'] or ''}"
+        prev = os.environ.get("AA_FORM_ID")
+        os.environ["AA_FORM_ID"] = f"v{r['rowid']}"   # поздний «пропусти» знает свою вакансию
+        try:
+            for f in formsheet.unknown(sheet):
+                q = formsheet.owner_question(f)
+                ans = owner.ask(q, form, scope=f.get("scope") or tr("везде"))
+                if ans is None:
+                    stop = {"status": "need_owner", "reason": tr("жду ответ на вопрос формы"), "questions": [q]}
+                    break
+                if ans == "SKIP":
+                    stop = {"status": "unsuitable", "reason": tr("владелец пропустил")}
+                    break
+                formsheet.set_answer(f, ans)
+        finally:
+            if prev is None:
+                os.environ.pop("AA_FORM_ID", None)
+            else:
+                os.environ["AA_FORM_ID"] = prev
+    ex["form_sheet"] = sheet
+    _save_extra(con, r["id"], ex)
+    return sheet, stop
+
+
+def _prompt(r, dry: bool, files: dict[str, str], sheet: dict | None = None) -> str:
     from aa.apply.owner import ANSWERS
     ex = _extra(r)
     answers = ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else tr("(пока пусто)")
@@ -159,6 +196,7 @@ def _prompt(r, dry: bool, files: dict[str, str]) -> str:
            if dry and os.environ.get("AA_FORMS_FORCE") else "")
         + tr("\n===== Вакансия =====\n{p0}\n", p0=json.dumps(item, ensure_ascii=False, indent=1))
         + _platform_notes(item["apply_url"])
+        + (tr("\n===== Лист ответов (поля формы разобраны заранее) =====\n{p0}\n", p0=formsheet.as_text(sheet)) if sheet else "")
         + tr("\n===== Описание вакансии (из базы, может быть неполным) =====\n{p0}\n", p0=(r['description'] or '')[:3000])
         + tr("\n===== Контакты =====\n{p0}\n", p0=contacts_text())
         + tr("\n===== Файлы =====\n") + "".join(tr("резюме, язык {p0}: {p1}\n", p0=k, p1=v) for k, v in files.items())
@@ -310,8 +348,18 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                                 "company": r["company"], "title": r["title"]})
                 continue
             t0 = time.time()
+            sheet = None
+            if config().get("sheet", True):
+                sheet, stop = _sheet(con, r, files, dry)
+                r = con.execute("SELECT rowid,* FROM vacancies WHERE id=?", (r["id"],)).fetchone()   # с листом в extra
+                if stop:
+                    stop.update(id=f"v{r['rowid']}", company=r["company"], title=r["title"], took=int(time.time() - t0))
+                    results.append(stop)
+                    if not dry:
+                        _apply(con, r, stop, cfg)
+                    continue
             try:
-                res = run_form(_prompt(r, dry, files), f"v{r['rowid']}", timeout=int(config().get("timeout", 1500)))
+                res = run_form(_prompt(r, dry, files, sheet), f"v{r['rowid']}", timeout=int(config().get("timeout", 1500)))
             except subprocess.TimeoutExpired:
                 res = {"status": "error", "reason": tr("не уложился по времени")}
             res.update(id=f"v{r['rowid']}", company=r["company"], title=r["title"], took=int(time.time() - t0))

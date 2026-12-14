@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
+from urllib.parse import parse_qs, urlparse
 
 from aa.texttools import strip_html
 from aa.platforms import locations_note, slug_title
 from aa.web import http_client
+log = logging.getLogger("aa.platforms.greenhouse")
 NAME = "greenhouse"
 ID = "gh"
 HOSTS = r"greenhouse\.io"
@@ -42,3 +45,54 @@ def details(v):
                     break
     e.pop("needs_details", None)
     return v
+
+
+GH_TYPES = {"input_text": "text", "textarea": "textarea", "input_file": "file", "input_hidden": "",
+            "multi_value_single_select": "select", "multi_value_multi_select": "multiselect"}
+
+
+def _job_ref(url: str) -> tuple[str, str] | None:
+    """(slug, id) из ссылки job-boards.greenhouse.io/<slug>/jobs/<id> или ...?gh_jid=<id>&for=<slug>."""
+    u = urlparse(url or "")
+    m = re.search(r"/([\w-]+)/jobs/(\d+)", u.path)
+    if m:
+        return m.group(1), m.group(2)
+    q = parse_qs(u.query)
+    if q.get("gh_jid") and q.get("for"):
+        return q["for"][0], q["gh_jid"][0]
+    return None
+
+
+def _fields(questions: list, section: str = "") -> list[dict]:
+    out = []
+    for q in questions or []:
+        for f in q.get("fields") or []:
+            t = GH_TYPES.get(f.get("type") or "", "text")
+            if not t or f.get("name") == "resume_text" or f.get("name") == "cover_letter_text":
+                continue   # «вставить текстом» — запасной вариант к файлу
+            out.append({"id": f.get("name") or "", "label": " ".join(html.unescape(q.get("label") or "").split()),
+                        "type": t, "required": bool(q.get("required")), "section": section,
+                        "options": [v.get("label") or "" for v in f.get("values") or []]})
+    return out
+
+
+def form_schema(url: str) -> list[dict] | None:
+    """Поля формы из открытого API доски (questions=true): обычные вопросы, вопросы по месту, EEO и анкета."""
+    ref = _job_ref(url)
+    if not ref:
+        return None
+    with http_client() as c:
+        r = c.get(f"https://boards-api.greenhouse.io/v1/boards/{ref[0]}/jobs/{ref[1]}", params={"questions": "true"})
+    if r.status_code != 200:
+        log.info("greenhouse form_schema %s: HTTP %s", url, r.status_code)
+        return None
+    j = r.json()
+    out = _fields(j.get("questions")) + _fields(j.get("location_questions"), "location")
+    for block in j.get("compliance") or []:
+        out += _fields(block.get("questions"), "eeo")
+    for q in (j.get("demographic_questions") or {}).get("questions") or []:
+        out.append({"id": f"demographic_{q.get('id')}", "label": " ".join(html.unescape(q.get("label") or "").split()),
+                    "type": "multiselect" if q.get("type") == "multi_value_multi_select" else "select",
+                    "required": bool(q.get("required")), "section": "eeo",
+                    "options": [a.get("label") or "" for a in q.get("answer_options") or []]})
+    return out or None

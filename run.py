@@ -35,7 +35,7 @@ def main() -> None:
     load_env()
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["run", "collect", "bot", "stats", "watch", "incidents", "forms", "forms-done", "forms-skip", "forms-auto", "contacts", "salary-hint", "salary", "setup",
-                                    "letter", "check-queue", "platform-notes"])
+                                    "letter", "check-queue", "platform-notes", "form-sheet"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("rest", nargs="*", default=[])   # salary-hint: название роли
     p.add_argument("--dry-run", action="store_true")
@@ -76,6 +76,18 @@ def main() -> None:
         if not row or not row["letter"]:
             sys.exit(tr("письма нет"))
         print(row["letter"])
+    elif args.cmd == "form-sheet":   # form-sheet v123: лист ответов на поля формы (для Chrome; владельца не спрашивает)
+        from aa.apply import formsheet, webforms
+        row = db().execute("SELECT rowid,* FROM vacancies WHERE rowid=?", (args.target.lstrip("v") or "0",)).fetchone()
+        if not row:
+            sys.exit(tr("не найдено"))
+        ex = json.loads(row["extra"] or "{}")
+        sheet = ex.get("form_sheet")
+        if not formsheet.fresh(sheet, ex.get("apply_url") or row["url"]):
+            sheet = formsheet.build(row, webforms._uploads(), webforms._letter_file(row))
+        if not sheet:
+            sys.exit(tr("поля формы не прочитались: заполнять по правилам, как обычно"))
+        print(formsheet.as_text(sheet))
     elif args.cmd == "platform-notes":   # platform-notes <url> [--chrome]: особенности площадки формы
         from aa import platforms
         print(platforms.forms_notes(args.target, chrome="chrome" in args.rest) or tr("особенностей этой площадки не записано"))

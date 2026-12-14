@@ -11,6 +11,9 @@
 - ID (необязательно): префикс id вакансии в базе («ats:<ID>:<slug>:<id>»), по умолчанию NAME;
 - details(v) (необязательно): дозагрузить текст вакансии, если выгрузка отдаёт его только по одной;
 - alive(url) (необязательно): снята ли вакансия, если по ответу страницы этого не понять: True/False, None — не знаю;
+- form_schema(url) (необязательно): поля формы отклика из открытых данных системы, без браузера: список словарей
+  id, label, type (text, textarea, select, multiselect, checkbox, file), required, options. None — не смогла;
+  тогда поля читает общий разбор страницы (aa/apply/formschema.py);
 - NOTES / CHROME_NOTES (необязательно): подсказки для заполнения формы этой системы: общие (сервер и Chrome) и только
   для Claude in Chrome. Попадают в задачу формы только для её площадки (forms_notes).
 
@@ -81,6 +84,12 @@ def alive(url: str) -> bool | None:
     """Своя проверка системы, если она есть (Ashby). None — проверять по ответу страницы."""
     p = by_url(url)
     return p.alive(url) if p is not None and hasattr(p, "alive") else None
+
+
+def form_schema(url: str) -> list[dict] | None:
+    """Поля формы от самой системы (Greenhouse отдаёт их в API). None — у системы такой выгрузки нет."""
+    p = by_url(url)
+    return p.form_schema(url) if p is not None and hasattr(p, "form_schema") else None
 
 
 def forms_notes(url: str, chrome: bool = False) -> str:
