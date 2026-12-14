@@ -47,7 +47,7 @@ def ask_password() -> str:
         return getpass.getpass(tr("Пароль двухэтапной проверки: "))
     con = db()
     kv_set(con, "setup_tg_2fa", "")
-    kv_set(con, "await_edit", "w:tg_2fa")
+    telegram.expect(con, "w:tg_2fa")
     telegram.send(tr("🔐 У аккаунта включена двухэтапная проверка. Пришлите облачный пароль Telegram, сообщение с ним я удалю из чата. Жду 5 минут."))
     for _ in range(150):
         pw = kv_get(con, "setup_tg_2fa", "")

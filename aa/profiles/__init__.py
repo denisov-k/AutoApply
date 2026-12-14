@@ -20,6 +20,7 @@ import re
 import shutil
 import time
 
+from aa import state
 from aa.core import EVALUATING, PROFILE, ROOT, db, kv_get, kv_set
 from aa.i18n import tr
 import logging
@@ -34,7 +35,7 @@ DEFAULT = "основной"
 WINDOW_DAYS = 30
 EVAL_STATUSES = EVALUATING   # оценка или её ожидание, не действие (aa/core.py)
 EVAL_FIELDS = ("status", "status_reason", "score", "verdict", "resume_variant", "lang", "letter", "brain")
-PROFILE_KV = ("alert_suggestions", "salary_countries", "profile_countries", "salary_asked", "co_pending")
+PROFILE_KV = state.per_profile()   # ключи kv, свои у каждого профиля (aa/state.py)
 EVAL_SCHEMA = ("CREATE TABLE IF NOT EXISTS vacancy_eval (profile TEXT, id TEXT, status TEXT, status_reason TEXT, "
                "score INTEGER, verdict TEXT, resume_variant TEXT, lang TEXT, letter TEXT, brain TEXT, "
                "PRIMARY KEY (profile, id))")

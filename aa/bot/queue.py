@@ -7,7 +7,7 @@ import re
 import threading
 
 
-from aa.core import db, kv_set, now_iso, set_status
+from aa.core import db, now_iso, set_status
 from aa.apply.route import apply_route
 from aa.i18n import N_, tr
 log = logging.getLogger("aa.bot")
@@ -138,7 +138,7 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
         mark("done")
         return tr("👌 отмечено: ответили сами")
     if action == "edit":
-        kv_set(con, "await_edit", f"c:{row['chat_id']}:{row['message_id']}")
+        telegram.expect(con, f"c:{row['chat_id']}:{row['message_id']}")
         return tr("✏️ пришлите новый текст ответа следующим сообщением")
     if action == "draft":
         vac, _, comp = (row["vacancy"] or "").partition(" — ")
@@ -210,7 +210,7 @@ def menu_callback(cb: dict, action: str, key: str) -> None:
         rid, flt, pos = parts[0][1:], parts[1], int(parts[2] or 0)
         page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         if action == "fedit":
-            kv_set(con, "await_edit", f"f:{rid}")
+            telegram.expect(con, f"f:{rid}")
             note = tr("✏️ Пришлите сообщение вида «7: новый ответ». Для вариантов: текст варианта, несколько через точку с запятой.")
         slow = action == "fnew" or (action == "form" and hr_forms.get(con, rid) is None)
         if slow:
@@ -242,7 +242,7 @@ def menu_callback(cb: dict, action: str, key: str) -> None:
             set_status(con, row["id"], "done", "отправлено вручную", applied_at=now_iso())
             note = tr("✅ отмечено как отправленное")
         elif action == "edit":
-            kv_set(con, "await_edit", f"v:{rid}")
+            telegram.expect(con, f"v:{rid}")
             note = tr("✏️ пришлите новый текст письма следующим сообщением")
         elif action == "dm":
             note = tg_dm.queue_dm(con, row)

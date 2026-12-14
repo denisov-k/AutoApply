@@ -14,7 +14,7 @@ import threading
 
 import httpx
 
-from aa.core import WORK_DIR, db, kv_set
+from aa.core import WORK_DIR, db
 from aa.i18n import N_, tr
 from aa import telegram
 from aa.apply import webforms
@@ -46,7 +46,7 @@ def login_getmatch() -> None:
 
 
 def ask_cookies(site: str) -> None:
-    kv_set(db(), "await_edit", f"w:cookies_{site}")
+    telegram.expect(db(), f"w:cookies_{site}")
     telegram.send(tr(COOKIE_HOWTO, p0=tr(SITES[site])))
 
 

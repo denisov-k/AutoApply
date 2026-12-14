@@ -51,7 +51,7 @@ def _send(text: str, buttons=None):
 
 
 def _ask(step: str, text: str) -> None:
-    kv_set(db(), "await_edit", f"w:{step}")
+    telegram.expect(db(), f"w:{step}")
     _send(text + tr("\n\nОтменить: /setup"))
 
 
@@ -189,7 +189,7 @@ def on_button(action: str, key: str) -> str:
               + (tr(" Вакансий за 30 дней, которые этот профиль ещё не оценивал: {p0}, их оценит ближайший запуск.", p0=n) if n != "0" else ""))
         return tr("переключено")
     if action == "prn":
-        kv_set(db(), "await_edit", "w:pr_name")
+        telegram.expect(db(), "w:pr_name")
         _send(tr("➕ Название нового профиля, например «сезонная работа». Он начнётся с ваших текущих фактов и стиля писем, а критерии и настройки поиска заполнит анкета."))
         return ""
     if action == "facts":

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from aa import state
+
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "db" / "jobs.db"
 LOG_DIR = ROOT / "logs"
@@ -166,12 +168,24 @@ def db() -> sqlite3.Connection:
     return con
 
 
+_UNKNOWN_KV: set[str] = set()
+
+
+def _check_key(k: str) -> None:
+    """Ключ из реестра aa/state.py; неизвестный — один раз в журнал (тест ловит такие в коде заранее)."""
+    if not state.known(k) and state.prefix(k) not in _UNKNOWN_KV:
+        _UNKNOWN_KV.add(state.prefix(k))
+        logging.getLogger("aa").warning("kv: ключа %s нет в aa/state.py", state.prefix(k))
+
+
 def kv_get(con: sqlite3.Connection, k: str, default: str | None = None) -> str | None:
+    _check_key(k)
     row = con.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
     return row["v"] if row else default
 
 
 def kv_set(con: sqlite3.Connection, k: str, v: str) -> None:
+    _check_key(k)
     con.execute("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
     con.commit()
 

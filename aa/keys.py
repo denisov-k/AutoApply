@@ -60,7 +60,7 @@ def remind(service: str) -> None:
 
 def ask(service: str) -> None:
     s = SERVICES[service]
-    kv_set(db(), "await_edit", f"w:key_{service}")
+    telegram.expect(db(), f"w:key_{service}")
     telegram.send(tr("🔑 Для источника «{p0}» нужен бесплатный ключ {p1}.\n{p2}\nКлюч сохраню на сервере в secrets/, сообщение с ним удалю из чата. Не нужен этот источник: /setup (и [boards] {p3} = false в config.toml).", p0=tr(s['why']), p1=s['title'], p2=tr(s['steps']), p3=service))
 
 
@@ -93,7 +93,7 @@ def on_text(service: str, text: str) -> str:
     """Ответ владельца с ключом. Возвращает текст для бота."""
     key = text.strip().split()[0] if text.strip() else ""
     if not key or not _check(service, key):
-        kv_set(db(), "await_edit", f"w:key_{service}")
+        telegram.expect(db(), f"w:key_{service}")
         return tr("{p0} не принял ключ. Проверьте и пришлите ещё раз (или /setup, чтобы отменить).", p0=SERVICES[service]['title'])
     p = SECRETS / f"{service}.json"
     p.write_text(json.dumps({"key": key}))

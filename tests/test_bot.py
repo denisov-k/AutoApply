@@ -37,26 +37,26 @@ class Router(TempEnv):
         self.assertEqual(self.sent, ["CLAUDE:найди мне каналы"])
 
     def test_secret_await_deletes_message_and_skips_forms(self):
-        core.kv_set(self.con, "await_edit", "w:mail_pass")
+        telegram.expect(self.con, "w:mail_pass")
         with mock.patch("aa.bot.setup_wizard.on_text") as on_text, mock.patch("aa.apply.owner.take_reply") as take:
             bot_router.handle_text(msg("app-password"))
         on_text.assert_called_once_with("mail_pass", "app-password")
         take.assert_not_called()                       # пароль не уходит в ответ на вопрос из формы
         self.assertIn("deleteMessage", self.api)
-        self.assertEqual(core.kv_get(self.con, "await_edit"), "")
+        self.assertEqual(telegram.expected(self.con), "")
 
     def test_non_secret_await(self):
-        core.kv_set(self.con, "await_edit", "s:")
+        telegram.expect(self.con, "s:")
         with mock.patch("aa.scoring.salary_dialog.on_text", return_value="ok") as on_text, mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot_router.handle_text(msg("300000"))
         on_text.assert_called_once()
         self.assertNotIn("deleteMessage", self.api)
 
     def test_unknown_await_is_reset(self):
-        core.kv_set(self.con, "await_edit", "zz:1")
+        telegram.expect(self.con, "zz:1")
         with mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot_router.handle_text(msg("привет"))
-        self.assertEqual(core.kv_get(self.con, "await_edit"), "")
+        self.assertEqual(telegram.expected(self.con), "")
         self.assertEqual(self.sent, ["CLAUDE:привет"])
 
     def test_document_only_when_waiting_resume(self):
@@ -64,7 +64,7 @@ class Router(TempEnv):
         self.assertIn("/facts", self.sent[-1])
 
     def test_cookies_file_goes_to_site_import(self):
-        core.kv_set(core.db(), "await_edit", "w:cookies_habr")
+        telegram.expect(core.db(), "w:cookies_habr")
         with mock.patch("aa.bot.site_accounts.on_cookies") as on_cookies:
             bot_router.handle_text(msg(document={"file_id": "x", "file_name": "cookies.txt"}))
         on_cookies.assert_called_once()
@@ -193,16 +193,16 @@ class KeyAwait(TempEnv):
 
     def test_chat_message_is_not_a_key(self):
         con = core.db()
-        core.kv_set(con, "await_edit", "w:key_superjob")
+        telegram.expect(con, "w:key_superjob")
         with mock.patch("aa.keys.on_text") as on_text, mock.patch("aa.apply.owner.take_reply", return_value=None):
             bot_router.handle_text(msg("как дела?"))
         on_text.assert_not_called()
         self.assertNotIn("deleteMessage", self.api)                      # обычное сообщение не удаляется
-        self.assertEqual(core.kv_get(con, "await_edit"), "")
+        self.assertEqual(telegram.expected(con), "")
         self.assertEqual(self.sent[-1], "CLAUDE:как дела?")
 
     def test_real_key_is_taken_and_deleted(self):
-        core.kv_set(core.db(), "await_edit", "w:key_superjob")
+        telegram.expect(core.db(), "w:key_superjob")
         with mock.patch("aa.keys.on_text", return_value="ok") as on_text:
             bot_router.handle_text(msg("v3.r.137000000.abcdef0123456789abcdef"))
         on_text.assert_called_once()

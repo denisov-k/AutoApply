@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import threading
-from aa.core import kv_set, load_config
+from aa.core import load_config
 from aa.i18n import tr
 from aa.apply.cards import chat_card, vacancy_card
 from aa import telegram
@@ -40,7 +40,7 @@ def _aw_adzuna_key(m, key, text, con):   # ключ Adzuna: сохранить �
     from aa.scoring import salary, salary_dialog
     err = salary_dialog.on_key(text)
     if err:
-        kv_set(con, "await_edit", f"k:{key}")
+        telegram.expect(con, f"k:{key}")
         telegram.send(err)
         return
     countries = [c for c in salary.targets(load_config(), con) if c in salary.ADZUNA] or [
@@ -59,7 +59,7 @@ def _aw_form_answer(m, key, text, con):   # правка ответа в чер�
     if not mm:
         telegram.send(tr("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ»."))
         return
-    kv_set(con, "await_edit", f"f:{key}")   # режим остаётся: можно прислать следующую правку
+    telegram.expect(con, f"f:{key}")   # режим остаётся: можно прислать следующую правку
     telegram.send(hr_forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
          + tr(". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету»."))
 

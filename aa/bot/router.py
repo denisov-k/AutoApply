@@ -88,12 +88,12 @@ def handle_text(m: dict) -> None:
     text = (m.get("text") or "").strip()
     con = db()
     if m.get("document"):   # файл: резюме (/facts) или cookies сайта (/accounts)
-        waiting = kv_get(con, "await_edit") or ""
+        waiting = telegram.expected(con) or ""
         if waiting == "w:fx_cv":
-            kv_set(con, "await_edit", "")
+            telegram.clear_expected(con)
             facts_wizard.on_document(m)
         elif waiting.startswith("w:cookies_"):
-            kv_set(con, "await_edit", "")
+            telegram.clear_expected(con)
             site_accounts.on_cookies(m, waiting.split("_", 1)[1])
         else:
             telegram.send(tr("Файлы бот принимает, когда ждёт резюме (/facts) или cookies сайта (/accounts)."))
@@ -102,12 +102,12 @@ def handle_text(m: dict) -> None:
         if text.startswith(prefix):
             fn(m, text, con)
             return
-    pending = kv_get(con, "await_edit") or ""
+    pending = telegram.expected(con) or ""
     kind, _, key = pending.partition(":")
     spec = AWAITS.get(kind)
     if spec and text and not text.startswith("/") and not spec.accepts(key, text):
         # ждали ключ, а пришло обычное сообщение: не удалять его и не принимать за ключ
-        kv_set(con, "await_edit", "")
+        telegram.clear_expected(con)
         telegram.send(tr("Это не похоже на ключ, поэтому ждать его перестал. Прислать ключ позже: /setup."))
         spec, pending = None, ""
     if text and not text.startswith("/") and not (spec and spec.exclusive):
@@ -121,13 +121,13 @@ def handle_text(m: dict) -> None:
         telegram.send(tr("Принял, отправляю капчу."))
         return
     if spec:
-        kv_set(con, "await_edit", "")
+        telegram.clear_expected(con)
         if spec.secret(key):
             _delete_message(m)
         spec.handle(m, key, text, con)
         return
     if pending:
-        kv_set(con, "await_edit", "")   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
+        telegram.clear_expected(con)   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
     url = is_link(text)
     if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/apply/linkadd.py)
         telegram.send(tr("🔎 Смотрю вакансию по ссылке, это до минуты."))

@@ -55,7 +55,7 @@ def facts_is_example() -> bool:
 
 
 def start() -> None:
-    kv_set(db(), "await_edit", "w:fx_cv")
+    telegram.expect(db(), "w:fx_cv")
     _send(tr("👤 <b>О себе</b>. Пришлите резюме файлом (PDF или текст) или напишите о себе одним сообщением: где и кем работали, чем занимались, результаты с цифрами, навыки, языки, образование.\nИз этого бот составит факты для писем работодателям. Ничего не придумывает: только то, что вы прислали.\n\nОтменить: /setup"))
 
 
@@ -64,11 +64,11 @@ def on_document(m: dict) -> None:
     doc = m.get("document") or {}
     name = re.sub(r"[^\w.\- ]", "_", doc.get("file_name") or "resume")[:80]
     if (doc.get("file_size") or 0) > MAX_BYTES:
-        kv_set(db(), "await_edit", "w:fx_cv")
+        telegram.expect(db(), "w:fx_cv")
         _send(tr("Файл больше 15 МБ. Пришлите поменьше или текстом."))
         return
     if not name.lower().endswith((".pdf", ".txt", ".md")):
-        kv_set(db(), "await_edit", "w:fx_cv")
+        telegram.expect(db(), "w:fx_cv")
         _send(tr("Пока понимаю PDF и текстовые файлы (.txt, .md). Сохраните резюме в PDF или пришлите текстом."))
         return
     info = telegram.api("getFile", file_id=doc["file_id"])
@@ -124,7 +124,7 @@ def _compose(src, fix: str) -> None:
 def on_button(action: str) -> str:
     con = db()
     if action == "fx_fix":
-        kv_set(con, "await_edit", "w:fx_fix")
+        telegram.expect(con, "w:fx_fix")
         _send(tr("✏️ Напишите поправку или ответы на вопросы одним сообщением."))
         return ""
     if action == "fx_cancel":

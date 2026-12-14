@@ -76,3 +76,19 @@ def send_photo(data: bytes, caption: str = "", html_caption: bool = False) -> in
 
 def esc(s) -> str:
     return html.escape(str(s or ""))
+
+
+# ---------------------------------------------------------------- ожидание ответа владельца текстом
+
+def expect(con, what: str) -> None:
+    """Бот ждёт от владельца текст: «вид:ключ» (вид — обработчик в aa/bot/awaits.py и т.п., ключ — к чему ответ)."""
+    kv_set(con, "await_edit", what)
+
+
+def expected(con) -> str:
+    """Чего бот ждёт от владельца («вид:ключ»), "" — ничего."""
+    return kv_get(con, "await_edit", "") or ""
+
+
+def clear_expected(con) -> None:
+    kv_set(con, "await_edit", "")

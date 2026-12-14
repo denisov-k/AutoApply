@@ -92,7 +92,7 @@ def start() -> None:
 
 
 def _ask(i: int) -> None:
-    kv_set(db(), "await_edit", f"w:pf_{i}")
+    telegram.expect(db(), f"w:pf_{i}")
     _send((tr("📝 <b>Что ищем</b>. Шесть коротких вопросов, отвечайте как удобно.\n\n") if i == 0 else "")
           + html.escape(tr(QUESTIONS[i][1])) + tr("\n\nОтменить: /setup"))
 
@@ -162,7 +162,7 @@ def _check_search(search: dict) -> tuple[dict, str]:
 def on_button(action: str) -> str:
     con = db()
     if action == "pf_fix":
-        kv_set(con, "await_edit", "w:pf_fix")
+        telegram.expect(con, "w:pf_fix")
         _send(tr("✏️ Напишите, что поправить, например: «минимум 14 евро в час» или «убери склад»."))
         return ""
     if action == "pf_cancel":

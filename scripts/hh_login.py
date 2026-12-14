@@ -26,7 +26,7 @@ def ask_code(prompt: str = "") -> str:
     """Вместо input(): бот просит код и ждёт ответ (его кладёт в kv мастер настройки)."""
     con = db()
     kv_set(con, "setup_hh_code", "")
-    kv_set(con, "await_edit", "w:hh_code")
+    telegram.expect(con, "w:hh_code")
     where = tr("на почту") if "Email" in prompt else tr("по SMS")
     telegram.send(tr("📱 hh отправил код {p0}. Пришлите его сюда, сообщение с кодом я удалю. Жду 10 минут.", p0=where))
     deadline = time.time() + CODE_WAIT
@@ -36,8 +36,8 @@ def ask_code(prompt: str = "") -> str:
             kv_set(con, "setup_hh_code", "")
             return code
         time.sleep(2)
-    if kv_get(con, "await_edit", "") == "w:hh_code":
-        kv_set(con, "await_edit", "")
+    if telegram.expected(con) == "w:hh_code":
+        telegram.clear_expected(con)
     raise EOFError("код не пришёл")
 
 

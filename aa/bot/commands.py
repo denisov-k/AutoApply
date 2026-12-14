@@ -70,7 +70,7 @@ def _cb_vacancy(cb, action, key, con):
         set_status(con, row["id"], "done", "отправлено вручную", applied_at=now_iso())
         return tr("✅ отмечено как отправленное")
     if action == "edit":
-        kv_set(con, "await_edit", f"v:{key}")
+        telegram.expect(con, f"v:{key}")
         return tr("✏️ пришлите новый текст письма следующим сообщением")
     if action == "send":
         t = hh.tool()
@@ -102,7 +102,7 @@ def _cb_mail(cb, action, key, con):   # ответ работодателю на
         inbox.mail_update(con, key, status="skipped")
         return tr("⏭ пропущено")
     if action == "edit":
-        kv_set(con, "await_edit", f"e:{key}")
+        telegram.expect(con, f"e:{key}")
         return tr("✏️ пришлите текст ответа следующим сообщением")
     if action == "send" and row["status"] != "sent":
         inbox.reply(row)
@@ -122,7 +122,7 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         hh_chats.chat_update(con, *where, status="skipped")
         return tr("⏭ пропущено")
     if action == "edit":
-        kv_set(con, "await_edit", f"c:{key}")
+        telegram.expect(con, f"c:{key}")
         return tr("✏️ пришлите новый текст ответа следующим сообщением")
     if action == "draft":
         vac, _, comp = (row["vacancy"] or "").partition(" — ")
@@ -266,8 +266,8 @@ def _cmd_salary(m, text, con):
         telegram.send(tr("💰 Собираю вакансии с вилкой по {p0}, это пара минут.", p0=', '.join(codes)))
         threading.Thread(target=salary_dialog.set_countries, args=(load_config(), codes), daemon=True).start()
         return
-    if (kv_get(con, "await_edit") or "").startswith("k:"):
-        kv_set(con, "await_edit", "")
+    if telegram.expected(con).startswith("k:"):
+        telegram.clear_expected(con)
     txt = salary_dialog.propose(load_config(), con, force=True)
     if not kv_get(con, "salary_pending"):
         telegram.send(txt)
@@ -377,8 +377,8 @@ def _cmd_alerts(m, text, con):
 
 @command("/setup")
 def _cmd_setup(m, text, con):
-    if (kv_get(con, "await_edit") or "").startswith("w:"):
-        kv_set(con, "await_edit", "")
+    if telegram.expected(con).startswith("w:"):
+        telegram.clear_expected(con)
     setup_wizard.start(force="all" in text)
 
 

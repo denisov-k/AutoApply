@@ -89,3 +89,36 @@ class VacancyStatuses(unittest.TestCase):
         from aa import core
         with self.assertRaises(ValueError):
             core.set_status(None, "x", "tg_sent")
+
+
+class KvKeys(unittest.TestCase):
+    """Каждый ключ kv в коде объявлен в aa/state.py (имя или префикс до «:»)."""
+
+    def test_all_keys_declared(self):
+        import ast
+        from aa import state
+        from aa.core import ROOT
+        bad = []
+        files = list((ROOT / "aa").rglob("*.py")) + list((ROOT / "scripts").glob("*.py"))
+        for p in files:
+            tree = ast.parse(p.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                literal = None
+                if isinstance(node, ast.Call) and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) in ("kv_get", "kv_set"):
+                    literal = node.args[1] if len(node.args) > 1 else None
+                elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("key", "session_key") for t in node.targets):
+                    literal = node.value   # key = f"tg_kind:{...}" и т.п., потом kv_get(con, key)
+                if isinstance(literal, ast.Constant) and isinstance(literal.value, str):
+                    k = literal.value
+                elif isinstance(literal, ast.JoinedStr) and literal.values and isinstance(literal.values[0], ast.Constant):
+                    k = literal.values[0].value
+                else:
+                    continue
+                if (":" in k or isinstance(literal, ast.Constant)) and not state.known(k):
+                    bad.append(f"{p.name}:{node.lineno} {k}")
+        self.assertEqual(bad, [])
+
+    def test_profile_keys_from_registry(self):
+        from aa import profiles, state
+        self.assertEqual(set(profiles.PROFILE_KV), {"alert_suggestions", "salary_countries", "profile_countries", "salary_asked", "co_pending"})
+        self.assertTrue(all(k in state.KEYS for k in profiles.PROFILE_KV))
