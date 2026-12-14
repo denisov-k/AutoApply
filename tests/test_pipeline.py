@@ -4,6 +4,7 @@ from unittest import mock
 from base import TempEnv, example_config
 
 from aa import core
+from aa import vacancies
 from aa.core import Vacancy
 
 
@@ -108,8 +109,8 @@ class CompanyDiscovery(TempEnv):
         p = self.tmp / "companies.txt"
         p.write_text(f"greenhouse:dead   # Dead (добавлено {old})\nlever:good   # Good (добавлено {old})\n", encoding="utf-8")
         for i in range(3):
-            core.upsert_vacancy(con, Vacancy(id=f"ats:gh:dead:{i}", source="ats", url="u", title=f"t{i}", company="Dead"))
-        core.upsert_vacancy(con, Vacancy(id="ats:lever:good:1", source="ats", url="u", title="x", company="Good"))
+            vacancies.upsert_vacancy(con, Vacancy(id=f"ats:gh:dead:{i}", source="ats", url="u", title=f"t{i}", company="Dead"))
+        vacancies.upsert_vacancy(con, Vacancy(id="ats:lever:good:1", source="ats", url="u", title="x", company="Good"))
         con.execute("UPDATE vacancies SET score=20 WHERE id LIKE 'ats:gh:dead:%'")
         con.execute("UPDATE vacancies SET score=80 WHERE id='ats:lever:good:1'")
         con.commit()

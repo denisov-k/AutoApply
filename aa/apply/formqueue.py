@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import json
 
-from aa.core import ROOT, apply_route, db, now_iso, set_status
+from aa.core import ROOT, db, now_iso, set_status
+from aa.apply.route import apply_route
 from aa.i18n import tr
 from aa import telegram
 

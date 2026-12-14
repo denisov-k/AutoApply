@@ -20,9 +20,10 @@ import re
 import shutil
 import time
 
-from aa.core import OTHER_PROFILE, PROFILE, ROOT, db, kv_get, kv_set
+from aa.core import PROFILE, ROOT, db, kv_get, kv_set
 from aa.i18n import tr
 
+OTHER_PROFILE = "найдена другим профилем"   # профиль её не оценивал, пока сам не найдёт
 FILES = ("criteria.md", "facts.md", "tone.md", "search.toml", "channels.txt", "companies.txt")
 LISTS = {"channels.txt": "# Telegram-каналы с вакансиями этого профиля, по одному на строку. Подбирает\n# scripts/discover_channels.py (раз в неделю и кнопкой после анкеты /profile).\n",
          "companies.txt": "# Компании этого профиля: <система>:<slug>  # Название. Подбирает scripts/discover_companies.py\n# (раз в неделю и кнопкой после анкеты /profile). Системы: greenhouse, lever, ashby,\n# smartrecruiters, workable, recruitee, personio, teamtailor.\n"}

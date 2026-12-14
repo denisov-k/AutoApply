@@ -8,6 +8,7 @@ from unittest import mock
 from base import TempEnv
 
 from aa import core, profiles
+from aa import vacancies
 from aa.core import Vacancy
 
 
@@ -74,7 +75,7 @@ class ProfileEvals(TempEnv):
             self._patches.append(p)
         con = core.db()
         for i, (st, score) in enumerate((("rejected", 20), ("queued", 75), ("applied", 80), ("filtered", None))):
-            core.upsert_vacancy(con, Vacancy(id=f"v:{i}", source="ats", url="u", title=f"t{i}"))
+            vacancies.upsert_vacancy(con, Vacancy(id=f"v:{i}", source="ats", url="u", title=f"t{i}"))
             con.execute("UPDATE vacancies SET status=?, score=?, letter=? WHERE id=?", (st, score, f"письмо {i}", f"v:{i}"))
         con.commit()
 
@@ -90,7 +91,7 @@ class ProfileEvals(TempEnv):
         self.assertEqual(st["v:1"], ("filtered", None))
         self.assertEqual(st["v:2"], ("applied", 80))      # действие общее, не трогается
         self.assertEqual(core.kv_get(con, "profile_requeued"), "0")
-        self.assertTrue(core.upsert_vacancy(con, Vacancy(id="v:0", source="ats", url="u", title="t0")))   # нашёл сам
+        self.assertTrue(vacancies.upsert_vacancy(con, Vacancy(id="v:0", source="ats", url="u", title="t0")))   # нашёл сам
         con.commit()
         self.assertEqual(self.state()["v:0"], ("new", None))
         self.assertEqual(core.kv_get(con, "alert_suggestions"), "")   # рассылки свои у профиля
@@ -108,8 +109,8 @@ class ProfileEvals(TempEnv):
         from aa.report import stats_text
         con = core.db()
         self.assertEqual(profiles.create("сезонная"), "")
-        self.assertTrue(core.upsert_vacancy(con, Vacancy(id="s:1", source="ats", url="u", title="Picker")))
-        self.assertTrue(core.upsert_vacancy(con, Vacancy(id="v:0", source="ats", url="u", title="t0")))   # забрал себе
+        self.assertTrue(vacancies.upsert_vacancy(con, Vacancy(id="s:1", source="ats", url="u", title="Picker")))
+        self.assertTrue(vacancies.upsert_vacancy(con, Vacancy(id="v:0", source="ats", url="u", title="t0")))   # забрал себе
         con.commit()
         mine = dict(con.execute("SELECT id, profile FROM vacancies"))
         self.assertEqual((mine["s:1"], mine["v:0"], mine["v:1"]), ("сезонная", "сезонная", "основной"))

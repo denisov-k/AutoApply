@@ -19,7 +19,8 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
-from aa.core import EMAIL_RE, apply_route, db, now_iso, set_status
+from aa.core import db, now_iso, set_status
+from aa.apply.route import EMAIL_RE, apply_route
 from aa.i18n import tr
 from aa import telegram
 

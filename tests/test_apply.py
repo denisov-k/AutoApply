@@ -7,6 +7,8 @@ from unittest import mock
 from base import TempEnv, example_config
 
 from aa import core
+from aa import vacancies
+from aa.apply import route
 from aa.apply import inbox
 from aa.core import Vacancy
 
@@ -22,9 +24,9 @@ class ApplyRoute(TempEnv):
         return base
 
     def test_routes(self):
-        self.assertEqual(core.apply_route(self.row(source="hh")), "hh")
-        self.assertEqual(core.apply_route(self.row()), "form")
-        self.assertEqual(core.apply_route(self.row(source="trudvsem", extra=json.dumps({"apply_email": "a@b.ru"}))), "email")
+        self.assertEqual(route.apply_route(self.row(source="hh")), "hh")
+        self.assertEqual(route.apply_route(self.row()), "form")
+        self.assertEqual(route.apply_route(self.row(source="trudvsem", extra=json.dumps({"apply_email": "a@b.ru"}))), "email")
 
 
 class Alerts(TempEnv):
@@ -143,7 +145,7 @@ class Original(TempEnv):
         from aa.apply import original
         con = core.db()
         v = core.Vacancy(id="adzuna:NL:2", source="adzuna", url="https://www.adzuna.nl/details/2", title="Lead", company="Gone")
-        core.upsert_vacancy(con, v)
+        vacancies.upsert_vacancy(con, v)
         with mock.patch.object(original, "resolve", return_value=""):
             self.assertFalse(run._to_original(con, v))
         self.assertEqual(con.execute("SELECT status FROM vacancies WHERE id=?", (v.id,)).fetchone()[0], "skipped")
@@ -197,7 +199,7 @@ class CheckQueue(TempEnv):
         con = core.db()
         for vid, url in (("a:1", "https://jobs.ashbyhq.com/Acme/1"), ("a:2", "https://www.adzuna.de/details/2"),
                          ("a:3", "https://boards.greenhouse.io/acme/jobs/3")):
-            core.upsert_vacancy(con, Vacancy(id=vid, source="ats", url=url, title=vid))
+            vacancies.upsert_vacancy(con, Vacancy(id=vid, source="ats", url=url, title=vid))
             con.execute("UPDATE vacancies SET status='queued' WHERE id=?", (vid,))
         con.commit()
         with mock.patch.object(original, "alive", side_effect=lambda u: "greenhouse" in u):
@@ -258,7 +260,7 @@ class TgContacts(unittest.TestCase):
 class InsightsAndInterview(TempEnv):
     def _vac(self, n, source, score, hh_state=None, status="applied"):
         con = core.db()
-        core.upsert_vacancy(con, Vacancy(id=f"{source}:{n}", source=source, url="u", title=f"Роль {n}", company="К"))
+        vacancies.upsert_vacancy(con, Vacancy(id=f"{source}:{n}", source=source, url="u", title=f"Роль {n}", company="К"))
         con.execute("UPDATE vacancies SET status=?, score=?, hh_state=?, applied_at=datetime('now') WHERE id=?",
                     (status, score, hh_state, f"{source}:{n}"))
         con.commit()

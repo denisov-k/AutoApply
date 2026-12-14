@@ -13,7 +13,9 @@ import time
 import traceback
 
 from aa.scoring import brain, filters
-from aa.core import ROOT, pid_alive, Vacancy, apply_route, db, hh_link_id, in_work_hours, load_config, log_incident, now_iso, set_status, upsert_vacancy
+from aa.core import ROOT, pid_alive, Vacancy, db, in_work_hours, load_config, log_incident, now_iso, set_status
+from aa.apply.route import apply_route, hh_link_id
+from aa.vacancies import upsert_vacancy
 from aa.apply.formqueue import queue_form
 from aa.i18n import N_, tr
 from aa.collectors.registry import NAMES as ALL_SOURCES   # порядок сбора из реестра источников
@@ -390,7 +392,7 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         return
 
     def save(c: dict, answer: str, status: str) -> None:
-        from aa.core import chat_profile
+        from aa.vacancies import chat_profile
         con.execute("INSERT OR REPLACE INTO chat_replies VALUES(?,?,?,?,?,?,?,NULL,?)",
                     (c["chat_id"], c["message_id"], f"{c['vacancy']} — {c['company']}", c["history"], answer, status, now_iso(),
                      chat_profile(con, c["vacancy"], c["company"])))

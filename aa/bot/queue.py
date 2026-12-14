@@ -7,7 +7,8 @@ import re
 import threading
 
 
-from aa.core import apply_route, db, kv_set, now_iso, set_status
+from aa.core import db, kv_set, now_iso, set_status
+from aa.apply.route import apply_route
 from aa.i18n import N_, tr
 
 log = logging.getLogger("aa.bot")

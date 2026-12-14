@@ -15,7 +15,8 @@ import re
 
 from bs4 import BeautifulSoup
 
-from aa.core import Vacancy, db, load_config, set_status, upsert_vacancy
+from aa.core import Vacancy, db, load_config, set_status
+from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import telegram
 from aa.bot import cards as bot_cards

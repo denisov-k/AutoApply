@@ -20,7 +20,8 @@ from urllib.parse import urlparse
 
 from aa.collectors import common
 from aa.apply import mail
-from aa.core import EMAIL_RE, ROOT, clip, db, kv_get, kv_set, load_config, now_iso, set_status
+from aa.core import ROOT, clip, db, kv_get, kv_set, load_config, now_iso, set_status
+from aa.apply.route import EMAIL_RE
 from aa.i18n import N_, tr
 from aa import telegram
 

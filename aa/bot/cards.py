@@ -7,7 +7,7 @@ import os
 
 from aa import telegram
 from aa.collectors.registry import TITLES as SOURCE_NAMES   # названия источников из реестра
-from aa.core import EMAIL_RE, apply_route
+from aa.apply.route import EMAIL_RE, apply_route
 from aa.i18n import tr
 
 
@@ -49,7 +49,7 @@ def vacancy_card(row) -> tuple[str, list]:
         if extra.get("thin"):
             lines.append(tr("⚠️ Сайт не отдал описание боту: оценка только по названию, письмо общее. Проверьте вакансию по ссылке."))
     elif route == "hh":
-        from aa.core import hh_link_id
+        from aa.apply.route import hh_link_id
         lines.append(tr("🤖 Отклик: бот сам откликнется на hh в рабочие часы (https://hh.ru/vacancy/{p0})", p0=hh_link_id(row)))
     elif route == "email":
         m = EMAIL_RE.search(f"{row['contact'] or ''} {b.get('contact') or ''}")

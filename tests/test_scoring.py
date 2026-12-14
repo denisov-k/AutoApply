@@ -4,6 +4,7 @@ from unittest import mock
 from base import TempEnv, example_config
 
 from aa import core
+from aa import vacancies
 from aa.scoring import filters, salary
 from aa.core import Vacancy
 
@@ -38,7 +39,7 @@ class Triage(TempEnv):
     def _new(self, title, n):
         v = Vacancy(id=f"x:{n}", source="ats", url="u", title=title)
         con = core.db()
-        core.upsert_vacancy(con, v)
+        vacancies.upsert_vacancy(con, v)
         con.commit()
         return v
 
@@ -92,7 +93,7 @@ class SalaryHint(TempEnv):
         for i, (t, lo, hi) in enumerate([("Team Lead Engineering", 90000, 110000), ("Engineering Team Lead", 95000, 115000),
                                          ("Team Lead Backend", 85000, 100000), ("Marketing Manager", 50000, 60000),
                                          ("Junk", 1, 1)]):
-            core.upsert_vacancy(con, core.Vacancy(id=f"adzuna:DE:{i}", source="adzuna", url=f"https://x/{i}", title=t,
+            vacancies.upsert_vacancy(con, core.Vacancy(id=f"adzuna:DE:{i}", source="adzuna", url=f"https://x/{i}", title=t,
                                                   company="C", location="Berlin, DE", salary_from=lo, salary_to=hi,
                                                   currency="EUR", salary_period="year", extra={"country": "DE"}))
         h = salary.form_hint("DE", "Team Lead Engineering", con)

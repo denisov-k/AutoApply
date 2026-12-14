@@ -20,7 +20,8 @@ from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from urllib.parse import urlparse
 
 from aa.apply import mail
-from aa.core import Vacancy, db, kv_get, kv_set, now_iso, upsert_vacancy
+from aa.core import Vacancy, db, kv_get, kv_set, now_iso
+from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import llm
 from aa import telegram
