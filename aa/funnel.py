@@ -110,8 +110,8 @@ def table(items: list[dict], dim: str) -> list[dict]:
 
 
 def _rate(r) -> float:
-    done = r["sent"] - r["waiting"]   # «ждём» ещё рано считать тишиной
-    return r["replied"] / done if done else 0.0
+    """Доля живых ответов от отправленных. Пока много «ждём», она занижена: колонка «Ждём» рядом."""
+    return r["replied"] / r["sent"] if r["sent"] else 0.0
 
 
 def advice(items: list[dict]) -> list[str]:
@@ -152,12 +152,13 @@ def text(days: int = WINDOW_DAYS, con=None) -> str:
         rows = table(items, dim)
         if len(rows) < 2:
             continue
-        lines = [f"{tr('Отпр'):>5} {tr('Ответ'):>5} {tr('Пригл'):>5}  %"]
+        lines = [f"{tr('Отпр'):>5} {tr('Ответ'):>5} {tr('Пригл'):>5} {tr('Ждём'):>5}    %"]
         for r in rows[:8]:
-            lines.append(f"{r['sent']:>5} {r['replied']:>5} {r['invite']:>5} {_rate(r):>3.0%}  {telegram.esc(str(r['value']))[:22]}")
+            lines.append(f"{r['sent']:>5} {r['replied']:>5} {r['invite']:>5} {r['waiting']:>5} {_rate(r):>4.0%}  "
+                         f"{telegram.esc(str(r['value']))[:22]}")
         parts.append(f"<b>{dim.capitalize()}</b>\n<pre>" + "\n".join(lines) + "</pre>")
     tips = advice(items)
     if tips:
         parts.append(tr("💡 <b>Что поправить</b> (решаете вы: /profile или config.toml)\n") + "\n".join("• " + t for t in tips))
-    parts.append(tr("<i>Ответ: письмо или сообщение от человека (автоответы и просмотры не в счёт). % — доля ответов среди тех, где ждать уже нечего ({p0}+ дней).</i>", p0=SILENCE_DAYS))
+    parts.append(tr("<i>Ответ: письмо или сообщение от человека (автоответы и просмотры не в счёт). % — доля живых ответов от отправленных; «Ждём» — отправлены меньше {p0} дней назад и пока без ответа, выводы по ним рано.</i>", p0=SILENCE_DAYS))
     return "\n\n".join(parts)

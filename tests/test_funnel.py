@@ -54,7 +54,7 @@ class Funnel(TempEnv):
         self.vac(days=2)
         rows = funnel.table(funnel.outcomes(self.con), "канал")
         self.assertEqual((rows[0]["sent"], rows[0]["replied"], rows[0]["waiting"]), (4, 3, 1))
-        self.assertEqual(funnel._rate(rows[0]), 1.0)          # «ждём» не тянет долю вниз
+        self.assertEqual(funnel._rate(rows[0]), 0.75)         # от отправленных; «ждём» видно отдельно
         text = funnel.text(con=self.con)
         self.assertIn("Отправлено 4", text)
         self.assertIn("отказы 3", text)
