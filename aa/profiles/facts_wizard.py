@@ -21,6 +21,8 @@ from aa.core import PROFILE, WORK_DIR, db, kv_get, kv_set
 from aa.i18n import tr
 from aa import llm
 from aa import telegram
+from aa import profiles
+from aa.apply.tg_dm import resume_files
 
 log = logging.getLogger("aa.facts")
 UPLOAD = WORK_DIR / "cv_upload"
@@ -138,7 +140,6 @@ def on_button(action: str) -> str:
             p.with_suffix(".md.bak").write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
         p.write_text(draft.rstrip() + "\n", encoding="utf-8")
         kv_set(con, "setup_facts_draft", "")
-        from aa import profiles
         profiles.save_active(con)
         note = _offer_resume(con)
         _send(tr("✅ Факты сохранены: письма работодателям бот пишет только по ним.") + note)
@@ -157,7 +158,6 @@ def on_button(action: str) -> str:
 
 def _offer_resume(con) -> str:
     """PDF есть, а резюме на этом языке у бота нет: предложить сохранить. Иначе файл удаляется."""
-    from aa.apply.tg_dm import resume_files
     src, lang = kv_get(con, "setup_facts_src", ""), kv_get(con, "setup_facts_lang", "") or "ru"
     if src.lower().endswith(".pdf") and os.path.exists(src) and lang not in resume_files():
         _send(tr("У бота нет резюме на этом языке ({p0}). Прикладывать этот PDF к письмам и формам?", p0=lang),

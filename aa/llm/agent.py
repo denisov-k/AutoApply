@@ -17,6 +17,8 @@ from pathlib import Path
 
 from aa.core import ROOT
 from aa.llm.providers import PROVIDERS, Call, ProviderError
+from aa.llm.mcp_client import MCPClient
+from aa import keys
 
 MAX_STEPS = 60
 MAX_OUT = 20000
@@ -93,7 +95,6 @@ def run(provider: str, model: str, prompt: str, tools: str | list | None = None,
             decl.append({"name": name, "description": desc, "parameters": _schema(props, ["path"] if name != "grep" else ["pattern"])})
         files = [p for p in (Path(m) for m in re.findall(r"(/[^\s'\"]+\.pdf|[A-Za-z]:\\[^\s'\"]+\.pdf)", prompt)) if p.exists()][:3]
     if mcp_config and "mcp__browser" in spec:
-        from aa.llm.mcp_client import MCPClient
         mcp = MCPClient.from_config(mcp_config, cwd=str(ROOT))
         for t in mcp.tools():
             funcs[t["name"]] = lambda a, n=t["name"]: mcp.call(n, a)
@@ -105,7 +106,6 @@ def run(provider: str, model: str, prompt: str, tools: str | list | None = None,
                          "(то же, что python scripts/ask_owner.py «вопрос»)", "parameters": _schema({"question": {"type": "string"}})})
     cls = PROVIDERS[provider]
     kw = {"previous_id": (state or {}).get("previous_id")} if provider == "openai" else {"contents": (state or {}).get("contents")}
-    from aa import keys
     llm = cls(model, key=keys.get(provider), tools=decl, web_search="WebSearch" in spec, **kw)
     try:
         turn = llm.send(prompt, files)

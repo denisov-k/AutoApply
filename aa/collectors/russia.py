@@ -8,6 +8,7 @@ from typing import Iterator
 import httpx
 
 from aa.core import Vacancy, strip_html
+from aa import keys
 
 
 def _queries_ru(cfg: dict) -> list[str]:
@@ -60,7 +61,6 @@ def superjob(cfg: dict, days: int) -> Iterator[Vacancy]:
     """SuperJob: официальный API, бесплатный ключ приложения (бот попросит сам, aa/keys.py), до 120 запросов
     в минуту, до 500 результатов на запрос. Отклик на superjob.ru делает владелец (отклик через API требует
     входа кандидата и правила его автоматизации не проверены)."""
-    from aa import keys
     key = keys.get("superjob")
     if not key:
         keys.remind("superjob")

@@ -23,6 +23,15 @@ from aa import telegram
 from aa.bot import cards as bot_cards
 from aa.bot import commands as bot_cmd
 from aa.bot import queue as bot_queue
+from aa.collectors import registry
+from aa.collectors import by_country
+from aa.apply import original
+from aa.scoring import triage
+from aa.apply import hh
+from aa.apply import tg_dm
+from aa.vacancies import chat_profile
+from aa.core import kv_get, kv_set
+from aa import profiles
 
 log = logging.getLogger("aa")
 LOCK = ROOT / "work" / "run.lock"
@@ -40,8 +49,6 @@ def row_to_vac(r) -> Vacancy:
 
 def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_tool) -> None:
     """Сбор по реестру источников (aa/collectors/registry.py)."""
-    from aa.collectors import registry
-    from aa.collectors import by_country
     con = db()
     b = dict(cfg["boards"])
     for src in by_country.auto(cfg, con):   # источники по стране пользователя, если не выключены явно
@@ -75,7 +82,6 @@ def collect(cfg: dict, sources: list[str], stats: dict, errors: list[str], hh_to
 def _to_original(con, v) -> bool:
     """Ссылка агрегатора или закрытого сайта: найти оригинал у работодателя (aa/apply/original.py). False: не нашёлся,
     вакансия снята (у работодателя её нет, скорее всего закрыта или только у агентства)."""
-    from aa.apply import original
     if not original.needed(v):
         return True
     url = original.resolve(v)
@@ -97,7 +103,6 @@ def prefilter_and_enrich(cfg: dict, stats: dict, hh_tool) -> None:
     from aa.collectors import registry
     con = db()
     ctx = registry.Ctx(cfg=cfg, days=cfg["limits"]["lookback_days"], b=cfg.get("boards", {}), hh_tool=hh_tool)
-    from aa.scoring import triage
     rows = con.execute("SELECT * FROM vacancies WHERE status='new' ORDER BY found_at DESC").fetchall()
     use_triage = triage.enabled(cfg)
     passed, cands = 0, []
@@ -211,7 +216,6 @@ def score(cfg: dict, stats: dict, errors: list[str]) -> None:
 
 def apply_with_test(hh_tool, v: Vacancy, resume_id: str, letter: str, errors: list[str]) -> str:
     """Отклик на вакансию с тестом: вопросы → ИИ отвечает по профилю → отправка."""
-    from aa.apply import hh
     try:
         payload, questions, referer = hh.get_test(hh_tool, v.extra["hh_id"], resume_id, letter)
         answers = brain.answer_test(v.title, questions)
@@ -239,7 +243,6 @@ def act(cfg: dict, stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
     for r in rows:
         v = row_to_vac(r)
         if v.source == "tg":
-            from aa.apply import tg_dm
             tgc = cfg["telegram"]
             user = tg_dm.recruiter_username(v.contact or (json.loads(r["brain"] or "{}").get("contact") or ""), v.extra.get("channel", ""))
             if tgc.get("auto_dm") and tg_dm.configured() and user and (r["score"] or 0) >= tgc.get("auto_dm_min_score", 65) and not dry:
@@ -392,7 +395,6 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool) -> None:
         return
 
     def save(c: dict, answer: str, status: str) -> None:
-        from aa.vacancies import chat_profile
         con.execute("INSERT OR REPLACE INTO chat_replies VALUES(?,?,?,?,?,?,?,NULL,?)",
                     (c["chat_id"], c["message_id"], f"{c['vacancy']} — {c['company']}", c["history"], answer, status, now_iso(),
                      chat_profile(con, c["vacancy"], c["company"])))
@@ -524,7 +526,6 @@ def track(stats: dict, errors: list[str], hh_tool) -> None:
 def hh_login_ok(t) -> bool:
     """Проверка входа в hh. Два провала подряд (не сетевой сбой) → предупреждение владельцу."""
     from aa.apply import hh
-    from aa.core import kv_get, kv_set
     ok = hh.is_logged_in(t)
     con = db()
     if ok:
@@ -562,7 +563,6 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
         rows.append((tr(name), found, fit, sent))
     table = [tr("Канал     Новых Подошло Ушло   ")] + [f"{n:<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
     table.append(f"{tr("Итого"):<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
-    from aa import profiles
     prof = f" · {profiles.active(con)}" if len(profiles.enabled(con)) > 1 else ""   # несколько профилей в работе: чей отчёт
     lines = [tr("🤖 <b>autoapply{p0}</b>{p3} · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60)), p3=prof), "<pre>" + "\n".join(table) + "</pre>"]
     wait = []

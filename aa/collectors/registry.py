@@ -14,6 +14,8 @@ from typing import Callable, Iterator
 
 from aa.collectors import adzuna, arbeitnow, ats, common, cryptojobslist, getmatch, habr, hn, linkedin, remote, russia, telegram
 from aa.core import Vacancy
+from aa.apply import hh
+from aa import keys
 
 
 @dataclass
@@ -41,7 +43,6 @@ class Source:
 
 
 def _hh_collect(ctx: Ctx):
-    from aa.apply import hh
     return (hh.to_vacancy(it) for it in hh.search(ctx.hh_tool, ctx.cfg))
 
 
@@ -116,7 +117,6 @@ def has_key(s: Source) -> bool:
     if s.key == "adzuna":
         from aa.scoring.salary import adzuna_key
         return bool(adzuna_key())
-    from aa import keys
     return bool(keys.get(s.key))
 
 

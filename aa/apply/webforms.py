@@ -24,6 +24,11 @@ from aa.core import ROOT, clip, db, kv_get, kv_set, load_config, now_iso, set_st
 from aa.apply.route import EMAIL_RE
 from aa.i18n import N_, tr
 from aa import telegram
+from aa.apply.tg_dm import resume_files, resume_for
+from aa import platforms
+from aa.scoring import brain
+from aa import llm
+from aa.apply.formqueue import forms_list
 
 log = logging.getLogger("aa.apply.webforms")
 SHOTS = ROOT / "work" / "forms"
@@ -56,7 +61,6 @@ def _save_extra(con, vid: str, extra: dict) -> None:
 
 def _uploads() -> dict[str, str]:
     """Резюме под именами, которые увидит работодатель (имя файла = имя при загрузке)."""
-    from aa.apply.tg_dm import resume_files, resume_for
     UPLOAD.mkdir(parents=True, exist_ok=True)
     out = {}
     for lang in sorted(resume_files()):
@@ -135,13 +139,11 @@ def _letter_file(r) -> str:
 
 def _platform_notes(url: str) -> str:
     """Подсказки карьерной системы этой формы (aa/platforms): только для её площадки."""
-    from aa import platforms
     notes = platforms.forms_notes(url)
     return tr("\n===== Особенности площадки =====\n{p0}\n", p0=notes) if notes else ""
 
 
 def _prompt(r, dry: bool, files: dict[str, str]) -> str:
-    from aa.scoring import brain
     from aa.apply.owner import ANSWERS
     ex = _extra(r)
     answers = ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else tr("(пока пусто)")
@@ -189,7 +191,6 @@ def mcp_config() -> str:
 
 
 def run_form(prompt: str, tag: str, timeout: int) -> dict:
-    from aa import llm
     r = llm.run(prompt, f"form_{tag}", timeout=timeout, mcp_config=mcp_config(), model=config().get("model"),
                 tools=["mcp__browser__*", "Bash(python scripts/ask_owner.py:*)", "Bash(python browser/fetch_code.py:*)",
                        "Bash(python run.py salary-hint:*)", "Bash(python run.py platform-notes:*)"], check=False,
@@ -207,7 +208,6 @@ def run_form(prompt: str, tag: str, timeout: int) -> dict:
 
 
 def _items(only: str = "") -> list:
-    from aa.apply.formqueue import forms_list   # общий список очереди форм
     con = db()
     out = []
     if only.startswith("v"):   # одна вакансия по id, даже не из очереди (проверка на конкретной форме)

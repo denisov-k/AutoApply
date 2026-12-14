@@ -17,6 +17,7 @@ import httpx
 from aa.core import WORK_DIR, db, kv_set
 from aa.i18n import N_, tr
 from aa import telegram
+from aa.apply import webforms
 
 SITES = {"habr": N_("Хабр Карьера"), "getmatch": N_("getmatch")}
 COOKIE_HOWTO = N_("🍪 <b>Вход в {p0}</b>: сайт показывает капчу при входе, поэтому войдите в своём Chrome, затем выгрузите "
@@ -27,7 +28,6 @@ COOKIE_HOWTO = N_("🍪 <b>Вход в {p0}</b>: сайт показывает �
 
 def check_all(notify: bool = True) -> None:
     """Проверить входы на все сайты (запускает браузер, до минуты на сайт)."""
-    from aa.apply import webforms
     if webforms.busy():
         if notify:
             telegram.send(tr("Браузер сервера сейчас занят формами, проверю входы позже: /accounts"))

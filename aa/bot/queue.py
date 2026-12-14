@@ -15,6 +15,13 @@ log = logging.getLogger("aa.bot")
 
 from aa import telegram
 from aa.bot.cards import vacancy_card
+from aa import profiles
+from aa.profiles import mine
+from aa.apply import hr_forms
+from aa.apply import mail
+from aa.scoring import brain
+from aa.apply import hh
+from aa.apply import tg_dm
 
 
 MENU_FILTERS = {"a": (N_("Все"), None), "d": (N_("ЛС"), ("dm",)), "f": (N_("Формы"), ("form",)),
@@ -26,7 +33,6 @@ FILTER_ROWS = (("a", "d", "f", "o"),)   # четыре кнопки: больш�
 
 def _menu_title(flt: str) -> str:
     """Подпись вкладки очереди и чьи в ней вакансии, если профилей несколько."""
-    from aa import profiles
     if len(set(profiles.names()) | {profiles.active()}) < 2:
         return tr(MENU_TITLES[flt])
     return tr("{p0} · профиль «{p1}»", p0=tr(MENU_TITLES[flt]), p1=telegram.esc(profiles.active()))
@@ -34,7 +40,6 @@ def _menu_title(flt: str) -> str:
 
 def _chat_rows(con) -> list:
     """Ответы работодателей на hh, где что-то нужно от владельца: сначала «нужен ваш ответ», потом черновики."""
-    from aa.profiles import mine
     cond, arg = mine(con)
     return con.execute(f"SELECT rowid,* FROM chat_replies WHERE status IN ('alerted','pending') AND {cond} "
                        "ORDER BY status='alerted' DESC, created_at DESC", arg).fetchall()
@@ -87,7 +92,6 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
         text = tr("{p0}📥 <b>Очередь</b> · {p1} · {p2} из {p3}\n\n{p4}", p0=header, p1=_menu_title(flt), p2=pos + 1, p3=n, p4=menu_chat_card(row))
         tail = f"c{row['rowid']}:{flt}:{pos}"
         first = (tr("✅ Отправить"), f"m:send:{tail}") if row["answer"] else (tr("✍️ Черновик"), f"m:draft:{tail}")
-        from aa.apply import hr_forms
         locked = hr_forms.blocked(con, row["rowid"])
         if locked:   # анкета закрыта входом в Google: черновик не сделать, сразу говорим, что делать
             text = (text + tr("\n\n🔒 <b>Анкета требует входа в Google</b>: бот её прочитать не может. Заполните в своём "
@@ -109,7 +113,6 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
     if route == "dm":  # есть рекрутёр: бот сам напишет ему с аккаунта владельца
         buttons.insert(1, [(tr("✈️ Написать рекрутёру"), f"m:dm:{tail}")])
     elif route == "email":  # в посте только почта: бот отправит письмо с резюме с ящика владельца
-        from aa.apply import mail
         if mail.configured():
             buttons.insert(1, [(tr("📧 Отправить письмо"), f"m:mail:{tail}")])
     return text, buttons
@@ -141,7 +144,6 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
         kv_set(con, "await_edit", f"c:{row['chat_id']}:{row['message_id']}")
         return tr("✏️ пришлите новый текст ответа следующим сообщением")
     if action == "draft":
-        from aa.scoring import brain
         vac, _, comp = (row["vacancy"] or "").partition(" — ")
         try:
             res = brain.answer_chats([{"chat_id": row["chat_id"], "message_id": row["message_id"], "is_bot": False,
@@ -157,7 +159,6 @@ def _menu_chat_action(con, action: str, rid: str) -> str:
     if action == "send":
         if not row["answer"]:
             return tr("❌ нет текста ответа")
-        from aa.apply import hh
         try:
             cid = row["chat_id"]
             hh.send_chat(hh.tool(), cid if str(cid).startswith("n") else int(cid), row["answer"])
@@ -250,7 +251,6 @@ def menu_callback(cb: dict, action: str, key: str) -> None:
             kv_set(con, "await_edit", f"v:{rid}")
             note = tr("✏️ пришлите новый текст письма следующим сообщением")
         elif action == "dm":
-            from aa.apply import tg_dm
             note = tg_dm.queue_dm(con, row)
             if note.startswith("✈️"):
                 note += tr(". Сообщение уйдёт в рабочие часы (11-19 МСК), о доставке напишу.")

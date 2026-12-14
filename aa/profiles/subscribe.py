@@ -18,6 +18,8 @@ from urllib.parse import urlparse
 from aa.core import ROOT, clip, db, kv_get, kv_set, load_config
 from aa.i18n import N_, tr
 from aa import telegram
+from aa import llm
+from aa.apply import webforms
 
 log = logging.getLogger("aa.profiles.subscribe")
 PER_TICK = 2
@@ -91,8 +93,6 @@ def _prompt(item: dict, dry: bool, cfg: dict) -> str:
 
 
 def subscribe_one(item: dict, dry: bool, cfg: dict) -> dict:
-    from aa import llm
-    from aa.apply import webforms
     r = llm.run(_prompt(item, dry, cfg), f"subscribe_{base_domain(item.get('url', ''))}", timeout=900,
                 mcp_config=webforms.mcp_config(), tools=["mcp__browser__*"], model=webforms.config().get("model"),
                 check=False)

@@ -16,6 +16,22 @@ import sys
 from aa.core import ROOT, SECRETS, db, kv_get, kv_set, set_env
 from aa.i18n import N_, tr
 from aa import telegram
+from aa.profiles.facts_wizard import facts_is_example
+from aa.profiles.profile_wizard import criteria_is_example
+from aa.profiles import subscribe
+from aa.profiles.facts_wizard import facts_is_example as _fe
+from aa.profiles.profile_wizard import criteria_is_example as _ce
+from aa.bot.screens import back
+from aa import llm
+from aa import keys
+from aa.apply import mail
+from aa.apply import webforms
+from aa.profiles import profile_wizard
+from aa import profiles
+from aa.bot import screens
+from aa.profiles import facts_wizard
+from aa.bot import site_accounts
+from aa.scoring import salary
 
 HOSTS = {"icloud.com": "smtp.mail.me.com", "me.com": "smtp.mail.me.com", "mac.com": "smtp.mail.me.com",
          "gmail.com": "smtp.gmail.com", "googlemail.com": "smtp.gmail.com", "yandex.ru": "smtp.yandex.ru",
@@ -49,12 +65,9 @@ def steps(force: bool = False) -> tuple[list[str], list]:
     con = db()
     skipped = set() if force else _skipped(con)
     rows, lines = [], []
-    from aa.profiles.facts_wizard import facts_is_example
-    from aa.profiles.profile_wizard import criteria_is_example
     if facts_is_example() and "facts" not in skipped:
         lines.append(tr("👤 <b>О себе</b>: пришлите резюме (PDF или текстом), бот составит из него факты для писем работодателям. Без этого письма писать не из чего."))
         rows.append([(tr("👤 Прислать резюме"), "w:facts:"), (tr("Пропустить"), "w:skip:facts")])
-    from aa.profiles import subscribe
     if not subscribe.consent() and "subs" not in skipped and os.environ.get("SMTP_PASSWORD"):
         lines.append(tr("📬 <b>Подписки на рассылки вакансий</b>: разрешите боту оформлять рассылки вакансий на ваш адрес на "
                         "подобранных площадках (/alerts find), вводя в форму почту и, если форма требует, имя и "
@@ -75,8 +88,6 @@ def steps(force: bool = False) -> tuple[list[str], list]:
     if not tg_ready and "tg" not in skipped:
         lines.append(tr("✈️ <b>Ваш аккаунт Telegram</b>: писать рекрутерам из каналов с вакансиями от вашего имени (только по вашей кнопке или с auto_dm в config.toml). Нужны ключи с my.telegram.org и вход по QR."))
         rows.append([(tr("✈️ Подключить Telegram"), "w:tg:"), (tr("Пропустить"), "w:skip:tg")])
-    from aa.profiles.facts_wizard import facts_is_example as _fe
-    from aa.profiles.profile_wizard import criteria_is_example as _ce
     from aa.core import load_config
     if not _fe() and not _ce() and not load_config().get("mode", {}).get("live", False) and "live" not in skipped:
         lines.append(tr("🧪 <b>Пробный режим</b>: бот ищет, оценивает и пишет письма, но ничего не отправляет. "
@@ -103,8 +114,6 @@ def settings() -> tuple[str, list]:
     text = tr("⚙️ <b>Настройка</b>\nРежим: {p0} · подписки на рассылки ботом: {p1}",
               p0=tr("🚀 боевой") if live else tr("🧪 пробный"),
               p1=tr("разрешены") if subscribe.consent() else tr("не разрешены"))
-    from aa.bot.screens import back
-    from aa import llm
     rows = [[(tr("🌐 Язык"), "mn:lang:"), (tr("🚀 Режим"), "mn:live:")],
             [(tr("🧠 ИИ: {p0}", p0=llm.PROVIDER_NAMES[llm.provider()]), "mn:go:ai"), (tr("🔑 Аккаунты"), "mn:go:accounts")],
             back()]
@@ -113,9 +122,6 @@ def settings() -> tuple[str, list]:
 
 def accounts() -> tuple[str, list]:
     """Аккаунты и ключи: строка статуса и кнопка на каждый, в одном виде."""
-    from aa import keys
-    from aa.apply import mail
-    from aa.apply import webforms
     from aa.scoring.salary import adzuna_key
 
     def site(name: str) -> bool | None:
@@ -170,12 +176,9 @@ def on_button(action: str, key: str) -> str:
         threading.Thread(target=subscribe.tick, daemon=True).start()
         return tr("✅ разрешено")
     if action == "profile":
-        from aa.profiles import profile_wizard
         profile_wizard.start()
         return ""
     if action == "pre":   # профиль в работе или нет: плановый поиск и формы по нему
-        from aa import profiles
-        from aa.bot import screens
         profiles.set_enabled(key, key not in profiles.enabled(db()), db())
         text, rows = screens.profiles_view(db())
         _send(text, rows)
@@ -194,7 +197,6 @@ def on_button(action: str, key: str) -> str:
         _send(tr("➕ Название нового профиля, например «сезонная работа». Он начнётся с ваших текущих фактов и стиля писем, а критерии и настройки поиска заполнит анкета."))
         return ""
     if action == "facts":
-        from aa.profiles import facts_wizard
         facts_wizard.start()
         return ""
     if action.startswith("fx_"):
@@ -204,7 +206,6 @@ def on_button(action: str, key: str) -> str:
         from aa.profiles import profile_wizard
         return profile_wizard.on_button(action)
     if action == "cookies":   # вход на сайт через cookies (aa/bot/site_accounts.py)
-        from aa.bot import site_accounts
         site_accounts.ask_cookies(key)
         return ""
     if action in ("gm_login", "sites_check"):
@@ -214,7 +215,6 @@ def on_button(action: str, key: str) -> str:
         threading.Thread(target=fn, daemon=True).start()
         return tr("⏳ проверяю, до пары минут")
     if action == "adzuna":   # ключ Adzuna (платный): страны берутся из профиля
-        from aa.scoring import salary
         from aa.core import load_config
         salary.ask_key([c for c in salary.targets(load_config(), db()) if c in salary.ADZUNA])
         return ""

@@ -12,9 +12,9 @@ from __future__ import annotations
 import json
 
 from aa.core import db, kv_get
+from aa.collectors.registry import SOURCES
 
 def _country_sources() -> dict[str, list[str]]:
-    from aa.collectors.registry import SOURCES
     out: dict[str, list[str]] = {}
     for s in SOURCES:
         for c in s.countries:

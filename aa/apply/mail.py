@@ -23,6 +23,8 @@ from aa.core import db, now_iso, set_status
 from aa.apply.route import EMAIL_RE, apply_route
 from aa.i18n import tr
 from aa import telegram
+from aa.apply.tg_dm import resume_for
+from aa.apply.tg_dm import lang_code
 
 log = logging.getLogger("aa.apply.mail")
 MAX_PER_TICK = 3  # писем за один проход watch (каждые 15 минут)
@@ -124,8 +126,6 @@ def recipient(row) -> str | None:
 
 
 def build(row, to: str) -> EmailMessage:
-    from aa.apply.tg_dm import resume_for
-    from aa.apply.tg_dm import lang_code
     en = lang_code(row["lang"]) != "ru"   # тема и имя отправителя: русские только для русских писем
     brain = json.loads(row["brain"] or "{}")
     title = (brain.get("title") or row["title"] or "").strip()[:120]

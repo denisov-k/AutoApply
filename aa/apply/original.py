@@ -15,6 +15,11 @@ import httpx
 
 from aa import platforms
 from aa.core import Vacancy
+from aa.apply import webforms
+from aa.core import db
+from aa import llm
+from aa.collectors.common import PLATFORM_RE
+from aa.core import set_status
 
 log = logging.getLogger("aa.apply.original")
 # Агрегаторы с переходом: отклик не у них, а у работодателя (площадки с откликом внутри: collectors/common.PLATFORM_RE)
@@ -44,8 +49,6 @@ def needed(v: Vacancy) -> bool:
     host = (urlparse(url or "").hostname or "").lower()
     if AGGREGATOR_RE.search(host) or REPOST_RE.search(host):
         return True
-    from aa.apply import webforms
-    from aa.core import db
     return webforms.site_blocked(db(), url)
 
 
@@ -91,7 +94,6 @@ def from_ats(company: str, title: str) -> str:
 
 def from_search(v: Vacancy) -> str | None:
     """Адрес оригинала, "" — поиск его не нашёл, None — поиск не удался (ИИ недоступен)."""
-    from aa import llm
     r = llm.run(PROMPT.format(company=v.company, title=v.title, location=v.location), "original", timeout=300,
                 tools="WebSearch", check=False)
     if not r.ok:
@@ -101,7 +103,6 @@ def from_search(v: Vacancy) -> str | None:
     except Exception:  # noqa: BLE001
         return ""
     host = (urlparse(url).hostname or "").lower()
-    from aa.collectors.common import PLATFORM_RE
     if not url.startswith("http") or AGGREGATOR_RE.search(host) or PLATFORM_RE.search(host):
         return ""
     return url if alive(url) else ""
@@ -147,7 +148,6 @@ def check_queue(con) -> list[str]:
     её больше не отдаёт), или страница-перепост ведёт на снятую. Агрегаторы и закрытые для сервера сайты не трогаем:
     там «не открылось» не значит «закрыта». Возвращает названия снятых."""
     import json
-    from aa.core import set_status
     gone = []
     for r in con.execute("SELECT id, title, company, url, extra FROM vacancies WHERE status='queued' AND source!='hh'").fetchall():
         url = json.loads(r["extra"] or "{}").get("apply_url") or r["url"] or ""

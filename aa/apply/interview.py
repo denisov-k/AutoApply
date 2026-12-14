@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from aa.core import db, kv_get, kv_set
 from aa.i18n import tr
 from aa import telegram
+from aa import llm
+from aa.scoring import brain
 
 log = logging.getLogger("aa.apply.interview")
 MSK = timezone(timedelta(hours=3))
@@ -60,8 +62,6 @@ def _chat(con, row) -> str:
 
 def prepare(vid: str, fresh: bool = False, notify: bool = True) -> dict | None:
     """Справка по вакансии vid (vacancies.id). Возвращает данные справки или None."""
-    from aa import llm
-    from aa.scoring import brain
     con = db()
     if not fresh:
         old = kv_get(con, f"interview_prep:{vid}", "")

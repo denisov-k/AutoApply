@@ -12,6 +12,8 @@ import json
 
 from aa.core import kv_get, load_config
 from aa.i18n import tr
+from aa import profiles
+from aa import keys, llm
 
 
 def back(to: str = "main") -> list:
@@ -20,7 +22,6 @@ def back(to: str = "main") -> list:
 
 def profile_view(con) -> tuple[str, list]:
     """Активный профиль: что в нём и кнопки всего, что у профиля своё."""
-    from aa import profiles
     cfg = load_config()
     countries = cfg.get("salary", {}).get("countries") or []
     floor = cfg.get("salary", {}).get("min_rub")
@@ -56,7 +57,6 @@ def profiles_view(con) -> tuple[str, list]:
 
 def ai_view(con) -> tuple[str, list]:
     """Выбор языковой модели: Claude по подписке или, экспериментально, OpenAI / Gemini по ключу API."""
-    from aa import keys, llm
     cur = llm.provider()
     lines = [tr("🧠 <b>ИИ</b>: сейчас <b>{p0}</b>", p0=llm.PROVIDER_NAMES[cur]),
              tr("Claude — основной и проверенный вариант (подписка Claude, вход через Claude Code)."),

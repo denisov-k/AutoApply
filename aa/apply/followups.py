@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from aa.core import db, in_work_hours, kv_get, kv_set
+from aa.apply import hh
 
 log = logging.getLogger("aa.apply.followups")
 MSK = timezone(timedelta(hours=3))
@@ -49,7 +50,6 @@ def run_hh(cfg: dict, stats: dict, errors: list[str], t, dry: bool) -> None:
     if dry or not cfg.get("followups", {}).get("enabled", True) or not in_work_hours(cfg):
         return
     # 23.11: веб-чаты hh отвечают 403, поэтому работаем через API переговоров (/negotiations).
-    from aa.apply import hh
     con = db()
     today = _today()
     now = datetime.now(timezone.utc)

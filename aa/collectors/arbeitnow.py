@@ -9,6 +9,7 @@ import httpx
 
 from aa.core import Vacancy, strip_html
 from aa.collectors.ats import AtsTitle
+from aa import geo
 
 
 def arbeitnow(cfg: dict, days: int, visa: bool = False) -> Iterator[Vacancy]:
@@ -18,7 +19,6 @@ def arbeitnow(cfg: dict, days: int, visa: bool = False) -> Iterator[Vacancy]:
     фильтруется так же строго, как у сайтов компаний: ats_role_include / ats_role_exclude (AtsTitle)."""
     since = time.time() - days * 86400
     role = AtsTitle(cfg)
-    from aa import geo
     where = geo.targets(cfg)
     with httpx.Client(timeout=30, headers={"User-Agent": "AutoApply (+https://github.com/denisov-k/AutoApply)"}) as c:
         for page in range(1, 8):   # 300 на странице, лента обновляется раз в час

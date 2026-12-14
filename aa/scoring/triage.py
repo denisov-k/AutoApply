@@ -13,6 +13,7 @@ import logging
 import re
 
 from aa.core import PROFILE, Vacancy
+from aa import llm
 
 log = logging.getLogger("aa.scoring.triage")
 BATCH = 150
@@ -45,7 +46,6 @@ def _line(i: int, v: Vacancy) -> str:
 
 def keep(vacs: list[Vacancy], tag: str = "triage") -> set[str] | None:
     """id вакансий, которые стоит оценить. None: модель не ответила (тогда работает регулярка)."""
-    from aa import llm
     crit = PROFILE / "criteria.md"
     criteria = crit.read_text(encoding="utf-8")[:6000] if crit.exists() else ""
     out: set[str] = set()

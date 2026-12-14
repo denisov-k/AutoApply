@@ -30,6 +30,27 @@ log = logging.getLogger("aa.bot")
 
 from dataclasses import dataclass
 from typing import Callable
+from aa.apply import hh
+from aa.bot import setup_wizard
+from aa.scoring import salary
+from aa.apply import inbox
+from aa.scoring import brain
+from aa import profiles
+from aa.bot.screens import view
+from aa.insights import MIN_INVITES, outcomes
+from aa import insights
+from aa.apply import interview
+from aa.apply import linkadd
+from aa.profiles import facts_wizard
+from aa.bot.screens import profile_view
+from aa.profiles import profile_wizard
+from aa import keys, llm
+from aa.bot.screens import ai_view
+from aa import i18n
+from aa.apply import hr_forms
+from aa.bot import site_accounts
+from aa.apply import owner
+from aa.apply.linkadd import is_link
 
 COMMANDS: list[tuple[str, Callable]] = []
 CALLBACKS: dict[str, Callable] = {}
@@ -100,7 +121,6 @@ def _cb_vacancy(cb, action, key, con):
         kv_set(con, "await_edit", f"v:{key}")
         return tr("✏️ пришлите новый текст письма следующим сообщением")
     if action == "send":
-        from aa.apply import hh
         t = hh.tool()
         resumes = hh.resume_map(t, load_config())
         res = hh.apply(t, row["id"].split(":", 1)[1], resumes.get(row["resume_variant"] or "B"), row["letter"] or "")
@@ -113,19 +133,16 @@ def _cb_vacancy(cb, action, key, con):
 
 @callback("w")
 def _cb_wizard(cb, action, key, con):   # мастер настройки, анкеты, профили (aa/bot/setup_wizard.py)
-    from aa.bot import setup_wizard
     return setup_wizard.on_button(action, key)
 
 
 @callback("s")
 def _cb_salary(cb, action, key, con):   # пороги зарплаты (aa/scoring/salary.py)
-    from aa.scoring import salary
     return salary.on_button(con, action)
 
 
 @callback("e")
 def _cb_mail(cb, action, key, con):   # ответ работодателю на почту (aa/apply/inbox.py)
-    from aa.apply import inbox
     con.execute(inbox.SCHEMA)
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     if not row:
@@ -160,7 +177,6 @@ def _cb_chat(cb, action, key, con):   # ответ работодателю в �
         kv_set(con, "await_edit", f"c:{key}")
         return tr("✏️ пришлите новый текст ответа следующим сообщением")
     if action == "draft":
-        from aa.scoring import brain
         vac, _, comp = (row["vacancy"] or "").partition(" — ")
         res = brain.answer_chats([{"chat_id": int(chat_s), "message_id": int(msg_s), "is_bot": False,
                                    "vacancy": vac, "company": comp, "history": row["question"]}])
@@ -274,7 +290,6 @@ def main_view(con) -> tuple[str, list]:
     """Главный экран: режим, профиль, последний поиск, что ждёт владельца, основные действия."""
     from datetime import datetime, timezone
 
-    from aa import profiles
     live = bool(load_config().get("mode", {}).get("live", False))
     lines = ["🏠 <b>AutoApply</b>",
              tr("Профиль: <b>{p0}</b> · режим: {p1}", p0=telegram.esc(profiles.active(con)),
@@ -305,7 +320,6 @@ def main_view(con) -> tuple[str, list]:
 def _cb_main(cb, action, key, con):
     """Кнопки меню: «go:<экран>» меняет сообщение на месте (aa/bot/screens.py), остальные открывают то же, что команды."""
     if action == "go":
-        from aa.bot.screens import view
         v = view(key, con)
         if v and cb.get("message"):
             menu_edit(cb["message"], *v)
@@ -362,7 +376,6 @@ def _cmd_claude(m, text, con):
 
 def stats_view(con, days: int = 7) -> tuple[str, list]:
     """Общая статистика: воронка и исходы откликов; период переключается кнопками в том же сообщении."""
-    from aa.insights import MIN_INVITES, outcomes
     from aa.report import stats_text
     rows = [[((("✅ " if d == days else "") + tr("{p0} дней", p0=d)), f"st:{d}:") for d in (7, 30, 60)]]
     extra = [(tr("🎯 Собеседования"), "mn:prep:")]
@@ -379,7 +392,6 @@ def _cmd_stats(m, text, con):
 @callback("st")
 def _cb_stats(cb, action, key, con):
     if action == "advice":
-        from aa import insights
         threading.Thread(target=lambda: telegram.send(insights.advice(con=None, days=int(key or 60)) or
                                              tr("Советов пока нет: мало приглашений.")), daemon=True).start()
         return tr("⏳ смотрю, что поправить, до минуты")
@@ -391,7 +403,6 @@ def _cb_stats(cb, action, key, con):
 @command("/prep")
 def _cmd_prep(m, text, con):
     """Подготовка к собеседованию: список приглашений, справка по кнопке."""
-    from aa.apply import interview
     rows = interview.invited(con)
     if not rows:
         telegram.send(tr("🎯 Приглашений пока нет. Когда придёт приглашение (hh или письмо), бот сам пришлёт справку к собеседованию."))
@@ -402,7 +413,6 @@ def _cmd_prep(m, text, con):
 
 @callback("lk")
 def _cb_link(cb, action, key, con):
-    from aa.apply import linkadd
     return linkadd.force_queue(key) if action == "queue" else ""
 
 
@@ -422,19 +432,16 @@ def _cb_prep(cb, action, key, con):
 
 @command("/facts")
 def _cmd_facts(m, text, con):
-    from aa.profiles import facts_wizard
     facts_wizard.start()
 
 
 @command("/profiles")
 def _cmd_profiles(m, text, con):
-    from aa.bot.screens import profile_view
     telegram.send(*profile_view(con))
 
 
 @command("/profile")
 def _cmd_profile(m, text, con):
-    from aa.profiles import profile_wizard
     profile_wizard.start()
 
 
@@ -496,8 +503,6 @@ def _cmd_live(m, text, con):
 @callback("ai")
 def _cb_ai(cb, action, key, con):
     """Выбор языковой модели (aa/bot/screens.py, ai_view)."""
-    from aa import keys, llm
-    from aa.bot.screens import ai_view
     if action not in llm.PROVIDER_NAMES:
         return ""
     kv_set(con, "llm_provider", action)
@@ -524,7 +529,6 @@ def _cb_live(cb, action, key, con):
 
 @command("/lang")
 def _cmd_lang(m, text, con):
-    from aa import i18n
     code = text[5:].strip()
     if code and i18n.set_lang(code, con):
         _lang_ready(code.lower()[:2])
@@ -623,7 +627,6 @@ def _aw_form_answer(m, key, text, con):   # правка ответа в чер�
     if not mm:
         telegram.send(tr("Не похоже на правку анкеты, режим правки выключен. Формат: «7: новый ответ»."))
         return
-    from aa.apply import hr_forms
     kv_set(con, "await_edit", f"f:{key}")   # режим остаётся: можно прислать следующую правку
     telegram.send(hr_forms.set_answer(con, key, int(mm.group(1)), mm.group(2))
          + tr(". Можно прислать следующую правку. Черновик целиком: /queue, чат, «Ответы на анкету»."))
@@ -675,7 +678,6 @@ def handle_text(m: dict) -> None:
             kv_set(con, "await_edit", "")
             facts_wizard.on_document(m)
         elif waiting.startswith("w:cookies_"):
-            from aa.bot import site_accounts
             kv_set(con, "await_edit", "")
             site_accounts.on_cookies(m, waiting.split("_", 1)[1])
         else:
@@ -694,7 +696,6 @@ def handle_text(m: dict) -> None:
         telegram.send(tr("Это не похоже на ключ, поэтому ждать его перестал. Прислать ключ позже: /setup."))
         spec, pending = None, ""
     if text and not text.startswith("/") and not (spec and spec.exclusive):
-        from aa.apply import owner   # вопрос из формы на сайте: ответ реплаем или пока сервер ждёт
         note = owner.take_reply(con, (m.get("reply_to_message") or {}).get("message_id"), text)
         if note:
             telegram.send(note)
@@ -712,7 +713,6 @@ def handle_text(m: dict) -> None:
         return
     if pending:
         kv_set(con, "await_edit", "")   # неизвестный вид ожидания: сбросить, чтобы не зависнуть
-    from aa.apply.linkadd import is_link
     url = is_link(text)
     if url:   # ссылка на вакансию: прочитать, оценить, в очередь (aa/apply/linkadd.py)
         from aa.apply import linkadd

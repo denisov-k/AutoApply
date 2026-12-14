@@ -20,6 +20,7 @@ from pathlib import Path
 from aa.core import ROOT, WORK_DIR
 from aa.i18n import tr
 from aa import telegram
+from aa import keys
 
 log = logging.getLogger("aa.llm")
 _AUTH_RE = re.compile(r"/login|log ?in|logged out|not authenticated|authenticat|unauthori[sz]ed|\b401\b|invalid api key|oauth|token.{0,20}expired", re.I)
@@ -102,7 +103,6 @@ def _model_for(prov: str, model: str | None) -> str:
 def _run_other(prov: str, prompt: str, tag: str, tools, mcp_config, model, cont, check) -> "Result":
     """OpenAI или Gemini через aa/llm/agent.py (ЭКСПЕРИМЕНТАЛЬНО)."""
     from aa.llm import agent
-    from aa import keys
     from aa.llm.providers import ProviderError
     if not keys.get(prov):
         keys.remind(prov)

@@ -9,6 +9,8 @@ from aa import telegram
 from aa.collectors.registry import TITLES as SOURCE_NAMES   # названия источников из реестра
 from aa.apply.route import EMAIL_RE, apply_route
 from aa.i18n import tr
+from aa.apply.tg_dm import recruiter_username
+from aa.apply.route import hh_link_id
 
 
 def forms_howto() -> str:
@@ -36,7 +38,6 @@ def vacancy_card(row) -> tuple[str, list]:
     route = apply_route(row)
     lines.append(f"🔗 {telegram.esc(extra.get('post') or row['url'])}")
     if route == "dm":
-        from aa.apply.tg_dm import recruiter_username
         user = recruiter_username(f"{row['contact'] or ''} {b.get('contact') or ''}", extra.get("channel", ""))
         lines.append(tr("✈️ Отклик: написать в Telegram @{p0}", p0=telegram.esc(user)))
     elif route == "form":
@@ -49,7 +50,6 @@ def vacancy_card(row) -> tuple[str, list]:
         if extra.get("thin"):
             lines.append(tr("⚠️ Сайт не отдал описание боту: оценка только по названию, письмо общее. Проверьте вакансию по ссылке."))
     elif route == "hh":
-        from aa.apply.route import hh_link_id
         lines.append(tr("🤖 Отклик: бот сам откликнется на hh в рабочие часы (https://hh.ru/vacancy/{p0})", p0=hh_link_id(row)))
     elif route == "email":
         m = EMAIL_RE.search(f"{row['contact'] or ''} {b.get('contact') or ''}")

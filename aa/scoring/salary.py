@@ -27,6 +27,9 @@ from aa.core import SECRETS, db, kv_get, kv_set
 from aa.i18n import tr
 from aa import llm
 from aa import telegram
+from aa.apply import hh
+from aa import geo
+from aa.apply import original
 
 log = logging.getLogger("aa.scoring.salary")
 EVERY_DAYS = 30
@@ -197,7 +200,6 @@ def adzuna_key() -> tuple[str, str] | None:
 
 
 def _fetch_hh(cfg: dict, area: int) -> list[tuple[str, float]]:
-    from aa.apply import hh
     t = hh.tool()
     rates = cfg["salary"]["rates_to_rub"]
     out, seen = [], set()
@@ -425,7 +427,6 @@ MIN_HINT = 3   # меньше вакансий с вилкой — середи�
 
 
 def _salary_rows(con, countries: set[str] | None, cur: str | None) -> list[tuple]:
-    from aa import geo
     since = (datetime.now(timezone.utc) - timedelta(days=180)).isoformat()
     rows = []
     for r in con.execute("SELECT title, company, location, salary_from, salary_to, currency, salary_period, extra "
@@ -445,7 +446,6 @@ def _salary_rows(con, countries: set[str] | None, cur: str | None) -> list[tuple
 
 
 def _similar(rows: list[tuple], title: str) -> list[tuple]:
-    from aa.apply import original
     want = original.title_tokens(title)
     junior = re.compile(r"intern|werkstudent|student|praktik|stage|stagiair|trainee|junior|ausbildung|azubi", re.I)
     if not junior.search(title):   # стажёры и студенты тянут вилку вниз

@@ -12,6 +12,8 @@ import re
 from aa.core import kv_get, kv_set, now_iso
 from aa.i18n import tr
 from aa import llm
+from aa.collectors.common import http_client
+from aa.scoring import brain
 
 log = logging.getLogger("aa.apply.hr_forms")
 FORM_RE = re.compile(r"https?://(?:docs\.google\.com/forms|forms\.gle)/[^\s<>\"]+")
@@ -27,7 +29,6 @@ def form_url(text: str) -> str:
 
 def fetch(url: str) -> dict | None:
     """Вопросы формы. None, если форма требует входа в Google или не открылась."""
-    from aa.collectors.common import http_client
     with http_client() as c:
         r = c.get(url, follow_redirects=True)
     m = re.search(r"FB_PUBLIC_LOAD_DATA_\s*=\s*(.*?);\s*</script>", r.text, re.S)
@@ -83,7 +84,6 @@ def draft(con, row, fresh: bool = False) -> dict:
         kv_set(con, f"form_blocked:{rid}", url)   # карточка в очереди сразу покажет, что нужен вход
         return {"error": tr("анкета требует входа в Google, бот её прочитать не может. Заполните в Chrome."), "url": url}
     kv_set(con, f"form_blocked:{rid}", "")
-    from aa.scoring import brain
     ask = [{k: i[k] for k in ("n", "kind", "title", "hint", "section", "options", "required")} for i in form["items"]]
     prompt = (
         f"{brain.profile_text()}\n\n===== Вакансия =====\n{row['vacancy']}\n\n===== Переписка с работодателем =====\n"

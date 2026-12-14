@@ -7,6 +7,7 @@ import httpx
 
 from aa.core import strip_html
 from aa.platforms import slug_title
+from aa.collectors.common import parse_money
 
 NAME = "ashby"
 HOSTS = r"ashbyhq\.com"
@@ -16,7 +17,6 @@ NOTES = """Если после отправки Ashby пишет, что зая�
 
 
 def feed(c, slug: str) -> tuple[str, list[dict]]:
-    from aa.collectors.common import parse_money
     r = c.get(API.format(slug), params={"includeCompensation": "true"})
     r.raise_for_status()
     out = []

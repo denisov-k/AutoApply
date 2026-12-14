@@ -25,6 +25,11 @@ from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import llm
 from aa import telegram
+from aa.scoring.brain import HUMAN_RULE, profile_text
+from aa.llm import ask, extract_json
+from aa.telegram import esc as _e
+from aa import profiles
+from aa.profiles import subscribe
 
 log = logging.getLogger("aa.apply.inbox")
 MAX_SCAN = 300          # писем за проход: просмотр заголовков дешёвый
@@ -163,8 +168,6 @@ def _clean(body: str) -> str:
 
 
 def _classify(rows, vac, sender: str, subject: str, body: str) -> dict:
-    from aa.scoring.brain import HUMAN_RULE, profile_text
-    from aa.llm import ask, extract_json
     lst = "\n".join(f"v{r['rowid']} | {r['company']} | {r['title']}" for r in rows[:40])
     hint = tr("\nСкорее всего письмо по вакансии v{p0} ({p1}).\n", p0=vac['rowid'], p1=vac['company']) if vac else ""
     prompt = PROMPT.format(vacancies=lst or "(нет)", hint=hint, sender=sender, subject=subject, body=body,
@@ -174,7 +177,6 @@ def _classify(rows, vac, sender: str, subject: str, body: str) -> dict:
 
 
 def card(row) -> tuple[str, list]:
-    from aa.telegram import esc as _e
     icon = {"invite": "📅", "test": "🧪", "question": "❓"}.get(row["kind"], "✉️")
     text = (tr("{p0} <b>Письмо: {p1}</b>\nОт: {p2}\n{p3}\n\n<blockquote expandable>{p4}</blockquote>", p0=icon, p1=_e(row['subject'] or '')[:150], p2=_e(row['from_addr']), p3=_e(row['summary'] or ''), p4=_e((row['body'] or '')[:1800])))
     buttons = []
@@ -279,7 +281,6 @@ def _alert_domain(con, domain: str) -> str:
     if ALERT_SENDERS.search(domain):
         return "known"
     from urllib.parse import urlparse
-    from aa import profiles
     sugg = [x for raw in profiles.kv_all("alert_suggestions", con) for x in json.loads(raw or "[]")]
     for x in sugg:   # рассылки всех профилей: письмо придёт, какой бы профиль ни был активен
         host = (urlparse(x.get("url") or "").hostname or "").lower().removeprefix("www.")
@@ -376,7 +377,6 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         return
     subject = mail.hdr(msg, "Subject")
     domain = sender.rsplit("@", 1)[-1]
-    from aa.profiles import subscribe
     if subscribe.subs(con) and subscribe.confirm_from_mail(con, domain, subject, _links(msg)[0]):
         con.execute("INSERT OR REPLACE INTO mail_replies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (key, msg.get("Message-ID", ""), sender, subject, "", "alert_confirm", "", "", "", "seen", now_iso(), ""))

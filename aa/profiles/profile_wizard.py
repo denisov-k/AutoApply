@@ -21,6 +21,11 @@ from aa.core import PROFILE, db, kv_get, kv_set
 from aa.i18n import N_, tr
 from aa import llm
 from aa import telegram
+from aa import profiles
+from aa.collectors.by_country import COUNTRY_SOURCES
+from aa.collectors.registry import TITLES as SOURCE_NAMES
+from aa import keys
+from aa.profiles import subscribe
 
 log = logging.getLogger("aa.profile")
 QUESTIONS = [
@@ -172,17 +177,13 @@ def on_button(action: str) -> str:
         kv_set(con, "setup_profile_draft", "")
         countries = json.loads(kv_get(con, "setup_profile_countries", "") or "[]")
         kv_set(con, "profile_countries", json.dumps(countries))   # для источников по стране (aa/collectors/by_country.py)
-        from aa import profiles
         search = json.loads(kv_get(con, "setup_profile_search", "") or "{}")
         if search:
             profiles.write_search(search, countries)   # запросы и фильтры под профессию поверх config.toml
         profiles.save_active(con)
         from aa.core import load_config
-        from aa.collectors.by_country import COUNTRY_SOURCES
         extra_src = sorted({s for c in countries for s in COUNTRY_SOURCES.get(c, [])})
         if extra_src:
-            from aa.collectors.registry import TITLES as SOURCE_NAMES
-            from aa import keys
             hint_src = ", ".join(SOURCE_NAMES.get(s, s) for s in extra_src)
             _send(tr("🌍 Для ваших стран включаю источники: {p0}.", p0=hint_src))
             for s in extra_src:
@@ -230,7 +231,6 @@ def suggest_alerts() -> None:
         acc = tr(" (нужен аккаунт)") if x.get("account") else ""
         lines.append(f"• <a href=\"{html.escape(x['url'])}\">{html.escape(str(x.get('name') or x['url']))}</a>"
                      f"{acc}: {html.escape(str(x.get('why') or ''))}")
-    from aa.profiles import subscribe
     if subscribe.consent():
         lines.append(tr("\nВы разрешили боту подписываться: начинаю по очереди, о каждой площадке напишу."))
     else:

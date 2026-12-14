@@ -7,6 +7,7 @@ import re
 
 from aa.core import PROFILE, ROOT, Vacancy
 from aa.llm import LLMError, ask, extract_json
+from aa import llm
 
 log = logging.getLogger("aa.scoring.brain")
 
@@ -32,7 +33,6 @@ def profile_text() -> str:
 
 
 def _claude_health(failed: bool, text: str) -> None:
-    from aa import llm
     llm.health(failed, text)
 
 

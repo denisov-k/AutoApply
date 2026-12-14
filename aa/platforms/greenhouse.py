@@ -6,6 +6,7 @@ import re
 
 from aa.core import strip_html
 from aa.platforms import locations_note, slug_title
+from aa.collectors.common import http_client
 
 NAME = "greenhouse"
 ID = "gh"
@@ -29,7 +30,6 @@ def feed(c, slug: str) -> tuple[str, list[dict]]:
 
 def details(v):
     """Описание и вилку Greenhouse отдаёт только по одной вакансии."""
-    from aa.collectors.common import http_client
     e = v.extra
     with http_client() as c:
         r = c.get(f"https://boards-api.greenhouse.io/v1/boards/{e['slug']}/jobs/{e['job_id']}", params={"pay_transparency": "true"})

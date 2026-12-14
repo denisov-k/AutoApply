@@ -20,6 +20,10 @@ from aa.vacancies import upsert_vacancy
 from aa.i18n import tr
 from aa import telegram
 from aa.bot import cards as bot_cards
+from aa.collectors import common
+from aa.collectors.common import http_client
+from aa.apply import hh
+from aa.scoring import brain
 
 log = logging.getLogger("aa.apply.linkadd")
 URL_RE = re.compile(r"^\s*(https?://\S+)\s*$")
@@ -32,8 +36,6 @@ def is_link(text: str) -> str:
 
 
 def _page(url: str) -> Vacancy | None:
-    from aa.collectors import common
-    from aa.collectors.common import http_client
     with http_client() as c:
         r = c.get(url, follow_redirects=True)
     if r.status_code != 200:
@@ -70,7 +72,6 @@ def _page(url: str) -> Vacancy | None:
 
 
 def _hh(hh_id: str) -> Vacancy | None:
-    from aa.apply import hh
     t = hh.tool()
     v = hh.to_vacancy(hh.details(t, hh_id))
     v = hh.enrich(t, v)
@@ -80,7 +81,6 @@ def _hh(hh_id: str) -> Vacancy | None:
 
 def add(url: str) -> None:
     """Прочитать, оценить и поставить в очередь. Всё сообщает владельцу в бот."""
-    from aa.scoring import brain
     con = db()
     try:
         m = HH_RE.search(url)

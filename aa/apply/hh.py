@@ -16,6 +16,7 @@ from hh_applicant_tool.tool import HHApplicantTool
 from aa.core import SECRETS, Vacancy, strip_html
 from aa.i18n import tr
 from aa import telegram
+from aa.core import db, kv_get, kv_set
 
 log = logging.getLogger("aa.apply.hh")
 HH_CONFIG = SECRETS / "hh"
@@ -43,7 +44,6 @@ _CAPTCHA_SKIPPED = False   # одна капча без ответа: до ко�
 def _captcha_via_bot(image_data: bytes) -> str:
     """Капчу решает владелец: бот присылает картинку, он отвечает текстом. 10 минут нет ответа: пропускаем."""
     import time
-    from aa.core import db, kv_get, kv_set
     global _CAPTCHA_SKIPPED
     if _CAPTCHA_SKIPPED:
         raise CaptchaSkipped("капча hh без ответа")

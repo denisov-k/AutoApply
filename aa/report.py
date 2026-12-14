@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 from aa.i18n import N_, tr
+from aa.insights import MIN_INVITES, outcomes
+from aa import profiles
 
 
 CHANNELS = (("hh", "hh"), ("Telegram", "tg"), (N_("Сайты"), None))   # None = все остальные источники
@@ -11,8 +13,6 @@ GOOD = "('queued','scored','applied','tg_auto','tg_sending','mail_auto','mail_se
 
 def stats_text(con: sqlite3.Connection, days: int = 7) -> str:
     """Один отчёт за N дней: воронка и исходы откликов по каналам, исходы по оценке ИИ, что ждёт владельца."""
-    from aa.insights import MIN_INVITES, outcomes
-    from aa import profiles
     since = f"datetime('now','-{int(days)} days')"
     res = outcomes(con, days)
     pcond, parg = profiles.mine(con)

@@ -19,6 +19,8 @@ from aa.core import ROOT, SECRETS, db, kv_get, kv_set, now_iso, set_status
 from aa.i18n import tr
 from aa import llm
 from aa import telegram
+from aa.scoring import brain
+from aa.core import in_work_hours
 
 log = logging.getLogger("aa.apply.tg_dm")
 MSK = timezone(timedelta(hours=3))
@@ -159,7 +161,6 @@ FOLLOWUP = {
 
 def followup_text(row, days_since: float) -> str:
     """Текст дополнения. Причину «почему подхожу» пишет Claude одной фразой и только из facts.md."""
-    from aa.scoring import brain
     en = lang_code(row["lang"]) != "ru"   # шаблоны дополнения: русский и английский (для остальных языков тоже)
     lang_name = "английском" if en else "русском"
     title = (json.loads(row["brain"] or "{}").get("title") or row["title"] or "").strip()
@@ -408,7 +409,6 @@ def _reply_incoming(c, con, rows, cfg: dict, stats: dict, errors: list[str]) -> 
     Оффер, документы, большое тестовое — только алерт. Последнее слово наше — ничего не делаем."""
     import json
     from aa.scoring import brain
-    from aa.core import in_work_hours
     ok, why = _can_send(con, cfg)
     if not ok and why == tr("вне рабочих часов") and not in_work_hours(cfg, "chat_hours_msk"):
         return   # отвечаем рекрутерам в часы ответов HR (9-21 МСК), первые сообщения — в dm_hours

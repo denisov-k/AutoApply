@@ -12,6 +12,7 @@ import logging
 import time
 from aa.i18n import tr
 from aa import telegram
+from aa.core import db, kv_get
 
 log = logging.getLogger("aa.rates")
 URL = "https://open.er-api.com/v6/latest/RUB"
@@ -25,7 +26,6 @@ def live(con=None) -> dict:
     """{'USD': 80.1, ...}: рублей за единицу валюты. Пусто, если курсы ещё не скачивались."""
     if time.time() - _CACHE[0] < 600 and con is None:
         return _CACHE[1]
-    from aa.core import db, kv_get
     try:
         data = json.loads(kv_get(con or db(), "fx_rates", "") or "{}")
     except Exception:  # noqa: BLE001

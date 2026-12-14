@@ -13,6 +13,8 @@ import time
 from aa.core import db, kv_get, kv_set
 from aa.i18n import tr
 from aa import telegram
+from aa.profiles import mine
+from aa import llm
 
 WINDOW_DAYS = 60
 MIN_INVITES = 3   # меньше — выводы о том, что работает, делать рано
@@ -33,7 +35,6 @@ PROMPT = """Кандидат откликается на вакансии авт
 
 
 def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
-    from aa.profiles import mine
     cond, arg = mine(con)
     rows = con.execute(f"SELECT id, source, title, company, score, hh_state FROM vacancies WHERE status IN ('applied','done') "
                        f"AND applied_at > datetime('now','-{int(days)} days') AND {cond}", arg).fetchall()
@@ -65,7 +66,6 @@ def outcomes(con, days: int = WINDOW_DAYS) -> list[dict]:
 
 def advice(con=None, days: int = WINDOW_DAYS) -> str:
     """Что поправить в критериях: ИИ сравнивает приглашённые и отклонённые отклики. "" если приглашений мало."""
-    from aa import llm
     from aa.core import PROFILE
     con = con or db()
     items = outcomes(con, days)
