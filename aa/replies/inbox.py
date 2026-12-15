@@ -276,6 +276,14 @@ def _links(msg) -> tuple[list[tuple[str, str]], str]:
     return out[:120], text
 
 
+REPLY_RE = re.compile(r"^\s*(re|aw|sv|antw|ответ|отв|fwd?|wg|pd)\s*(\[\d+\])?\s*:", re.I)
+
+
+def is_reply(msg, subject: str) -> bool:
+    """Письмо в ветке (ответ или пересылка): автоответы «получили отклик» так не приходят."""
+    return bool(REPLY_RE.match(subject or "") or msg.get("In-Reply-To"))
+
+
 def confirm_link(links: list[tuple[str, str]], domain: str) -> str:
     """Ссылка «завершить отклик» из письма: по тексту кнопки, иначе первая ссылка на сайт отправителя."""
     ok = [(t, h) for t, h in links if not CONFIRM_SKIP_RE.search(f"{t} {h}")]
@@ -381,7 +389,7 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     if CONFIRM_RE.search(subject) or CONFIRM_RE.search(body[:1500]):
         res = {"kind": "confirm", "vacancy": f"v{vac['rowid']}" if vac else None,
                "summary": tr("Сайт пишет, что отклик не завершён: его не отправят, пока не пройти по ссылке из письма.")}
-    elif ACK_RE.search(subject):
+    elif ACK_RE.search(subject) and not is_reply(msg, subject):   # «Re: We received…» пишет человек: разбирает модель
         res = {"kind": "ack", "vacancy": f"v{vac['rowid']}" if vac else None}
     else:
         calls[0] += 1

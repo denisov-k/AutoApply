@@ -100,6 +100,13 @@ class Handle(TempEnv):
         self.assertEqual(calls, 0)
         self.send.assert_not_called()
 
+    def test_reply_in_ack_thread_goes_to_model(self):
+        self.classify.return_value = {"kind": "question", "summary": "ставка и интервью", "answer": ""}
+        _, calls = self.handle(raw_mail("veronika@globex.teamtailor-mail.com", "Ответ: We have received your application!",
+                                        "Кирилл, добрый день! Направлю ссылку на интервью.", In_Reply_To="<x@me>"))
+        self.assertEqual((calls, self.stored()["kind"]), (1, "question"))
+        self.send.assert_called_once()
+
     def test_reject_is_a_line(self):
         self.classify.return_value = {"kind": "reject", "vacancy": None, "summary": "отказ"}
         stats, calls = self.handle(raw_mail("talent@globex.com", "Your application", "Unfortunately we decided..."))
