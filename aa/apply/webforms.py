@@ -205,6 +205,16 @@ def fill_direct(r, sheet: dict, dry: bool) -> dict | None:
     return res if isinstance(res, dict) and res.get("status") else None
 
 
+def _confirm_note(url: str | None) -> str:
+    """Отклик начат, но сайт ждёт перехода по ссылке из письма: сеанс открывает её вместо формы с начала."""
+    if not url:
+        return ""
+    return tr("\n===== Завершить отклик =====\nФорма уже отправлялась, но сайт прислал письмо: отклик не создан, пока не "
+              "перейти по ссылке и не дописать форму. Открой эту ссылку (не apply_url): {p0}\nДопиши и отправь форму. "
+              "Ссылка может быть одноразовой: не открывай её повторно без нужды. Если сайт просит придумать пароль или "
+              "создать аккаунт, ничего не создавай: status login.\n", p0=url)
+
+
 def _direct_note(d: dict | None) -> str:
     """Что скрипт по листу не смог: подсказка браузерной сессии, которая доделывает форму."""
     if not d:
@@ -379,7 +389,8 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                 continue
             t0 = time.time()
             sheet = None
-            if config().get("sheet", True):
+            confirm = ex.get("confirm_url")   # письмо «завершите отклик»: ссылка одноразовая, без разбора и скрипта
+            if config().get("sheet", True) and not confirm:
                 sheet, stop = _sheet(con, r, files, dry)
                 r = con.execute("SELECT rowid,* FROM vacancies WHERE id=?", (r["id"],)).fetchone()   # с листом в extra
                 if stop:
@@ -388,14 +399,14 @@ def run(dry: bool = False, limit: int | None = None, only: str = "") -> list[dic
                     if not dry:
                         _apply(con, r, stop, cfg)
                     continue
-            direct = fill_direct(r, sheet, dry) if sheet else None
+            direct = fill_direct(r, sheet, dry) if sheet and not confirm else None
             if direct and (direct["status"] in DIRECT_STOP or (dry and direct["status"] == "ready")):
                 res = {"status": direct["status"], "reason": direct.get("reason") or "", "form_url": sheet["url"],
                        "screenshot": direct.get("screenshot") or "", "filled": tr("скрипт по листу"), "cost": 0,
                        "questions": [x.get("label") for x in direct.get("failed") or []]}
             else:
                 try:
-                    res = run_form(_prompt(r, dry, files, sheet, _direct_note(direct)), f"v{r['rowid']}",
+                    res = run_form(_prompt(r, dry, files, sheet, _confirm_note(confirm) or _direct_note(direct)), f"v{r['rowid']}",
                                    timeout=int(config().get("timeout", 1500)))
                 except subprocess.TimeoutExpired:
                     res = {"status": "error", "reason": tr("не уложился по времени")}
@@ -416,6 +427,8 @@ def _apply(con, r, res: dict, cfg: dict) -> None:
     ex["form_last"] = {"status": st, "reason": reason, "at": now_iso()}
     if res.get("form_url"):
         ex["form_url"] = res["form_url"]
+    if st in ("submitted", "already", "closed", "unsuitable"):
+        ex.pop("confirm_url", None)   # ссылка из письма использована
     if st == "submitted":
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "done", "форма отправлена с сервера", applied_at=now_iso())

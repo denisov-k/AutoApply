@@ -28,7 +28,9 @@ def forms_list() -> list[dict]:
         extra = json.loads(r["extra"] or "{}")
         items.append({"id": f"v{r['rowid']}", "kind": "vacancy", "source": r["source"], "score": r["score"],
                       "company": r["company"], "title": r["title"], "url": r["url"],
-                      "apply_url": extra.get("apply_url") or r["url"], "lang": r["lang"], "letter": r["letter"] or "",
+                      "apply_url": extra.get("apply_url") or r["url"],
+                      # ссылка из письма «завершите отклик»: открыть её, а не форму с начала
+                      "confirm_url": extra.get("confirm_url") or "", "lang": r["lang"], "letter": r["letter"] or "",
                       "thin": bool(extra.get("thin")),
                       # особенности карьерной системы формы (aa/platforms); пусто — площадка неизвестна
                       "form_notes": platforms.forms_notes(extra.get("apply_url") or r["url"], chrome=True),
@@ -44,6 +46,25 @@ def forms_list() -> list[dict]:
                 items.append({"id": f"hr{i}", "kind": "hr_form", "title": q.get("title"), "url": q.get("url"),
                               "apply_url": q.get("url"), "letter": ""})
     return items
+
+
+def reopen_confirm(con, vid: str, link: str) -> bool:
+    """Письмо «завершите отклик по ссылке»: вакансия снова в очереди форм, первой открывается ссылка из письма.
+    Второе такое письмо по той же вакансии значит, что сервер не справился: форма уходит в Chrome. True — второе."""
+    r = con.execute("SELECT status, extra FROM vacancies WHERE id=?", (vid,)).fetchone()
+    extra = json.loads((r and r["extra"]) or "{}")
+    if not (r and r["status"] == "queued" and extra.get("confirm_url")):   # повторное напоминание до попытки — не в счёт
+        extra["confirm_n"] = extra.get("confirm_n", 0) + 1
+    extra["confirm_url"] = link
+    again = extra.get("confirm_n", 1) > 1
+    extra.pop("form_tries", None)
+    if again:
+        extra["form_route"] = "chrome"
+    else:
+        extra.pop("form_route", None)
+    con.execute("UPDATE vacancies SET extra=? WHERE id=?", (json.dumps(extra, ensure_ascii=False), vid))
+    set_status(con, vid, "queued", "отклик не завершён: сайт ждёт перехода по ссылке из письма")
+    return again
 
 
 def forms_mark(item_id: str, done: bool) -> str:

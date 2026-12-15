@@ -58,6 +58,14 @@ CODE_MAIL_RE = re.compile(r"security code|verification code|confirmation code|on
 ACK_RE = re.compile(r"thanks? (you )?for (applying|your (job )?application|your interest)|application (was )?received|"
                     r"received your (application|resume|cv)|got your application|we got it|"
                     r"благодарим за отклик|спасибо за отклик|ваш отклик получен|получили ваш отклик", re.I)
+# Отклик не завершён: сайт ждёт перехода по ссылке из письма (JOIN и другие системы с подтверждением почтой)
+CONFIRM_RE = re.compile(r"(complete|finish|finali[sz]e|confirm|continue) your (job )?application|"
+                        r"application (is )?(almost complete|incomplete|not (yet )?(been )?submitted)|"
+                        r"bewerbung (abschließen|vervollständigen|bestätigen)|(schließe|bestätige) deine bewerbung|"
+                        r"(завершите|подтвердите) (ваш )?(отклик|заявку)|отклик не (завершён|отправлен)", re.I)
+CONFIRM_LINK_RE = re.compile(r"complete|finish|finali[sz]e|confirm|continue|verify|abschließen|bestätig|vervollständig|"
+                             r"заверш|подтверд|продолж", re.I)
+CONFIRM_SKIP_RE = re.compile(r"unsubscribe|legal|terms|privacy|impressum|datenschutz|abmelden|отписат", re.I)
 
 # Рассылки вакансий с сайтов (подписка владельца на его почту): вакансии из них уходят в обычный поиск.
 ALERT_SENDERS = re.compile(r"(^|\.)(indeed\.[a-z.]+|linkedin\.com|stepstone\.[a-z.]+|glassdoor\.[a-z.]+|adzuna\.[a-z.]+|"
@@ -268,6 +276,16 @@ def _links(msg) -> tuple[list[tuple[str, str]], str]:
     return out[:120], text
 
 
+def confirm_link(links: list[tuple[str, str]], domain: str) -> str:
+    """Ссылка «завершить отклик» из письма: по тексту кнопки, иначе первая ссылка на сайт отправителя."""
+    ok = [(t, h) for t, h in links if not CONFIRM_SKIP_RE.search(f"{t} {h}")]
+    for t, h in ok:
+        if CONFIRM_LINK_RE.search(t):
+            return h
+    base = ".".join(domain.split(".")[-2:])
+    return next((h for _, h in ok if (urlparse(h).hostname or "").endswith(base)), "")
+
+
 def _alert(con, msg, domain: str, subject: str, stats: dict, calls: list) -> None:
     """Письмо-рассылка вакансий: Claude выписывает вакансии, они идут в обычный поиск (source alert)."""
     import hashlib
@@ -360,7 +378,10 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     vac = _match(rows, msg, sender, subject, body)
     if not vac and (msg.get("List-Unsubscribe") or not JOB_RE.search(f"{subject}\n{body[:2000]}")):
         return   # рассылки и письма не про работу: без Claude
-    if ACK_RE.search(subject):
+    if CONFIRM_RE.search(subject) or CONFIRM_RE.search(body[:1500]):
+        res = {"kind": "confirm", "vacancy": f"v{vac['rowid']}" if vac else None,
+               "summary": tr("Сайт пишет, что отклик не завершён: его не отправят, пока не пройти по ссылке из письма.")}
+    elif ACK_RE.search(subject):
         res = {"kind": "ack", "vacancy": f"v{vac['rowid']}" if vac else None}
     else:
         calls[0] += 1
@@ -383,6 +404,18 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
     what = f"{vrow['company']}, {vrow['title']}" if vrow else sender
     if kind == "ack":
         return
+    if kind == "confirm" and vrow:
+        link = confirm_link(_links(msg)[0], domain)
+        if link:
+            from aa.apply import formqueue
+            again = formqueue.reopen_confirm(con, vrow["id"], link)
+            con.execute("UPDATE mail_replies SET status='seen' WHERE key=?", (key,))
+            con.commit()
+            telegram.send(tr("⏳ Отклик не завершён: {p0}. Сайт ждёт перехода по ссылке из письма. {p1}",
+                             p0=telegram.esc(what[:120]),
+                             p1=tr("Сервер уже пробовал, форма в очереди Chrome.") if again
+                             else tr("Допишу форму по ссылке в ближайший сеанс форм.")))
+            return
     if kind == "reject":
         con.execute("UPDATE mail_replies SET status='seen' WHERE key=?", (key,))
         con.commit()

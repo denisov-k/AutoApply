@@ -131,3 +131,52 @@ class Handle(TempEnv):
         self.handle(raw)
         self.handle(raw)                                                      # то же письмо второй раз
         self.assertEqual(self.classify.call_count, 1)
+
+
+class Confirm(Handle):
+    """Письмо «завершите отклик по ссылке» (JOIN и др.): вакансия снова в очереди форм со ссылкой из письма."""
+
+    def raw(self, uid_msg="<c1@x>"):
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"], m["Message-ID"] = ("noreply@join.com", "me@example.com",
+                                                            "Complete your application to Globex", uid_msg)
+        m.set_content("Your application is almost complete but it will not be submitted until you finalize it.")
+        m.add_alternative('<p>Your application is almost complete.</p>'
+                          '<a href="https://join.com/legal">Legal</a>'
+                          '<a href="https://join.com/apply/finish?t=abc">Complete application</a>', subtype="html")
+        return m.as_bytes()
+
+    def extra(self):
+        return json.loads(self.con.execute("SELECT extra FROM vacancies WHERE id='a:2'").fetchone()[0])
+
+    def test_reopens_form_with_link(self):
+        _, calls = self.handle(self.raw())
+        self.assertEqual(calls, 0)                                            # без модели
+        self.assertEqual(self.con.execute("SELECT status FROM vacancies WHERE id='a:2'").fetchone()[0], "queued")
+        self.assertEqual(self.extra()["confirm_url"], "https://join.com/apply/finish?t=abc")
+        self.assertEqual((self.stored()["kind"], self.stored()["status"]), ("confirm", "seen"))
+        self.assertIn("не завершён", self.send.call_args[0][0])
+
+    def test_second_mail_goes_to_chrome(self):
+        self.handle(self.raw())
+        self.handle(self.raw("<c0@x>"), uid=b"12")                          # напоминание до попытки сервера
+        self.assertNotIn("form_route", self.extra())
+        self.con.execute("UPDATE vacancies SET status='done' WHERE id='a:2'")   # сервер дописал форму, письмо снова
+        self.con.commit()
+        self.handle(self.raw("<c2@x>"), uid=b"11")
+        self.assertEqual(self.extra()["form_route"], "chrome")
+        self.assertIn("Chrome", self.send.call_args[0][0])
+
+    def test_link_choice(self):
+        links = [("Unsubscribe", "https://join.com/u"), ("Otherworldly", "https://join.com/c/x")]
+        self.assertEqual(inbox.confirm_link(links, "join.com"), "https://join.com/c/x")   # нет кнопки: ссылка на сайт
+        self.assertEqual(inbox.confirm_link([("Unsubscribe", "https://join.com/u")], "join.com"), "")
+
+    def test_form_session_uses_link_and_clears_it(self):
+        from aa.apply import webforms
+        self.handle(self.raw())
+        self.assertIn("https://join.com/apply/finish?t=abc", webforms._confirm_note(self.extra()["confirm_url"]))
+        r = self.con.execute("SELECT rowid,* FROM vacancies WHERE id='a:2'").fetchone()
+        webforms._apply(self.con, r, {"status": "submitted"}, {})
+        self.assertNotIn("confirm_url", self.extra())
+        self.assertEqual(self.con.execute("SELECT status FROM vacancies WHERE id='a:2'").fetchone()[0], "done")
