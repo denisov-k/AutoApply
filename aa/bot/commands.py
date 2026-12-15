@@ -306,6 +306,26 @@ def _cmd_funnel(m, text, con):
     telegram.send(funnel.text())
 
 
+@callback("dg")
+def _cb_digest(cb, action, key, con):   # кнопки общей сводки (aa/digest): скриншоты отправленных форм
+    from pathlib import Path
+    from aa import digest
+    if action != "shots":
+        return ""
+    sent = 0
+    for p in digest.shots(key, con)[:10]:
+        f = Path(p)
+        if f.is_file():
+            sent += telegram.send_photo(f.read_bytes(), f.stem.split("_")[0]) is not None
+    return tr("📷 отправил: {p0}", p0=sent) if sent else tr("скриншоты уже удалены")
+
+
+@callback("oq")
+def _cb_owner_question(cb, action, key, con):   # кнопки под «❓ Вопрос из формы» (aa/apply/owner.ask)
+    from aa.apply import owner
+    return owner.button(con, key, action)
+
+
 @callback("st")
 def _cb_stats(cb, action, key, con):
     if action == "funnel":

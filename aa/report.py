@@ -99,14 +99,12 @@ def incidents_text(con: sqlite3.Connection, days: int = 7, limit: int = 15) -> s
     return "\n".join(lines)
 
 
-def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
-    """Отчёт о прогоне в одном и том же виде: таблица по каналам, что ждёт владельца, общий счёт."""
+def run_item(stats: dict, errors: list[str], dry: bool, took: float) -> dict:
+    """Итог цепочки одного профиля для общей сводки (aa/digest): счёт по каналам за время этой цепочки."""
     from datetime import datetime, timedelta, timezone
     con = db()
     start = (datetime.now(timezone.utc) - timedelta(seconds=took + 5)).isoformat(timespec="seconds")
-    msk = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
     new = stats.get("new") or {}
-    good = GOOD
 
     def cond(src):
         return "source=?" if src else "source NOT IN ('hh','tg')"
@@ -115,38 +113,90 @@ def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
     for name, src in CHANNELS:
         arg = (src,) if src else ()
         found = new.get(src, 0) if src else sum(v for k, v in new.items() if k not in ("hh", "tg"))
-        fit = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND found_at>=? AND status IN {good}", arg + (start,)).fetchone()[0]
+        fit = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND found_at>=? AND status IN {GOOD}", arg + (start,)).fetchone()[0]
         sent = con.execute(f"SELECT count(*) FROM vacancies WHERE {cond(src)} AND applied_at>=? AND status IN ('applied','done')", arg + (start,)).fetchone()[0]
-        rows.append((tr(name), found, fit, sent))
-    table = [tr("Канал     Новых Подошло Ушло   ")] + [f"{n:<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
-    table.append(f"{tr("Итого"):<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
-    prof = f" · {profiles.active(con)}" if len(profiles.enabled(con)) > 1 else ""   # несколько профилей в работе: чей отчёт
-    lines = [tr("🤖 <b>autoapply{p0}</b>{p3} · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60)), p3=prof), "<pre>" + "\n".join(table) + "</pre>"]
-    wait = []
-    q = con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh'").fetchall()
-    if q:
-        from collections import Counter
-        by = Counter(apply_route(r) for r in q)
-        parts = [f"{label} {by[k]}" for k, label in (("dm", tr("личка")), ("form", tr("формы")), ("email", tr("почта")), ("hh", tr("уйдут через hh")), ("none", tr("без контакта"))) if by[k]]
-        fresh = stats.get("cards_sent", 0)
-        wait.append(tr("📥 Очередь: {p0}", p0=len(q)) + (tr(" (новых {p0})", p0=fresh) if fresh else "") + f" · {', '.join(parts)} · /queue")
-    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status='pending'").fetchone()[0]
-    if drafts:
-        wait.append(tr("💬 Ответы HR на подтверждение: {p0}", p0=drafts))
-    if stats.get("chats_need_you"):
-        items = "\n".join(f"   • {telegram.esc(x)}" for x in stats["chats_need_you"][:10])
-        wait.append(tr("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n") + items)
-    lines.append(tr("\n<b>Ждёт вас</b>\n") + ("\n".join(wait) if wait else tr("ничего")))
+        rows.append([name, found, fit, sent])
+    keep = ("cards_sent", "chats_need_you", "hh_new_invitations", "hh_new_discards")
+    return {"profile": profiles.active(con), "dry": dry, "took": took, "rows": rows, "errors": list(errors),
+            "stats": {k: stats[k] for k in keep if k in stats}}
 
-    st = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
+
+def combined(items: list[dict], con=None) -> tuple[str, list]:
+    """Одно сообщение о прогоне всех профилей: счёт (по каналам или по профилям), что ждёт владельца, ответы hh."""
+    from collections import Counter
+    from datetime import datetime, timedelta, timezone
+    con = con or db()
+    msk = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
+    took = sum(x.get("took", 0) for x in items)
+    dry = any(x.get("dry") for x in items)
+    head = tr("🤖 <b>Поиск{p0}</b> · {p1} · {p2} мин", p0=' (DRY-RUN)' if dry else '', p1=msk, p2=max(1, int(took // 60)))
+    if len(items) == 1:
+        rows = items[0]["rows"]
+        table = [tr("Канал     Новых Подошло Ушло   ")] + [f"{tr(n):<9}{f:>6}{g:>8}{s_:>5}" for n, f, g, s_ in rows]
+        table.append(f"{tr('Итого'):<9}{sum(r[1] for r in rows):>6}{sum(r[2] for r in rows):>8}{sum(r[3] for r in rows):>5}")
+    else:
+        table = [tr("Профиль   Новых Подошло Ушло   ")]
+        for x in items:
+            r = x["rows"]
+            table.append(f"{x['profile'][:9]:<9}{sum(v[1] for v in r):>6}{sum(v[2] for v in r):>8}{sum(v[3] for v in r):>5}")
+    lines = [head, "<pre>" + "\n".join(table) + "</pre>"]
+    st = Counter()
+    chats_need: list[str] = []
+    errors: list[str] = []
+    for x in items:
+        st.update({k: v for k, v in x["stats"].items() if isinstance(v, int)})
+        chats_need += [c for c in x["stats"].get("chats_need_you") or [] if c not in chats_need]
+        errors += [e for e in x["errors"] if e not in errors]
+    wait = waiting_lines(con, st.get("cards_sent", 0))
+    if chats_need:
+        wait.append(tr("🙋 Ответить самому в чатах hh (https://hh.ru/applicant/negotiations):\n")
+                    + "\n".join(f"   • {telegram.esc(c)}" for c in chats_need[:10]))
+    lines.append(tr("\n<b>Ждёт вас</b>\n") + ("\n".join(wait) if wait else tr("ничего")))
+    hh = dict(con.execute("SELECT hh_state, count(*) FROM vacancies WHERE hh_state IS NOT NULL GROUP BY 1").fetchall())
     news = ""
-    if stats.get("hh_new_invitations") or stats.get("hh_new_discards"):
-        news = tr(" (за прогон: +{p0} приглаш., +{p1} отказ.)", p0=stats.get('hh_new_invitations', 0), p1=stats.get('hh_new_discards', 0))
-    lines.append(tr("\n<b>Ответы на hh</b>\nБез ответа {p0} · приглашений {p1} · отказов {p2}{p3}", p0=st.get('response', 0), p1=st.get('invitation', 0) + st.get('interview', 0), p2=st.get('discard', 0), p3=news))
+    if st.get("hh_new_invitations") or st.get("hh_new_discards"):
+        news = tr(" (за прогон: +{p0} приглаш., +{p1} отказ.)", p0=st.get('hh_new_invitations', 0), p1=st.get('hh_new_discards', 0))
+    lines.append(tr("\n<b>Ответы на hh</b>\nБез ответа {p0} · приглашений {p1} · отказов {p2}{p3}", p0=hh.get('response', 0),
+                    p1=hh.get('invitation', 0) + hh.get('interview', 0), p2=hh.get('discard', 0), p3=news))
     if errors:
         lines.append(tr("\n⚠️ <b>Проблемы</b>\n") + "\n".join(f"• {telegram.esc(e)}" for e in errors[:12]))
-    return "\n".join(lines)
+    n = owner_count(con)
+    buttons = [[(tr("📥 Очередь ({p0})", p0=n), "mn:queue:")]] if n else []
+    return "\n".join(lines), buttons
 
+
+def owner_count(con) -> int:
+    """Сколько ждёт именно владельца: очередь без форм, которые сервер отправит сам, плюс ответы HR."""
+    from aa import vacancies
+    from aa.replies import hh_chats
+    return len(vacancies.owner_queue(con)) + len(hh_chats.chats_waiting(con))
+
+
+def waiting_lines(con, fresh: int = 0) -> list[str]:
+    """«Ждёт вас»: только то, где нужен владелец; формы, которые сервер отправит сам, отдельной строкой."""
+    from collections import Counter
+    from aa import vacancies
+    wait = []
+    q = vacancies.owner_queue(con)
+    if q:
+        by = Counter(apply_route(r) for r in q)
+        parts = [f"{label} {by[k]}" for k, label in (("dm", tr("личка")), ("form", tr("формы")), ("email", tr("почта")),
+                                                    ("hh", tr("уйдут через hh")), ("none", tr("без контакта"))) if by[k]]
+        wait.append(tr("📥 Очередь: {p0}", p0=len(q)) + f" · {', '.join(parts)} · /queue")
+    drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status IN ('pending','alerted')").fetchone()[0]
+    if drafts:
+        wait.append(tr("💬 Ответы HR: {p0}", p0=drafts))
+    auto = len(vacancies.server_queue(con))
+    if auto:
+        wait.append(tr("🤖 Сервер отправит сам: форм {p0}", p0=auto))
+    if fresh:
+        wait.append(tr("🆕 Новых в очереди за прогон: {p0}", p0=fresh))
+    return wait
+
+
+def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
+    """Отчёт одного прогона (без общей сводки): тот же вид, что в aa/digest."""
+    return combined([run_item(stats, errors, dry, took)])[0]
 
 def weekly() -> None:
     """Из watch: по понедельникам после 10:00 МСК, раз в неделю."""

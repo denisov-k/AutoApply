@@ -140,18 +140,67 @@ def _classify(rows, vac, sender: str, subject: str, body: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+NOREPLY_RE = re.compile(r"^(no-?reply|do-?not-?reply|donotreply|notifications?|mailer|support)[@+.-]", re.I)
+URL_RE = re.compile(r"<?(https?://[^\s<>\"]+)>?")
+ACTION_RE = re.compile(r"interview|assessment|test|form|proceed|start|schedul|book|calendly|meet|zoom|teams|apply|"
+                       r"application|task|challenge|собесед|интервью|тест|анкет|запис", re.I)
+
+
+def _short_body(body: str, limit: int = 1200) -> str:
+    """Текст письма для карточки: длинные ссылки — одним доменом (они есть кнопкой), без лишних пустых строк."""
+    body = URL_RE.sub(lambda m: f"[{urlparse(m.group(1)).hostname or 'ссылка'}]", body or "")
+    body = re.sub(r"[ \t]+\n", "\n", re.sub(r"\n{3,}", "\n\n", body)).strip()
+    return body[:limit] + ("…" if len(body) > limit else "")
+
+
+def action_link(body: str) -> str:
+    """Ссылка, по которой нужно действие (интервью, тестовое, анкета): первая подходящая, без юридических и отписки."""
+    for u in dict.fromkeys(m.group(1).rstrip(".,)>") for m in URL_RE.finditer(body or "")):
+        if CONFIRM_SKIP_RE.search(u) or re.search(r"\.(png|jpe?g|gif|svg)(\?|$)", u, re.I):
+            continue
+        if ACTION_RE.search(u):
+            return u
+    return ""
+
+
 def card(row) -> tuple[str, list]:
+    """Карточка письма: суть и действие сверху, текст письма свёрнут. Кнопки по виду: на адрес noreply ответа нет,
+    у приглашения и тестового — ссылка, если она в письме есть."""
     icon = {"invite": "📅", "test": "🧪", "question": "❓"}.get(row["kind"], "✉️")
-    text = (tr("{p0} <b>Письмо: {p1}</b>\nОт: {p2}\n{p3}\n\n<blockquote expandable>{p4}</blockquote>", p0=icon, p1=_e(row['subject'] or '')[:150], p2=_e(row['from_addr']), p3=_e(row['summary'] or ''), p4=_e((row['body'] or '')[:1800])))
+    text = tr("{p0} <b>{p1}</b>\nОт: {p2}\n\n<blockquote expandable>{p3}</blockquote>",
+              p0=icon, p1=_e(row['summary'] or row['subject'] or '')[:600], p2=_e(row['from_addr']),
+              p3=_e(_short_body(row['body'] or '')))
+    key = row["key"]
+    noreply = bool(NOREPLY_RE.match(row["from_addr"] or ""))
     buttons = []
-    if (row["answer"] or "").strip():
+    link = action_link(row["body"] or "") if row["kind"] in ("invite", "test") else ""
+    if link:
+        buttons.append([(tr("🔗 Открыть ссылку из письма"), link)])
+    if noreply:
+        buttons.append([(tr("👌 Понятно"), f"e:skip:{key}")])
+    elif (row["answer"] or "").strip():
         text += tr("\n\nЧерновик ответа:\n<pre>{p0}</pre>", p0=_e(row['answer']))
-        buttons = [[(tr("✅ Отправить"), f"e:send:{row['key']}"), (tr("✏️ Править"), f"e:edit:{row['key']}"),
-                    ("⏭", f"e:skip:{row['key']}")]]
+        buttons.append([(tr("✅ Отправить"), f"e:send:{key}"), (tr("✏️ Править"), f"e:edit:{key}"), ("⏭", f"e:skip:{key}")])
     else:
-        buttons = [[(tr("✏️ Написать ответ"), f"e:edit:{row['key']}"), ("⏭", f"e:skip:{row['key']}")]]
+        buttons.append([(tr("✏️ Написать ответ"), f"e:edit:{key}"), ("⏭", f"e:skip:{key}")])
     return text, buttons
 
+
+def _supersede(con, key: str, vacancy_id: str, sender: str) -> None:
+    """Новое письмо в той же переписке: старые карточки без ответа закрываются, остаётся одна, по последнему письму."""
+    if not vacancy_id:
+        return
+    for (old,) in con.execute("SELECT key FROM mail_replies WHERE vacancy_id=? AND from_addr=? AND status='pending' "
+                              "AND key!=?", (vacancy_id, sender, key)).fetchall():
+        con.execute("UPDATE mail_replies SET status='superseded' WHERE key=?", (old,))
+        mid = kv_get(con, f"mail_card:{old}", "")
+        if mid:
+            try:
+                telegram.api("editMessageReplyMarkup", chat_id=telegram.chat_id(), message_id=int(mid),
+                             reply_markup=telegram.markup([[(tr("↪️ есть письмо новее, ниже"), "noop")]]))
+            except Exception as e:  # noqa: BLE001
+                log.info("карточка письма %s: %s", old, e)
+    con.commit()
 
 def reply(row) -> None:
     """Ответ на письмо работодателя с ящика владельца (в той же цепочке)."""
@@ -431,7 +480,10 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
         return
     row = con.execute("SELECT * FROM mail_replies WHERE key=?", (key,)).fetchone()
     text, buttons = card(row)
-    telegram.send(f"<b>{telegram.esc(what[:120])}</b>\n" + text, buttons)
+    _supersede(con, key, row["vacancy_id"], sender)
+    mid = telegram.send(f"<b>{telegram.esc(what[:120])}</b>\n" + text, buttons)
+    if mid:
+        kv_set(con, f"mail_card:{key}", str(mid))
     if kind == "invite" and vrow:   # приглашение письмом: справка к собеседованию (aa/replies/interview.py)
         try:
             from aa.replies import interview

@@ -123,6 +123,8 @@ def main() -> None:
         if args.target:
             dry = args.dry_run or not load_config().get("mode", {}).get("live", False)
             print(json.dumps(webforms.run(dry=dry, limit=args.limit or None, only=args.target), ensure_ascii=False, indent=1))
+            from aa import digest
+            digest.flush()   # исход этой формы — сразу, не дожидаясь общей сводки
         else:
             from aa import jobs
             if not jobs.pending(db(), ("forms",)):   # прошлые формы ещё в очереди: вторые не ставим

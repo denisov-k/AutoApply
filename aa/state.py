@@ -55,6 +55,10 @@ KEYS: dict[str, tuple[str, str, bool]] = {
     "neg_seen": ("hh", "статус отклика hh, о котором уже сообщили", False),
     "chats_fail_alert": ("replies/hh_chats", "когда предупреждали о сбое чатов hh", False),
     # отклики
+    "digest": ("digest", "строки общей сводки до отправки (формы, итоги прогона)", False),
+    "digest_shots": ("digest", "скриншоты отправленных форм для кнопки «📷» по номеру сводки", False),
+    "forms_seen": ("apply/webforms", "последний исход формы, о котором сообщили (повтор — не чаще раза в сутки)", False),
+    "mail_card": ("replies/inbox", "сообщение бота с карточкой письма (закрыть, когда придёт письмо новее)", False),
     "blocked_hosts": ("apply/webforms", "сайты, закрытые для браузера сервера", False),
     "site_login": ("apply/webforms", "проверка входа на сайт", False),
     "form_blocked": ("apply/hr_forms", "анкета HR требует входа в Google", False),

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -15,6 +16,8 @@ import time
 from aa.core import ROOT, db, kv_get, kv_set, set_status
 from aa.i18n import tr
 from aa import telegram
+
+log = logging.getLogger("aa.apply.owner")
 
 from aa.answers import ANSWERS  # noqa: E402,F401 — путь файла ответов (для старых вызовов)
 SKIP_RE = re.compile(r"^\s*(пропусти\w*|skip|не отвеча\w*|не знаю)\s*\.?\s*$", re.I)
@@ -30,14 +33,22 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
         scope: str = tr("везде"), timeout: int = 540) -> str | None:
     """Спросить владельца и ждать ответ до timeout секунд. None: ответа нет (вопрос остаётся открытым,
     поздний ответ реплаем всё равно запишется). "SKIP": владелец сказал пропустить форму."""
+    con = db()
+    if save and open_question(con, question):   # тот же вопрос уже ждёт ответа: второй раз не спрашиваем
+        return None
     head = tr("❓ <b>Вопрос из формы</b>{p0}\n\n", p0=': ' + telegram.esc(form) if form else '')
-    tail = (tr("\n\n<i>Ответьте текстом. Запомню и больше не спрошу. «пропусти»: пропустить эту форму.</i>") if save
-            else tr("\n\n<i>Ответьте текстом в течение нескольких минут. «пропусти»: пропустить форму.</i>"))
+    tail = (tr("\n\n<i>Ответьте текстом (можно позже, реплаем). Запомню и больше не спрошу.</i>") if save
+            else tr("\n\n<i>Ответьте текстом в течение нескольких минут.</i>"))
     body = head + telegram.esc(question) + tail
     mid = telegram.send_photo(photo, body, html_caption=True) if photo else telegram.send(body)
     if not mid:
         return None
-    con = db()
+    try:   # кнопки после отправки: в них номер самого сообщения
+        telegram.api("editMessageReplyMarkup", chat_id=telegram.chat_id(), message_id=mid, reply_markup={"inline_keyboard": [[
+            {"text": tr("⏭ Пропустить вакансию"), "callback_data": f"oq:skip:{mid}"},
+            {"text": tr("🕓 Отвечу позже"), "callback_data": f"oq:later:{mid}"}]]})
+    except Exception as e:  # noqa: BLE001
+        log.warning("кнопки вопроса: %s", e)
     # AA_FORM_ID: вакансия формы (v<rowid>), её передаёт сервер в задачу Claude (aa/apply/webforms.run_form)
     kv_set(con, f"owner_q:{mid}", json.dumps({"q": question, "scope": scope, "save": save, "form": form,
                                               "form_id": os.environ.get("AA_FORM_ID", ""), "at": time.time()},
@@ -50,13 +61,43 @@ def ask(question: str, form: str = "", photo: bytes | None = None, save: bool = 
             ans = kv_get(db(), f"owner_a:{mid}", "")
             if ans:
                 kv_set(db(), f"owner_a:{mid}", "")
-                return ans
+                return None if ans == LATER else ans
     finally:
         if kv_get(db(), "owner_wait", "") == str(mid):
             kv_set(db(), "owner_wait", "")
     if not save:   # капча через несколько минут уже бесполезна
         kv_set(db(), f"owner_q:{mid}", "")
     return None
+
+
+LATER = "\x00later"   # «Отвечу позже»: форма не ждёт, вопрос остаётся открытым для ответа реплаем
+OPEN_DAYS = 7
+
+
+def open_question(con, question: str) -> str:
+    """Номер сообщения с тем же вопросом, который ещё ждёт ответа (за OPEN_DAYS дней), или пусто."""
+    norm = " ".join(question.lower().split())
+    for k, v in con.execute("SELECT k, v FROM kv WHERE k LIKE 'owner_q:%' AND v!=''").fetchall():
+        try:
+            q = json.loads(v)
+        except ValueError:
+            continue
+        if q.get("save") and time.time() - q.get("at", 0) < OPEN_DAYS * 86400 and " ".join(q.get("q", "").lower().split()) == norm:
+            return k.split(":", 1)[1]
+    return ""
+
+
+def button(con, mid: str, action: str) -> str:
+    """Кнопки под вопросом: пропустить вакансию или ответить позже. Возвращает подпись для бота."""
+    if not kv_get(con, f"owner_q:{mid}", ""):
+        return tr("вопрос уже закрыт")
+    if action == "skip":
+        return take_reply(con, int(mid), "пропусти") or ""
+    if action == "later":
+        if kv_get(con, "owner_wait", "") == mid:
+            kv_set(con, f"owner_a:{mid}", LATER)
+        return tr("🕓 жду ответ реплаем, форма подождёт")
+    return ""
 
 
 def take_reply(con, reply_to: int | None, text: str) -> str | None:

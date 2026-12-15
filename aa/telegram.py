@@ -34,12 +34,18 @@ def send(text: str, buttons: list[list[tuple[str, str]]] | None = None) -> int |
         return None
     params = {"chat_id": cid, "text": redact(text)[:4096], "parse_mode": "HTML", "disable_web_page_preview": True}
     if buttons:   # тексты и подписи уже на языке пользователя: tr() при сборке сообщения (aa/i18n.py)
-        params["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in buttons]}
+        params["reply_markup"] = markup(buttons)
     try:
         return api("sendMessage", **params)["message_id"]
     except Exception as e:  # noqa: BLE001
         log.error("send: %s", e)
         return None
+
+
+def markup(buttons: list[list[tuple[str, str]]]) -> dict:
+    """Кнопки: (текст, данные); данные-ссылка (https://…) — кнопка-ссылка, остальное — callback."""
+    return {"inline_keyboard": [[{"text": t, "url": d} if d.startswith(("https://", "http://")) else
+                                 {"text": t, "callback_data": d} for t, d in row] for row in buttons]}
 
 
 def alert_once(key: str, text: str, hours: float = 6) -> None:

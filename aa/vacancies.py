@@ -62,9 +62,31 @@ def set_letter(con: sqlite3.Connection, rowid, text: str) -> None:
     con.commit()
 
 
-def owner_queue(con: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Очередь владельца (кроме hh, его бот отправляет сам): лучшие по оценке первыми."""
+SERVER_TRIES = 3   # = aa/apply/webforms.MAX_TRIES: после стольких попыток форма уходит владельцу
+
+
+def server_sends(row) -> bool:
+    """Форму отправит сервер сам (forms-auto): владельцу она не задача, пока сервер не сдался."""
+    from aa.apply.route import apply_route
+    if apply_route(row) != "form":
+        return False
+    ex = json.loads(row["extra"] or "{}")
+    return not (ex.get("platform_apply") or ex.get("form_route") == "chrome" or ex.get("form_tries", 0) >= SERVER_TRIES
+                or (ex.get("form_last") or {}).get("status") == "need_owner")
+
+
+def _queued(con: sqlite3.Connection) -> list[sqlite3.Row]:
     return con.execute("SELECT rowid,* FROM vacancies WHERE status='queued' AND source!='hh' ORDER BY score DESC, rowid").fetchall()
+
+
+def owner_queue(con: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Очередь владельца (кроме hh и форм, которые сервер отправит сам): лучшие по оценке первыми."""
+    return [r for r in _queued(con) if not server_sends(r)]
+
+
+def server_queue(con: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Формы, которые сервер ещё пробует отправить сам."""
+    return [r for r in _queued(con) if server_sends(r)]
 
 
 def alerts_by_sender(con: sqlite3.Connection, since: str) -> dict[str, int]:

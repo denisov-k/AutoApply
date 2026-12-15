@@ -460,17 +460,62 @@ LABEL = {"platform": N_("🏢 отклик на площадке, отправь
          "unclear": N_("❔ отправил, но подтверждения не видно: проверьте почту, повторно не отправлял"), "email": N_("📧 по почте"), "need_owner": N_("❓ жду ваш ответ"), "error": N_("⚠️ ошибка")}
 
 
+REMIND_H = 24   # тот же исход формы повторно в сводке не чаще раза в сутки (вход на сайт, капча)
+SEEN_KEEP = 600
+
+
 def _report(results: list[dict]) -> None:
+    """Исходы форм в сводку (aa/digest): отправленные всегда, остальные — только если исход изменился или прошли сутки."""
+    from aa import digest
+    con = db()
+    seen = json.loads(kv_get(con, "forms_seen", "") or "{}")
+    now = time.time()
     for res in results:
-        if res.get("status") == "submitted":
+        st, vid = res.get("status") or "", res.get("id") or ""
+        if st == "submitted":
             shot = SHOTS / Path(res.get("screenshot") or "").name if res.get("screenshot") else None
-            cap = tr("📨 <b>Отправил форму</b>: {p0} — {p1}", p0=telegram.esc(res['title']), p1=telegram.esc(res['company']))
-            if shot and shot.is_file():
-                telegram.send_photo(shot.read_bytes(), cap, html_caption=True)
-            else:
-                telegram.send(cap)
-    rest = [r for r in results if r.get("status") != "submitted"]
-    if rest:
-        telegram.send(tr("📝 <b>Формы с сервера</b>\n") + "\n".join(
-            f"• {tr(LABEL.get(r.get('status')) or r.get('status') or '')}: {telegram.esc(clip(r['title'], 60))} — {telegram.esc(r['company'])}"
-            + (f" ({telegram.esc(clip(r.get('reason', ''), 200))})" if r.get("reason") else "") for r in rest))
+            digest.add("sent", {"title": res.get("title") or "", "company": res.get("company") or "",
+                                "shot": str(shot) if shot and shot.is_file() else ""}, con)
+        else:
+            prev = seen.get(vid) or ["", 0]
+            if prev[0] == st and now - prev[1] < REMIND_H * 3600:
+                continue
+            digest.add("forms", {"id": vid, "title": res.get("title") or "", "company": res.get("company") or "",
+                                 "status": st, "reason": res.get("reason") or ""}, con)
+        seen[vid] = [st, now]
+    seen = dict(sorted(seen.items(), key=lambda kv: kv[1][1])[-SEEN_KEEP:])
+    kv_set(con, "forms_seen", json.dumps(seen, ensure_ascii=False))
+
+
+def digest_text(sent: list[dict], forms: list[dict], con=None) -> tuple[str, list]:
+    """Одно сообщение о формах: что отправлено (скриншоты кнопкой) и что изменилось. Вход на сайт — одной строкой на сайт."""
+    from aa import digest
+    if not sent and not forms:
+        return "", []
+    lines, buttons = [], []
+    if sent:
+        lines.append(tr("📨 <b>Отправил форм: {p0}</b>", p0=len(sent)))
+        lines += [f"• {telegram.esc(clip(x['title'], 60))} — {telegram.esc(x['company'])}" for x in sent]
+        paths = [x["shot"] for x in sent if x.get("shot")]
+        if paths:
+            buttons.append([(tr("📷 Скриншоты ({p0})", p0=len(paths)), f"dg:shots:{digest.save_shots(paths, con)}")])
+    logins: dict[str, list[str]] = {}
+    rest = []
+    for x in forms:
+        if x["status"] == "login":
+            logins.setdefault(x["reason"] or "?", []).append(x["company"] or x["title"])
+        else:
+            rest.append(x)
+    if logins or rest:
+        lines.append(("\n" if lines else "") + tr("📝 <b>Формы: что изменилось</b>"))
+    for reason, who in logins.items():
+        lines.append(tr("• 🔑 {p0}: форм {p1} ({p2})", p0=telegram.esc(reason), p1=len(who),
+                        p2=telegram.esc(clip(", ".join(dict.fromkeys(who)), 80))))
+    for x in rest:
+        why = f" ({telegram.esc(clip(x['reason'], 100))})" if x["status"] == "error" and x.get("reason") else ""
+        lines.append(f"• {tr(LABEL.get(x['status']) or x['status'])}: {telegram.esc(clip(x['title'], 60))} — "
+                     f"{telegram.esc(x['company'])}{why}")
+    if logins or any(x["status"] in CHROME for x in rest):
+        lines.append(tr("<i>Для Chrome: /forms</i>"))
+    return "\n".join(lines), buttons
+

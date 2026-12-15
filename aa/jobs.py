@@ -312,6 +312,8 @@ def plan_run(con, dry: bool = False, sources: list[str] | None = None, full: boo
                 enqueue(con, k, base, prof, chain)
         enqueue(con, "report", base, prof, chain)
         chains.append(chain)
+    if chains:   # итоги всех профилей одним сообщением; в последней цепочке — после её отчёта
+        enqueue(con, "digest", {"home": home}, home, chains[-1])
     return chains
 
 
@@ -319,7 +321,10 @@ def plan_each_profile(con, name: str, payload: dict | None = None) -> list[int]:
     """Одна задача на каждый профиль «в работе» (формы, проверка очереди)."""
     from aa import profiles
     home = profiles.active(con)
-    return [enqueue(con, name, {**(payload or {}), "home": home}, prof) for prof in profiles.enabled(con)]
+    ids = [enqueue(con, name, {**(payload or {}), "home": home}, prof) for prof in profiles.enabled(con)]
+    if name == "forms":
+        enqueue(con, "digest", {"home": home}, home)   # исходы форм всех профилей одним сообщением
+    return ids
 
 
 # ---------------------------------------------------------------- задачи
@@ -424,7 +429,7 @@ def _misc(c: Ctx) -> None:
 
 @kind("report", safe=False)
 def _report(c: Ctx) -> None:
-    from aa import report, telegram
+    from aa import report
     con = db()
     chain = c.job["chain"]
     r = con.execute("SELECT started_at FROM runs WHERE id=?", (chain,)).fetchone()
@@ -433,10 +438,11 @@ def _report(c: Ctx) -> None:
     except (TypeError, ValueError):
         took = 0
     stats = {k: v for k, v in c.stats.items() if not k.startswith("_")}
-    text = report.summary(stats, c.errors, c.dry, took)
-    print(text)
-    if c.payload.get("full", True):
-        telegram.send(text)
+    if c.payload.get("full", True):   # итог в общую сводку (задача digest в конце прогона)
+        from aa import digest
+        digest.add("run", report.run_item(stats, c.errors, c.dry, took), con)
+    else:
+        print(report.summary(stats, c.errors, c.dry, took))
     con.execute("UPDATE runs SET finished_at=? WHERE id=?", (now_iso(), chain))
     con.commit()
     for e in c.errors:   # структурированный журнал инцидентов для разбора и улучшений
@@ -452,6 +458,24 @@ def _forms(c: Ctx) -> None:
     from aa.apply import webforms
     res = webforms.run(dry=c.dry, limit=c.payload.get("limit"))
     log.info("forms: %s", [(r.get("id"), r.get("status")) for r in res])
+
+
+DIGEST_WAIT = ("report", "forms")   # сводка ждёт, пока эти задачи (с повторами упавших) не закончатся
+DIGEST_MAX_WAIT = 3600
+
+
+@kind("digest")
+def _digest(c: Ctx) -> None:
+    from aa import digest
+    con = db()
+    busy_jobs = con.execute(f"SELECT count(*) FROM jobs WHERE status IN ('queued','running') AND id!=? AND kind IN "
+                            f"({','.join('?' * len(DIGEST_WAIT))})", (c.job["id"], *DIGEST_WAIT)).fetchone()[0]
+    first = c.payload.get("since") or now_iso()
+    waited = (datetime.now(timezone.utc) - datetime.fromisoformat(first)).total_seconds()
+    if busy_jobs and waited < DIGEST_MAX_WAIT:
+        enqueue(con, "digest", {**c.payload, "since": first}, c.job["profile"], delay=60)
+        return
+    digest.flush(con)
 
 
 @kind("check_queue")

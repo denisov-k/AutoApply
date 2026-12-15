@@ -43,17 +43,31 @@ def _chat_rows(con) -> list:
     return hh_chats.chats_waiting(con)
 
 
+# Массовая рассылка в чате hh: «свяжитесь с HR в Телеграме, мест мало» — не вопрос по отклику, в конец очереди
+MASS_RE = re.compile(r"количество мест ограничено|не упустите|свяжитесь.{0,60}(телеграм|telegram|whatsapp|вотсап)|"
+                     r"напишите.{0,40}(в телеграм|в telegram|в whatsapp)|поддержка на данном сервисе не осуществляется", re.I)
+
+
+def is_mass(row) -> bool:
+    return bool(MASS_RE.search((row["question"] or "")[-2500:]))
+
+
 def menu_items(con, flt: str) -> list:
-    """Единая очередь активного профиля: ответы работодателей на hh (они срочнее) и вакансии.
+    """Единая очередь активного профиля по срочности: ответы работодателей на hh, вакансии (личка, почта, формы),
+    в конце — массовые рассылки из чатов hh. Формы, которые сервер отправит сам, сюда не входят.
     Элемент: ('c' | 'v', строка)."""
-    chats = [("c", r) for r in _chat_rows(con)] if flt == "a" else []
-    return chats + [("v", r) for r in _menu_rows(con, flt)]
+    chats = _chat_rows(con) if flt == "a" else []
+    order = {"dm": 0, "email": 1, "form": 2, "none": 3}
+    rows = sorted(_menu_rows(con, flt), key=lambda r: order.get(apply_route(r), 4))   # внутри вида — по оценке
+    return ([("c", r) for r in chats if not is_mass(r)] + [("v", r) for r in rows]
+            + [("c", r) for r in chats if is_mass(r)])
 
 
 def menu_chat_card(row) -> str:
     need = row["status"] == "alerted"
     q = row["question"] or ""
-    lines = [tr("💬 <b>Ответ работодателя на hh</b> · {p0}", p0='нужен ваш ответ' if need else 'черновик на подтверждение'),
+    state = tr("похоже на массовую рассылку") if is_mass(row) else tr("нужен ваш ответ") if need else tr("черновик на подтверждение")
+    lines = [tr("💬 <b>Ответ работодателя на hh</b> · {p0}", p0=state),
              f"<b>{telegram.esc(row['vacancy'])}</b>", "", f"<i>{telegram.esc(q[-900:].strip())}</i>", ""]
     links = list(dict.fromkeys(u.rstrip(".,)") for u in re.findall(r"https?://[^\s<>\"]+", q[-2500:])))
     tg = list(dict.fromkeys(re.findall(r"(?<![\w.])@[A-Za-z][A-Za-z0-9_]{4,31}", q[-2500:])))
@@ -80,6 +94,9 @@ def menu_view(flt: str = "a", pos: int = 0, header: str = "") -> tuple[str, list
     flt = flt if flt in MENU_FILTERS else "a"
     rows = menu_items(con, flt)
     filters = [[(f"{tr(MENU_FILTERS[k][0])} {len(menu_items(con, k))}", f"m:go:{k}:0") for k in line] for line in FILTER_ROWS]
+    auto = len(vacancies.server_queue(con)) if flt in ("a", "f") else 0
+    if auto:   # формы, которые сервер ещё пробует отправить сам: не задача владельца, только счёт
+        header += tr("🤖 Сервер отправит сам: форм {p0}\n", p0=auto)
     if not rows:
         return (header + tr("📥 <b>Очередь</b> · {p0}: пусто.", p0=_menu_title(flt))).strip(), filters
     n = len(rows)

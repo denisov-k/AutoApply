@@ -7,7 +7,6 @@ from aa.scoring import brain
 from aa.core import ROOT, Vacancy, db, in_work_hours, now_iso, set_status
 from aa.apply.route import hh_link_id
 from aa.i18n import tr
-from aa.bot import queue as bot_queue
 from aa.apply import original
 from aa import hh
 from aa.apply import tg_dm
@@ -158,13 +157,10 @@ def push_queue(cfg: dict, stats: dict) -> None:
     con = db()
     # Вакансии не с hh (Telegram и сайты) не шлём по одной: одно меню на прогон, листается кнопками (/queue).
     new = con.execute("SELECT id FROM vacancies WHERE status='queued' AND source!='hh' AND tg_message_id IS NULL").fetchall()
-    sent = 0
+    # Отдельного сообщения нет: число новых идёт в общую сводку прогона (aa/digest), очередь — кнопкой в ней.
     if new:
-        mid = bot_queue.send_menu(tr("🆕 Новых в очереди: {p0}\n", p0=len(new)))
-        if mid:
-            con.executemany("UPDATE vacancies SET tg_message_id=? WHERE id=?", [(mid, r["id"]) for r in new])
-            con.commit()
-            sent = len(new)
-    stats["cards_sent"] = sent
+        con.executemany("UPDATE vacancies SET tg_message_id=0 WHERE id=?", [(r["id"],) for r in new])
+        con.commit()
+    stats["cards_sent"] = len(new)
     stats["manual_waiting"] = con.execute(
         "SELECT count(*) FROM vacancies WHERE status='queued' AND source!='hh'").fetchone()[0]

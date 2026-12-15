@@ -47,7 +47,7 @@ class Jobs(TempEnv):
         jobs.drain()
         order = [n for n, _, _ in self.seen]
         self.assertEqual(order, ["run_start", "collect", "collect", "prefilter", "score", "act", "crossmatch",
-                                 "push_queue", "hh_chats", "send", "track", "misc", "report"])
+                                 "push_queue", "hh_chats", "send", "track", "misc", "report", "digest"])
         stats = json.loads(self.con.execute("SELECT stats FROM runs WHERE id=?", (chains[0],)).fetchone()[0])
         self.assertEqual(stats["reported_new"], 2)                           # счёт собран через все этапы
         self.assertFalse(jobs.run_started(self.con))
@@ -59,7 +59,7 @@ class Jobs(TempEnv):
     def test_collect_only(self):
         jobs.plan_run(self.con, sources=["tg"], full=False)
         jobs.drain()
-        self.assertEqual([n for n, _, _ in self.seen], ["run_start", "collect", "report"])
+        self.assertEqual([n for n, _, _ in self.seen], ["run_start", "collect", "report", "digest"])
 
     def test_failed_stage_retried_before_next_then_reported(self):
         calls = []
