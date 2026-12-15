@@ -468,10 +468,14 @@ def _handle(con, im, folder: str, uid: bytes, rows, me: str, stats: dict, calls:
             again = formqueue.reopen_confirm(con, vrow["id"], link)
             con.execute("UPDATE mail_replies SET status='seen' WHERE key=?", (key,))
             con.commit()
+            if not again:   # ссылка живёт недолго (JOIN — час): форма сразу, не ждать часового сеанса
+                from aa import jobs
+                jobs.enqueue(con, "forms", {"only": f"v{vrow['rowid']}"})
+                jobs.enqueue(con, "digest", {})
             telegram.send(tr("⏳ Отклик не завершён: {p0}. Сайт ждёт перехода по ссылке из письма. {p1}",
                              p0=telegram.esc(what[:120]),
                              p1=tr("Сервер уже пробовал, форма в очереди Chrome.") if again
-                             else tr("Допишу форму по ссылке в ближайший сеанс форм.")))
+                             else tr("Дописываю форму по ссылке сейчас.")))
             return
     if kind == "reject":
         con.execute("UPDATE mail_replies SET status='seen' WHERE key=?", (key,))

@@ -429,6 +429,8 @@ def _apply(con, r, res: dict, cfg: dict) -> None:
         ex["form_url"] = res["form_url"]
     if st in ("submitted", "already", "closed", "unsuitable"):
         ex.pop("confirm_url", None)   # ссылка из письма использована
+    elif ex.pop("confirm_url", None):   # по ссылке не вышло (устарела): следующая попытка — форма заново, новое письмо
+        ex["confirm_n"] = 0
     if st == "submitted":
         _save_extra(con, r["id"], ex)
         set_status(con, r["id"], "done", "форма отправлена с сервера", applied_at=now_iso())

@@ -163,6 +163,16 @@ class Confirm(Handle):
         self.assertEqual(self.extra()["confirm_url"], "https://join.com/apply/finish?t=abc")
         self.assertEqual((self.stored()["kind"], self.stored()["status"]), ("confirm", "seen"))
         self.assertIn("не завершён", self.send.call_args[0][0])
+        job = self.con.execute("SELECT payload FROM jobs WHERE kind='forms'").fetchone()   # сразу, ссылка живёт час
+        self.assertTrue(json.loads(job[0])["only"].startswith("v"))
+
+    def test_expired_link_retries_from_scratch(self):
+        from aa.apply import webforms
+        self.handle(self.raw())
+        r = self.con.execute("SELECT rowid,* FROM vacancies WHERE id='a:2'").fetchone()
+        webforms._apply(self.con, r, {"status": "error", "reason": "Login link expired"}, {})
+        self.assertNotIn("confirm_url", self.extra())
+        self.assertEqual(self.extra()["confirm_n"], 0)       # новое письмо после повтора — снова «первое»
 
     def test_second_mail_goes_to_chrome(self):
         self.handle(self.raw())

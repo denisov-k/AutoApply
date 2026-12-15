@@ -456,7 +456,7 @@ def _report(c: Ctx) -> None:
 @kind("forms", safe=False)
 def _forms(c: Ctx) -> None:
     from aa.apply import webforms
-    res = webforms.run(dry=c.dry, limit=c.payload.get("limit"))
+    res = webforms.run(dry=c.dry, limit=c.payload.get("limit"), only=c.payload.get("only") or "")
     log.info("forms: %s", [(r.get("id"), r.get("status")) for r in res])
 
 
