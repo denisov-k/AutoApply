@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from aa.scoring import brain
 from aa.core import db, in_work_hours, load_config, now_iso
@@ -37,6 +38,9 @@ def chats(stats: dict, errors: list[str], hh_tool, dry: bool, cfg: dict | None =
         return
 
     def save(c: dict, answer: str, status: str) -> None:
+        # новое сообщение в той же переписке: прежняя карточка без ответа устарела, в очереди остаётся одна
+        con.execute("UPDATE chat_replies SET status='superseded' WHERE chat_id=? AND message_id!=? AND "
+                    "status IN ('alerted','pending')", (c["chat_id"], c["message_id"]))
         con.execute("INSERT OR REPLACE INTO chat_replies VALUES(?,?,?,?,?,?,?,NULL,?)",
                     (c["chat_id"], c["message_id"], f"{c['vacancy']} — {c['company']}", c["history"], answer, status, now_iso(),
                      chat_profile(con, c["vacancy"], c["company"])))
@@ -181,6 +185,33 @@ def chat_update(con, chat_id, message_id, status: str | None = None, answer: str
         args.append(answer)
     con.execute(f"UPDATE chat_replies SET {', '.join(sets)} WHERE chat_id=? AND message_id=?", (*args, chat_id, message_id))
     con.commit()
+
+
+MONTHS = ("январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр")
+DEADLINE_RE = re.compile(r"(?:срок\w*|до|не позднее|deadline|until|by)\D{0,25}?(\d{1,2})(?:[./](\d{1,2})|\s+([а-яё]+))", re.I)
+
+
+def deadline(text: str, today=None):
+    """Срок из сообщения работодателя («срок заполнения — 15 декабря», «до 20.12»): дата или None."""
+    from datetime import date
+    today = today or date.today()
+    for m in DEADLINE_RE.finditer(text or ""):
+        day = int(m.group(1))
+        if m.group(2):
+            month = int(m.group(2))
+        else:
+            word = m.group(3).lower()
+            month = next((i + 1 for i, p in enumerate(MONTHS) if word.startswith(p) and (p != "ма" or word.startswith(("мая", "май")))), 0)
+        if not (1 <= month <= 12 and 1 <= day <= 31):
+            continue
+        try:
+            d = date(today.year, month, day)
+        except ValueError:
+            continue
+        if (today - d).days > 180:   # «до 10 января», сказанное в декабре
+            d = d.replace(year=today.year + 1)
+        return d
+    return None
 
 
 def chats_waiting(con) -> list:

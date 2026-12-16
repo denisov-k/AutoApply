@@ -27,6 +27,9 @@ STANDARD = re.compile(
     r"передали (их |ваши )?(ответы )?работодател|ии-помощник|работа ии|спасибо за (ответы|отклик|интерес)|"
     r"в течение \d|если ваш опыт|если навыки|если мы не (вышли|связались)|нужно чуть-чуть времени",
     re.I)
+# В «шаблонном» ответе есть дело для кандидата (форма, тест, вопрос, ссылка, срок): это живой ответ, не напоминаем
+ACTION = re.compile(r"https?://|\?|форм[уыа]|анкет|тест|задани|заполн|пройд|пришлите|отправьте|напишите|созвон|"
+                    r"позвон|срок|до \d{1,2}[ .]|telegram|телеграм|@\w{4,}", re.I)
 STOP_STATES = ("DISCARD", "INVITATION", "INTERVIEW", "OFFER", "HIRED")
 
 # Дни после отклика, когда отправляется очередное напоминание. Больше двух не шлём: это уже навязчиво.
@@ -58,7 +61,8 @@ def _applied_at(con, vacancy_id) -> str | None:
 
 
 def run_hh(cfg: dict, stats: dict, errors: list[str], t, dry: bool) -> None:
-    if dry or not cfg.get("followups", {}).get("enabled", True) or not in_work_hours(cfg):
+    # пишем работодателю в часы переписки с HR, а не в часы откликов (их можно снять до 0-24)
+    if dry or not cfg.get("followups", {}).get("enabled", True) or not in_work_hours(cfg, "chat_hours_msk"):
         return
     # 23.11: веб-чаты hh отвечают 403, поэтому работаем через API переговоров (/negotiations).
     con = db()
@@ -74,6 +78,9 @@ def run_hh(cfg: dict, stats: dict, errors: list[str], t, dry: bool) -> None:
         if not applied:
             continue   # отклик не из autoapply (старые ручные): не трогаем
         key = f"fu:n{n['id']}"
+        if con.execute("SELECT 1 FROM chat_replies WHERE chat_id=? AND status IN ('alerted','pending')",
+                       (f"n{n['id']}",)).fetchone():
+            continue   # ответ работодателя ждёт владельца в очереди: напоминать работодателю нелепо
         st = json.loads(kv_get(con, key) or "{}")
         if st.get("stop") or st.get("last") == today:
             continue
@@ -94,7 +101,8 @@ def run_hh(cfg: dict, stats: dict, errors: list[str], t, dry: bool) -> None:
         ms.sort(key=lambda m: m.get("created_at") or "")
         last = ms[-1]
         mine = (last.get("author") or {}).get("participant_type") == "applicant"
-        if not (mine or STANDARD.search(last.get("text") or "")):
+        text = last.get("text") or ""
+        if not (mine or (STANDARD.search(text) and not ACTION.search(text))):
             continue   # живой ответ по существу: на него отвечает chats(), напоминание не нужно
         try:
             last_at = datetime.fromisoformat(re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", last.get("created_at") or ""))

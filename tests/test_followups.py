@@ -128,3 +128,37 @@ class FollowUps(TempEnv):
         cfg["followups"] = {"enabled": False}
         followups.run_hh(cfg, {}, [], self.tool, False)
         self.assertEqual(self.sent, [])
+
+
+class FollowUpsActions(FollowUps):
+    """Ответ со ссылкой на форму или сроком — не шаблон; карточка в очереди владельца — не напоминаем; часы переписки."""
+
+    def test_form_in_thanks_is_not_template(self):
+        self.negotiation(2, applied_days=4, last_text="Спасибо за интерес к нашей вакансии! Заполните, пожалуйста, форму: "
+                         "https://docs.google.com/forms/x Срок заполнения формы — 15 декабря.")
+        self.go()
+        self.assertEqual(self.sent, [])
+
+    def test_open_owner_card_blocks_reminder(self):
+        self.negotiation(3, applied_days=4)
+        self.con.execute("INSERT INTO chat_replies(chat_id, message_id, status) VALUES ('n3', 1, 'pending')")
+        self.con.commit()
+        self.go()
+        self.assertEqual(self.sent, [])
+
+    def test_uses_chat_hours(self):
+        self.negotiation(4, applied_days=4)
+        with mock.patch.object(followups, "in_work_hours", side_effect=lambda cfg, key="work_hours_msk": key == "work_hours_msk"):
+            self.go()                                                         # отклики 0-24, переписка — ночь
+        self.assertEqual(self.sent, [])
+
+
+class Deadline(TempEnv):
+    def test_parse(self):
+        from datetime import date
+        from aa.replies.hh_chats import deadline
+        today = date(2026, 12, 11)
+        self.assertEqual(deadline("Срок заполнения формы — 15 декабря.", today), date(2026, 12, 15))
+        self.assertEqual(deadline("пришлите до 20.12, пожалуйста", today), date(2026, 12, 20))
+        self.assertEqual(deadline("ответьте до 10 января", today), date(2027, 1, 10))
+        self.assertIsNone(deadline("команда до 15 человек, опыт до 3 лет", today))

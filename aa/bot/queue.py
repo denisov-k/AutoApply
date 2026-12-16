@@ -75,6 +75,9 @@ def menu_chat_card(row) -> str:
         lines.append(tr("📝 Ссылки из сообщения: ") + " · ".join(telegram.esc(u) for u in links[:4]))
     if tg:
         lines.append(tr("✈️ Telegram из сообщения: ") + ", ".join(tg[:3]))
+    due = hh_chats.deadline(q[-1500:])
+    if due:
+        lines.append(tr("⏰ <b>Срок от работодателя: {p0}</b>", p0=due.strftime("%d.%m")))
     lines.append(tr("🔗 <a href=\"https://hh.ru/applicant/negotiations\">Открыть отклики на hh</a>"))
     if row["answer"]:
         head = tr("Заготовка ответа (бот считает, что отвечать лучше вам):") if need else tr("Черновик ответа:")

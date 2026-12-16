@@ -186,12 +186,32 @@ def waiting_lines(con, fresh: int = 0) -> list[str]:
     drafts = con.execute("SELECT count(*) FROM chat_replies WHERE status IN ('pending','alerted')").fetchone()[0]
     if drafts:
         wait.append(tr("💬 Ответы HR: {p0}", p0=drafts))
+    wait += deadline_lines(con)
     auto = len(vacancies.server_queue(con))
     if auto:
         wait.append(tr("🤖 Сервер отправит сам: форм {p0}", p0=auto))
     if fresh:
         wait.append(tr("🆕 Новых в очереди за прогон: {p0}", p0=fresh))
     return wait
+
+
+def deadline_lines(con, days: int = 2) -> list[str]:
+    """Переписки hh без ответа владельца, где работодатель назвал срок: скоро или уже прошёл."""
+    from datetime import date
+    from aa.replies import hh_chats
+    out = []
+    for r in con.execute("SELECT vacancy, question FROM chat_replies WHERE status IN ('alerted','pending')").fetchall():
+        due = hh_chats.deadline((r["question"] or "")[-1500:])
+        if due and (due - date.today()).days <= days:
+            late = due < date.today()
+            out.append(tr("⏰ {p0}: {p1} {p2}", p0=telegram.esc(clip_text(r["vacancy"], 60)),
+                          p1=tr("срок прошёл") if late else tr("срок"), p2=due.strftime("%d.%m")))
+    return out
+
+
+def clip_text(s: str, n: int) -> str:
+    s = s or ""
+    return s if len(s) <= n else s[:n - 1] + "…"
 
 
 def summary(stats: dict, errors: list[str], dry: bool, took: float) -> str:
